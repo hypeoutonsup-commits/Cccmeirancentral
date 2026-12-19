@@ -1,0 +1,881 @@
+import crypto from "node:crypto";
+import { getDb, withTransaction } from "./db.js";
+import { verifyIdToken } from "./auth-verify.js";
+import {
+  LIMITS,
+  allowedType,
+  deleteMedia,
+  readObjectHead,
+  sniffType,
+  storageProvider,
+  uploadMedia,
+} from "./storage.js";
+
+const COOLDOWN_HOURS = 24;
+const STREAK_GRACE_HOURS = 48;
+const REPORT_HIDE_THRESHOLD = 10;
+const REPORT_ALERT_THRESHOLD = 3;
+const REPORT_MIN_ACCOUNT_AGE_HOURS = 24;
+const CONTACT_COOLDOWN_MS = 60 * 1000;
+const POST_LIMIT_PER_HOUR = 10;
+const FEATURED_CACHE_MS = 5 * 60 * 1000;
+
+let featuredCache = { at: 0, value: null };
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function hoursBetween(later, earlier) {
+  return (new Date(later).getTime() - new Date(earlier).getTime()) / 36e5;
+}
+
+function json(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  res.end(payload);
+}
+
+function readBody(req, limit = 1_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("Request too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(Object.assign(new Error("Invalid JSON"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function masterEmail() {
+  return String(process.env.MASTER_ADMIN_EMAIL || "").trim().toLowerCase();
+}
+
+function roleOf(user) {
+  if (user?.email && masterEmail() && user.email === masterEmail()) return "master_admin";
+  if (user?.role === "admin") return "admin";
+  return "member";
+}
+
+function isAdminRole(role) {
+  return role === "admin" || role === "master_admin";
+}
+
+function publicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    display_name: row.display_name || "Member",
+    photo_url: row.photo_url || "",
+    role: roleOf(row),
+  };
+}
+
+function ensureUser(identity) {
+  const db = getDb();
+  const existing = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  if (existing) {
+    db.prepare("UPDATE users SET email = ?, display_name = ?, photo_url = ? WHERE id = ?").run(
+      identity.email || existing.email,
+      identity.name || existing.display_name,
+      identity.picture || existing.photo_url,
+      identity.uid
+    );
+    return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  }
+  db.prepare(
+    `INSERT INTO users (id, email, display_name, photo_url, role, created_at)
+     VALUES (?, ?, ?, ?, 'member', ?)`
+  ).run(identity.uid, identity.email || "", identity.name || "", identity.picture || "", nowIso());
+  return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+}
+
+async function requireUser(req) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) {
+    const error = new Error("Please login");
+    error.status = 401;
+    throw error;
+  }
+  const identity = await verifyIdToken(token);
+  return ensureUser(identity);
+}
+
+function requireAdmin(user) {
+  if (!isAdminRole(roleOf(user))) {
+    const error = new Error("Admin only");
+    error.status = 403;
+    throw error;
+  }
+}
+
+function requireMaster(user) {
+  if (roleOf(user) !== "master_admin") {
+    const error = new Error("Master admin only");
+    error.status = 403;
+    throw error;
+  }
+}
+
+function audit(actorId, action, target) {
+  getDb()
+    .prepare("INSERT INTO audit_log (id, actor_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(crypto.randomUUID(), actorId, action, target || "", nowIso());
+}
+
+function reactionCounts(targetType, targetId) {
+  const rows = getDb()
+    .prepare(
+      "SELECT kind, COUNT(*) AS count FROM reactions WHERE target_type = ? AND target_id = ? GROUP BY kind"
+    )
+    .all(targetType, targetId);
+  const counts = { love: 0, like: 0 };
+  for (const row of rows) counts[row.kind] = row.count;
+  return counts;
+}
+
+function viewerReactions(userId, targetType, targetId) {
+  if (!userId) return { love: false, like: false };
+  const rows = getDb()
+    .prepare("SELECT kind FROM reactions WHERE user_id = ? AND target_type = ? AND target_id = ?")
+    .all(userId, targetType, targetId);
+  return {
+    love: rows.some((row) => row.kind === "love"),
+    like: rows.some((row) => row.kind === "like"),
+  };
+}
+
+function canSeeHidden(viewer) {
+  return viewer && isAdminRole(roleOf(viewer));
+}
+
+function authorRole(authorId) {
+  const author = getDb().prepare("SELECT * FROM users WHERE id = ?").get(authorId);
+  return roleOf(author || {});
+}
+
+function serializePost(row, viewer) {
+  const counts = reactionCounts("post", row.id);
+  const mine = viewerReactions(viewer?.id, "post", row.id);
+  const replies = getDb()
+    .prepare("SELECT COUNT(*) AS count FROM replies WHERE post_id = ? AND status = 'visible'")
+    .get(row.id).count;
+  return {
+    id: row.id,
+    author_id: row.author_id,
+    author_name: row.author_name || "Member",
+    author_photo: row.author_photo || "",
+    author_role: authorRole(row.author_id),
+    category: row.category,
+    body: row.body || "",
+    media_type: row.media_type,
+    media_url: row.media_url || "",
+    thumb_url: row.thumb_url || "",
+    youtube_id: row.youtube_id || "",
+    status: row.status,
+    created_at: row.created_at,
+    loves: counts.love,
+    likes: counts.like,
+    replies,
+    loved: mine.love,
+    liked: mine.like,
+    can_report: !isAdminRole(authorRole(row.author_id)),
+  };
+}
+
+function dailyStatus(user) {
+  const serverNow = nowIso();
+  if (!user.last_commit_at) {
+    return {
+      streak_current: user.streak_current,
+      streak_longest: user.streak_longest,
+      total_commits: user.total_commits,
+      can_commit: true,
+      next_available_at: null,
+      server_now: serverNow,
+    };
+  }
+  const next = new Date(new Date(user.last_commit_at).getTime() + COOLDOWN_HOURS * 36e5).toISOString();
+  const can = hoursBetween(serverNow, user.last_commit_at) >= COOLDOWN_HOURS;
+  return {
+    streak_current: user.streak_current,
+    streak_longest: user.streak_longest,
+    total_commits: user.total_commits,
+    can_commit: can,
+    next_available_at: can ? null : next,
+    server_now: serverNow,
+  };
+}
+
+function commitDaily(userId) {
+  return withTransaction((db) => {
+    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+    const serverNow = nowIso();
+    if (user.last_commit_at && hoursBetween(serverNow, user.last_commit_at) < COOLDOWN_HOURS) {
+      const next = new Date(new Date(user.last_commit_at).getTime() + COOLDOWN_HOURS * 36e5).toISOString();
+      const error = new Error("Daily Commit is locked");
+      error.status = 409;
+      error.body = { next_available_at: next, server_now: serverNow, ...dailyStatus(user) };
+      throw error;
+    }
+    let streak = 1;
+    if (user.last_commit_at && hoursBetween(serverNow, user.last_commit_at) <= STREAK_GRACE_HOURS) {
+      streak = user.streak_current + 1;
+    }
+    const longest = Math.max(user.streak_longest, streak);
+    const total = user.total_commits + 1;
+    db.prepare(
+      `UPDATE users
+       SET streak_current = ?, streak_longest = ?, total_commits = ?, last_commit_at = ?
+       WHERE id = ?`
+    ).run(streak, longest, total, serverNow, userId);
+    return dailyStatus(db.prepare("SELECT * FROM users WHERE id = ?").get(userId));
+  });
+}
+
+function featuredPayload() {
+  if (featuredCache.value && Date.now() - featuredCache.at < FEATURED_CACHE_MS) return featuredCache.value;
+  const since = new Date(Date.now() - 24 * 36e5).toISOString();
+  const pick = (mediaTypes) => {
+    const placeholders = mediaTypes.map(() => "?").join(",");
+    return getDb()
+      .prepare(
+        `SELECT p.*, COUNT(r.id) AS love_count
+         FROM posts p
+         JOIN reactions r ON r.target_type = 'post' AND r.target_id = p.id AND r.kind = 'love' AND r.created_at >= ?
+         WHERE p.status = 'visible' AND p.media_type IN (${placeholders})
+         GROUP BY p.id
+         HAVING love_count >= 1
+         ORDER BY love_count DESC, p.created_at DESC
+         LIMIT 1`
+      )
+      .get(since, ...mediaTypes);
+  };
+  const video = pick(["video", "youtube"]);
+  const photo = pick(["photo"]);
+  const value = {
+    video: video ? { ...serializePost(video, null), loves: video.love_count } : null,
+    photo: photo ? { ...serializePost(photo, null), loves: photo.love_count } : null,
+  };
+  featuredCache = { at: Date.now(), value };
+  return value;
+}
+
+function hideIfNeeded(targetType, targetId) {
+  const count = getDb()
+    .prepare("SELECT COUNT(*) AS count FROM reports WHERE target_type = ? AND target_id = ?")
+    .get(targetType, targetId).count;
+  if (count < REPORT_HIDE_THRESHOLD) return count;
+  const table = targetType === "reply" ? "replies" : "posts";
+  getDb()
+    .prepare(`UPDATE ${table} SET status = 'hidden', hidden_at = ?, hidden_reason = ? WHERE id = ? AND status = 'visible'`)
+    .run(nowIso(), "Hidden after member reports", targetId);
+  return count;
+}
+
+function youtubeIdFrom(link) {
+  const text = String(link || "").trim();
+  const patterns = [
+    /youtu\.be\/([A-Za-z0-9_-]{11})/,
+    /v=([A-Za-z0-9_-]{11})/,
+    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
+    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) return match[1];
+  }
+  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+  return null;
+}
+
+async function optionalUser(req) {
+  const header = req.headers.authorization || "";
+  if (!header.startsWith("Bearer ")) return null;
+  try {
+    return await requireUser(req);
+  } catch {
+    return null;
+  }
+}
+
+export async function handleApi(req, res) {
+  const url = new URL(req.url, "http://127.0.0.1");
+  const path = url.pathname;
+  const method = req.method || "GET";
+
+  try {
+    if (method === "GET" && path === "/api/config") {
+      return json(res, 200, {
+        storage_provider: storageProvider(),
+        uploads_enabled: storageProvider() !== "none",
+        upload_message:
+          storageProvider() === "none" ? "Photo and video uploads will be available soon." : "",
+      });
+    }
+
+    if (method === "GET" && path === "/api/me") {
+      const user = await requireUser(req);
+      return json(res, 200, {
+        id: user.id,
+        display_name: user.display_name || "Member",
+        photo_url: user.photo_url || "",
+        role: roleOf(user),
+      });
+    }
+
+    if (method === "GET" && path === "/daily-commit/status") {
+      const user = await requireUser(req);
+      return json(res, 200, dailyStatus(user));
+    }
+
+    if (method === "POST" && path === "/daily-commit") {
+      const user = await requireUser(req);
+      return json(res, 200, commitDaily(user.id));
+    }
+
+    if (method === "POST" && path === "/api/contact") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const subject = String(body.subject || "").trim();
+      const message = String(body.message || "").trim();
+      if (!subject || !message) return json(res, 400, { error: "Subject and message are required" });
+      if (subject.length > 120 || message.length > 2000) return json(res, 400, { error: "Message is too long" });
+      if (user.last_contact_at && Date.now() - new Date(user.last_contact_at).getTime() < CONTACT_COOLDOWN_MS) {
+        const next = new Date(new Date(user.last_contact_at).getTime() + CONTACT_COOLDOWN_MS).toISOString();
+        return json(res, 409, { error: "Please wait before sending another message", next_available_at: next });
+      }
+      const id = crypto.randomUUID();
+      const created = nowIso();
+      getDb()
+        .prepare("INSERT INTO contact_messages (id, user_id, subject, message, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, user.id, subject, message, created);
+      getDb().prepare("UPDATE users SET last_contact_at = ? WHERE id = ?").run(created, user.id);
+      return json(res, 200, { ok: true, message: "Message sent successfully!" });
+    }
+
+    if (method === "GET" && path === "/api/contact/replies") {
+      const user = await requireUser(req);
+      const replies = getDb()
+        .prepare(
+          `SELECT contact_replies.id, contact_replies.body, contact_replies.created_at, contact_messages.subject
+           FROM contact_replies
+           JOIN contact_messages ON contact_messages.id = contact_replies.message_id
+           WHERE contact_replies.user_id = ?
+           ORDER BY contact_replies.created_at DESC`
+        )
+        .all(user.id);
+      return json(res, 200, { replies });
+    }
+
+    if (method === "GET" && path === "/api/profile") {
+      const user = await requireUser(req);
+      const status = dailyStatus(user);
+      return json(res, 200, {
+        display_name: user.display_name || "Member",
+        photo_url: user.photo_url || "",
+        role: roleOf(user),
+        streak_current: status.streak_current,
+        streak_longest: status.streak_longest,
+        total_commits: status.total_commits,
+        practice_best: user.practice_best,
+        rank: user.practice_best > 0 ? "Practice" : "Unranked",
+        achievements: user.practice_best > 0 ? [`Practice best: ${user.practice_best}`] : [],
+      });
+    }
+
+    if (method === "POST" && path === "/api/practice-score") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const score = Number(body.score);
+      if (!Number.isInteger(score) || score < 0 || score > 50) return json(res, 400, { error: "Invalid score" });
+      if (score > user.practice_best) {
+        getDb().prepare("UPDATE users SET practice_best = ? WHERE id = ?").run(score, user.id);
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "GET" && path === "/api/posts") {
+      const viewer = await optionalUser(req);
+      const limit = Math.min(Number(url.searchParams.get("limit") || 10), 20);
+      const before = url.searchParams.get("before");
+      const category = url.searchParams.get("category");
+      const clauses = [];
+      const params = [];
+      if (!canSeeHidden(viewer)) clauses.push("status = 'visible'");
+      else clauses.push("status != 'deleted'");
+      if (category) {
+        clauses.push("category = ?");
+        params.push(category);
+      }
+      if (before) {
+        clauses.push("created_at < ?");
+        params.push(before);
+      }
+      const rows = getDb()
+        .prepare(`SELECT * FROM posts WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT ?`)
+        .all(...params, limit);
+      return json(res, 200, {
+        posts: rows.map((row) => serializePost(row, viewer)),
+        next_before: rows.length === limit ? rows[rows.length - 1].created_at : null,
+      });
+    }
+
+    if (method === "GET" && path.startsWith("/api/posts/")) {
+      const id = path.slice("/api/posts/".length);
+      const viewer = await optionalUser(req);
+      const row = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id);
+      if (!row || row.status === "deleted" || (row.status !== "visible" && !canSeeHidden(viewer))) {
+        return json(res, 404, { error: "Post not found" });
+      }
+      const replies = getDb()
+        .prepare(
+          `SELECT * FROM replies WHERE post_id = ? AND ${canSeeHidden(viewer) ? "status != 'deleted'" : "status = 'visible'"} ORDER BY created_at ASC`
+        )
+        .all(id)
+        .map((reply) => {
+          const counts = reactionCounts("reply", reply.id);
+          const mine = viewerReactions(viewer?.id, "reply", reply.id);
+          return {
+            id: reply.id,
+            post_id: reply.post_id,
+            author_id: reply.author_id,
+            author_name: reply.author_name || "Member",
+            author_photo: reply.author_photo || "",
+            body: reply.body || "",
+            photo_url: reply.photo_url || "",
+            status: reply.status,
+            created_at: reply.created_at,
+            loves: counts.love,
+            likes: counts.like,
+            loved: mine.love,
+            liked: mine.like,
+            can_report: !isAdminRole(authorRole(reply.author_id)),
+          };
+        });
+      return json(res, 200, { post: serializePost(row, viewer), replies });
+    }
+
+    if (method === "POST" && path === "/api/posts") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const text = String(body.body || "").trim();
+      const category = body.category === "video" || body.category === "hymn" ? body.category : "general";
+      if (category !== "general") requireAdmin(user);
+      if (!text && !body.media_url && !body.youtube_id) return json(res, 400, { error: "Write something to post" });
+      if (text.length > 1000) return json(res, 400, { error: "Posts can be at most 1000 characters" });
+      if (!isAdminRole(roleOf(user))) {
+        const since = new Date(Date.now() - 36e5).toISOString();
+        const recent = getDb()
+          .prepare("SELECT COUNT(*) AS count FROM post_rate WHERE user_id = ? AND created_at >= ?")
+          .get(user.id, since).count;
+        if (recent >= POST_LIMIT_PER_HOUR) return json(res, 429, { error: "You can post 10 times per hour" });
+      }
+      const mediaType = ["photo", "video", "youtube", "audio"].includes(body.media_type) ? body.media_type : "none";
+      if (mediaType !== "none" && mediaType !== "youtube" && storageProvider() === "none") {
+        return json(res, 503, { error: "Photo and video uploads will be available soon." });
+      }
+      const id = crypto.randomUUID();
+      const created = nowIso();
+      getDb()
+        .prepare(
+          `INSERT INTO posts (id, author_id, author_name, author_photo, category, body, media_type, media_url, thumb_url, youtube_id, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
+        )
+        .run(
+          id,
+          user.id,
+          user.display_name || "Member",
+          user.photo_url || "",
+          category,
+          text,
+          mediaType,
+          body.media_url || "",
+          body.thumb_url || "",
+          body.youtube_id || "",
+          created
+        );
+      getDb().prepare("INSERT INTO post_rate (id, user_id, created_at) VALUES (?, ?, ?)").run(crypto.randomUUID(), user.id, created);
+      featuredCache = { at: 0, value: null };
+      return json(res, 201, { post: serializePost(getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id), user) });
+    }
+
+    if (method === "DELETE" && path.startsWith("/api/posts/")) {
+      const user = await requireUser(req);
+      const id = path.slice("/api/posts/".length);
+      const row = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id);
+      if (!row || row.status === "deleted") return json(res, 404, { error: "Post not found" });
+      if (row.author_id !== user.id && !isAdminRole(roleOf(user))) return json(res, 403, { error: "Not allowed" });
+      getDb().prepare("UPDATE posts SET status = 'deleted' WHERE id = ?").run(id);
+      audit(user.id, "delete_post", id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "POST" && path === "/api/replies") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const post = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(body.post_id);
+      if (!post || post.status !== "visible") return json(res, 404, { error: "Post not found" });
+      const text = String(body.body || "").trim();
+      if (!text) return json(res, 400, { error: "Write a reply" });
+      if (text.length > 1000) return json(res, 400, { error: "Replies can be at most 1000 characters" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare(
+          `INSERT INTO replies (id, post_id, author_id, author_name, author_photo, body, photo_url, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
+        )
+        .run(id, post.id, user.id, user.display_name || "Member", user.photo_url || "", text, body.photo_url || "", nowIso());
+      return json(res, 201, { id });
+    }
+
+    if (method === "DELETE" && path.startsWith("/api/replies/")) {
+      const user = await requireUser(req);
+      const id = path.slice("/api/replies/".length);
+      const reply = getDb().prepare("SELECT * FROM replies WHERE id = ?").get(id);
+      if (!reply || reply.status === "deleted") return json(res, 404, { error: "Reply not found" });
+      if (reply.author_id !== user.id && !isAdminRole(roleOf(user))) return json(res, 403, { error: "Not allowed" });
+      getDb().prepare("UPDATE replies SET status = 'deleted' WHERE id = ?").run(id);
+      audit(user.id, "delete_reply", id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "POST" && path === "/api/reactions") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const targetType = body.target_type === "reply" ? "reply" : "post";
+      const kind = body.kind === "like" ? "like" : body.kind === "love" ? "love" : null;
+      if (!kind || !body.target_id) return json(res, 400, { error: "Invalid reaction" });
+      const existing = getDb()
+        .prepare("SELECT id FROM reactions WHERE user_id = ? AND target_type = ? AND target_id = ? AND kind = ?")
+        .get(user.id, targetType, body.target_id, kind);
+      if (existing) {
+        getDb().prepare("DELETE FROM reactions WHERE id = ?").run(existing.id);
+      } else {
+        getDb()
+          .prepare("INSERT INTO reactions (id, user_id, target_type, target_id, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(crypto.randomUUID(), user.id, targetType, body.target_id, kind, nowIso());
+      }
+      featuredCache = { at: 0, value: null };
+      const counts = reactionCounts(targetType, body.target_id);
+      const mine = viewerReactions(user.id, targetType, body.target_id);
+      return json(res, 200, { loves: counts.love, likes: counts.like, loved: mine.love, liked: mine.like });
+    }
+
+    if (method === "POST" && path === "/api/reports") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const targetType = body.target_type === "reply" ? "reply" : "post";
+      const targetId = String(body.target_id || "");
+      const table = targetType === "reply" ? "replies" : "posts";
+      const target = getDb().prepare(`SELECT * FROM ${table} WHERE id = ?`).get(targetId);
+      if (!target || target.status !== "visible") return json(res, 404, { error: "Not found" });
+      if (isAdminRole(authorRole(target.author_id))) return json(res, 403, { error: "This post cannot be reported" });
+      if (hoursBetween(nowIso(), user.created_at) < REPORT_MIN_ACCOUNT_AGE_HOURS) {
+        return json(res, 403, { error: "New accounts cannot report yet" });
+      }
+      try {
+        getDb()
+          .prepare("INSERT INTO reports (id, user_id, target_type, target_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+          .run(crypto.randomUUID(), user.id, targetType, targetId, String(body.reason || "Reported").slice(0, 300), nowIso());
+      } catch {
+        return json(res, 409, { error: "Already reported" });
+      }
+      const count = hideIfNeeded(targetType, targetId);
+      return json(res, 200, { ok: true, reports: count, alert: count >= REPORT_ALERT_THRESHOLD });
+    }
+
+    if (method === "GET" && path === "/api/featured") {
+      return json(res, 200, featuredPayload());
+    }
+
+    if (method === "POST" && path === "/api/media/presign") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const kind = body.kind;
+      if (kind === "audio" || kind === "video") requireAdmin(user);
+      if (kind === "photo" && !user) return json(res, 401, { error: "Please login" });
+      if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
+      if (!allowedType(kind, body.content_type)) return json(res, 400, { error: "File type is not allowed" });
+      if (kind === "video" && Number(body.duration) > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
+      const signed = await uploadMedia({ kind, contentType: body.content_type, size: Number(body.size) });
+      return json(res, 200, signed);
+    }
+
+    if (method === "POST" && path === "/api/media/verify") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const head = await readObjectHead(String(body.url || ""));
+      const sniffed = sniffType(head);
+      if (!sniffed || sniffed !== body.content_type) return json(res, 400, { error: "File type does not match" });
+      return json(res, 200, { ok: true, content_type: sniffed, user_id: user.id });
+    }
+
+    if (method === "GET" && path === "/api/events") {
+      const events = getDb().prepare("SELECT id, title, body, starts_at, created_at FROM events ORDER BY created_at DESC").all();
+      return json(res, 200, { events });
+    }
+
+    if (method === "POST" && path === "/api/events") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare("INSERT INTO events (id, title, body, starts_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(id, title, String(body.body || ""), body.starts_at || "", user.id, nowIso());
+      audit(user.id, "create_event", id);
+      return json(res, 201, { id });
+    }
+
+    if (method === "GET" && path === "/api/prayers") {
+      const prayers = getDb().prepare("SELECT id, author_name, body, created_at FROM prayers ORDER BY created_at DESC").all();
+      return json(res, 200, { prayers });
+    }
+
+    if (method === "POST" && path === "/api/prayers") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const text = String(body.body || "").trim();
+      if (!text) return json(res, 400, { error: "Write a prayer request" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare("INSERT INTO prayers (id, author_id, author_name, body, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, user.id, user.display_name || "Member", text.slice(0, 1000), nowIso());
+      return json(res, 201, { id });
+    }
+
+    if (method === "GET" && path === "/api/hymns") {
+      const hymns = getDb().prepare("SELECT id, title, media_url, created_at FROM hymns ORDER BY created_at DESC").all();
+      return json(res, 200, { hymns });
+    }
+
+    if (method === "POST" && path === "/api/hymns") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare("INSERT INTO hymns (id, title, media_url, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, title, String(body.media_url || ""), user.id, nowIso());
+      audit(user.id, "create_hymn", id);
+      return json(res, 201, { id });
+    }
+
+    if (method === "GET" && path === "/api/needs") {
+      const needs = getDb().prepare("SELECT id, title, description, goal, raised, created_at FROM needs ORDER BY created_at DESC").all();
+      return json(res, 200, { needs });
+    }
+
+    if (method === "POST" && path === "/api/needs") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare("INSERT INTO needs (id, title, description, goal, raised, created_by, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)")
+        .run(id, title, String(body.description || ""), String(body.goal || ""), user.id, nowIso());
+      audit(user.id, "create_need", id);
+      return json(res, 201, { id });
+    }
+
+    if (method === "GET" && path === "/api/announcements") {
+      const announcements = getDb()
+        .prepare("SELECT id, title, body, created_at FROM announcements ORDER BY created_at DESC")
+        .all();
+      return json(res, 200, { announcements });
+    }
+
+    if (method === "POST" && path === "/api/announcements") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare("INSERT INTO announcements (id, title, body, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, title, String(body.body || ""), user.id, nowIso());
+      audit(user.id, "create_announcement", id);
+      return json(res, 201, { id });
+    }
+
+    if (method === "POST" && path === "/api/videos") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const youtubeId = body.youtube_url ? youtubeIdFrom(body.youtube_url) : null;
+      if (body.youtube_url && !youtubeId) return json(res, 400, { error: "Paste a valid YouTube link" });
+      if (!youtubeId && !body.media_url) return json(res, 400, { error: "Add a video file or a YouTube link" });
+      if (!youtubeId && storageProvider() === "none") {
+        return json(res, 503, { error: "Photo and video uploads will be available soon." });
+      }
+      const id = crypto.randomUUID();
+      getDb()
+        .prepare(
+          `INSERT INTO posts (id, author_id, author_name, author_photo, category, body, media_type, media_url, thumb_url, youtube_id, status, created_at)
+           VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, 'visible', ?)`
+        )
+        .run(
+          id,
+          user.id,
+          user.display_name || "Member",
+          user.photo_url || "",
+          String(body.body || "").slice(0, 1000),
+          youtubeId ? "youtube" : "video",
+          youtubeId ? "" : body.media_url,
+          body.thumb_url || "",
+          youtubeId || "",
+          nowIso()
+        );
+      audit(user.id, "create_video", id);
+      return json(res, 201, { post: serializePost(getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id), user) });
+    }
+
+    if (method === "GET" && path === "/api/contests") {
+      const contests = getDb().prepare("SELECT id, title, created_at FROM contests ORDER BY created_at DESC").all();
+      return json(res, 200, { contests });
+    }
+
+    if (method === "POST" && path === "/api/contests/enter") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const contest = getDb().prepare("SELECT id FROM contests WHERE id = ?").get(body.contest_id);
+      if (!contest) return json(res, 404, { error: "Contest not found" });
+      try {
+        getDb()
+          .prepare("INSERT INTO contest_entries (user_id, contest_id, score, created_at) VALUES (?, ?, 0, ?)")
+          .run(user.id, contest.id, nowIso());
+      } catch {
+        return json(res, 409, { error: "You already entered this contest" });
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "GET" && path === "/api/admin/reported") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const rows = getDb()
+        .prepare(
+          `SELECT target_type, target_id, COUNT(*) AS report_count, GROUP_CONCAT(reason, ' | ') AS reasons
+           FROM reports GROUP BY target_type, target_id HAVING report_count >= ? ORDER BY report_count DESC`
+        )
+        .all(REPORT_ALERT_THRESHOLD);
+      const items = rows.map((row) => {
+        const table = row.target_type === "reply" ? "replies" : "posts";
+        const target = getDb().prepare(`SELECT * FROM ${table} WHERE id = ?`).get(row.target_id);
+        return { ...row, status: target?.status || "deleted", body: target?.body || "" };
+      });
+      return json(res, 200, { items });
+    }
+
+    if (method === "POST" && path === "/api/admin/restore") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const table = body.target_type === "reply" ? "replies" : "posts";
+      getDb()
+        .prepare(`UPDATE ${table} SET status = 'visible', hidden_at = NULL, hidden_reason = NULL WHERE id = ?`)
+        .run(body.target_id);
+      audit(user.id, "restore", `${body.target_type}:${body.target_id}`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "POST" && path === "/api/admin/delete") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const body = await readBody(req);
+      const table = body.target_type === "reply" ? "replies" : "posts";
+      const target = getDb().prepare(`SELECT * FROM ${table} WHERE id = ?`).get(body.target_id);
+      if (target?.media_url) await deleteMedia(target.media_url);
+      if (target?.thumb_url) await deleteMedia(target.thumb_url);
+      if (target?.photo_url) await deleteMedia(target.photo_url);
+      getDb().prepare(`UPDATE ${table} SET status = 'deleted' WHERE id = ?`).run(body.target_id);
+      audit(user.id, "permanent_delete", `${body.target_type}:${body.target_id}`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "POST" && path === "/api/admin/role") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const body = await readBody(req);
+      const role = body.role === "admin" ? "admin" : "member";
+      const email = String(body.email || "").trim().toLowerCase();
+      const target = getDb().prepare("SELECT * FROM users WHERE email = ?").get(email);
+      if (!target) return json(res, 404, { error: "That member has not signed in yet" });
+      getDb().prepare("UPDATE users SET role = ? WHERE id = ?").run(role, target.id);
+      audit(user.id, "set_role", `${target.id}:${role}`);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "GET" && path === "/api/admin/contact") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const messages = getDb()
+        .prepare("SELECT id, user_id, subject, message, created_at FROM contact_messages ORDER BY created_at DESC")
+        .all();
+      return json(res, 200, { messages });
+    }
+
+    if (method === "POST" && path === "/api/admin/contact/reply") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const body = await readBody(req);
+      const message = getDb().prepare("SELECT * FROM contact_messages WHERE id = ?").get(body.message_id);
+      if (!message) return json(res, 404, { error: "Message not found" });
+      const text = String(body.body || "").trim();
+      if (!text) return json(res, 400, { error: "Write a reply" });
+      getDb()
+        .prepare("INSERT INTO contact_replies (id, message_id, user_id, body, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(crypto.randomUUID(), message.id, message.user_id, text, nowIso());
+      audit(user.id, "contact_reply", message.id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (method === "GET" && path === "/api/leaderboard") {
+      const leaders = getDb()
+        .prepare("SELECT display_name, practice_best FROM users WHERE practice_best > 0 ORDER BY practice_best DESC LIMIT 20")
+        .all();
+      return json(res, 200, { leaders });
+    }
+
+    return json(res, 404, { error: "Not found" });
+  } catch (error) {
+    const status = error.status || 500;
+    if (status === 409 && error.body) return json(res, 409, error.body);
+    return json(res, status, { error: status === 500 ? "Server error" : error.message });
+  }
+}
+
+export const constants = {
+  COOLDOWN_HOURS,
+  STREAK_GRACE_HOURS,
+  REPORT_HIDE_THRESHOLD,
+  REPORT_ALERT_THRESHOLD,
+  REPORT_MIN_ACCOUNT_AGE_HOURS,
+  LIMITS,
+};

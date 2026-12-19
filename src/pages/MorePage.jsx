@@ -1,16 +1,15 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 
 export default function MorePage() {
+  const { isAdmin } = useAuth();
   return (
-    <div className="max-w-2xl mx-auto p-4">
-      <h1 className="text-xl font-bold text-primary mb-4">More</h1>
-      <div className="space-y-2">
-        <Link to="/daily" className="block bg-white p-4 rounded-xl shadow-sm border">Daily Commit</Link>
-        <Link to="/profile" className="block bg-white p-4 rounded-xl shadow-sm border">Profile & Achievements</Link>
-        <Link to="/contact" className="block bg-white p-4 rounded-xl shadow-sm border">Contact Us</Link>
-        <Link to="/admin" className="block bg-white p-4 rounded-xl shadow-sm border">Admin Panel</Link>
-      </div>
+    <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
+      <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
+      <Link to="/profile" className="card block min-h-11 p-4">Profile & Achievements</Link>
+      <Link to="/contact" className="card block min-h-11 p-4">Contact Us</Link>
+      {isAdmin && <Link to="/admin" className="card block min-h-11 p-4">Admin Panel</Link>}
     </div>
   );
 }

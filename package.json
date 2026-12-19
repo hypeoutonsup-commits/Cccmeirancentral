@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "vite build && cp dist/index.html dist/404.html",
     "start": "node server.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --experimental-sqlite --test test/api.test.js"
   },
   "dependencies": {
     "firebase": "^11.0.2",

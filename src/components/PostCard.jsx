@@ -1,0 +1,119 @@
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Flag, Heart, MessageCircle, Share2, ThumbsUp, Trash2 } from "lucide-react";
+import { api, timeLabel } from "../apiClient";
+import { useAuth } from "../context/AuthContext";
+import Avatar from "./Avatar";
+
+export default function PostCard({ post, onChange }) {
+  const { user, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState(post);
+
+  const react = async (kind) => {
+    if (!user) return alert("Please login");
+    const optimistic = {
+      ...local,
+      loves: local.loves + (kind === "love" ? (local.loved ? -1 : 1) : 0),
+      likes: local.likes + (kind === "like" ? (local.liked ? -1 : 1) : 0),
+      loved: kind === "love" ? !local.loved : local.loved,
+      liked: kind === "like" ? !local.liked : local.liked,
+    };
+    setLocal(optimistic);
+    try {
+      const confirmed = await api("/api/reactions", { method: "POST", body: { target_type: "post", target_id: local.id, kind } });
+      setLocal((current) => ({ ...current, ...confirmed }));
+      onChange?.();
+    } catch (error) {
+      setLocal(post);
+      alert(error.message);
+    }
+  };
+
+  const share = async () => {
+    const url = `${window.location.origin}/post/${local.id}`;
+    if (navigator.share) await navigator.share({ title: "CCC Meiran Central Parish", url });
+    else {
+      await navigator.clipboard.writeText(url);
+      alert("Link copied");
+    }
+  };
+
+  const report = async () => {
+    if (!user) return alert("Please login");
+    const reason = window.prompt("Why are you reporting this post?");
+    if (!reason) return;
+    try {
+      await api("/api/reports", { method: "POST", body: { target_type: "post", target_id: local.id, reason } });
+      alert("Report sent");
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete this post?")) return;
+    setBusy(true);
+    try {
+      await api(`/api/posts/${local.id}`, { method: "DELETE" });
+      onChange?.();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <article className="card p-4">
+      <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)}>
+        <Avatar name={local.author_name} photo={local.author_photo} />
+        <div>
+          <p className="font-medium">{local.author_name}</p>
+          <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>
+        </div>
+      </button>
+      {local.body && <p className="mt-3 whitespace-pre-wrap text-sm">{local.body}</p>}
+      {local.media_type === "photo" && local.media_url && (
+        <Link to={`/post/${local.id}`}>
+          <img src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
+        </Link>
+      )}
+      {(local.media_type === "video" || local.media_type === "youtube") && (
+        <Link to={`/post/${local.id}`} className="mt-3 block overflow-hidden rounded-2xl bg-[var(--blue-900)]">
+          {local.youtube_id ? (
+            <img src={`https://i.ytimg.com/vi/${local.youtube_id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover" />
+          ) : (
+            <video src={local.media_url} poster={local.thumb_url || "/poster-blue.svg"} className="aspect-video w-full" muted preload="metadata" />
+          )}
+        </Link>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
+        <button type="button" onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Heart size={18} className={local.loved ? "fill-[var(--blue-700)]" : ""} /> {local.loves}
+        </button>
+        <button type="button" onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <ThumbsUp size={18} className={local.liked ? "fill-[var(--blue-700)]" : ""} /> {local.likes}
+        </button>
+        <Link to={`/post/${local.id}`} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <MessageCircle size={18} /> {local.replies}
+        </Link>
+        <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Share2 size={18} /> Share
+        </button>
+        {local.can_report && (
+          <button type="button" onClick={report} className="ml-auto inline-flex min-h-11 items-center gap-1 px-2">
+            <Flag size={18} /> Report
+          </button>
+        )}
+        {(user?.uid === local.author_id || isAdmin) && (
+          <button type="button" disabled={busy} onClick={remove} className="inline-flex min-h-11 items-center gap-1 px-2 text-[var(--danger)]">
+            <Trash2 size={18} /> Delete
+          </button>
+        )}
+      </div>
+      {local.status === "hidden" && <p className="mt-2 text-xs text-[var(--muted)]">Hidden from members</p>}
+    </article>
+  );
+}

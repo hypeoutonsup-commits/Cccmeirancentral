@@ -1,50 +1,100 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { api } from "../apiClient";
 
 const DAILY_VERSE = {
   reference: "Psalm 122:1",
   text: "I was glad when they said unto me, Let us go into the house of the Lord."
 };
 
+function formatCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = String(Math.floor(total / 3600)).padStart(2, "0");
+  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${hours}:${minutes}:${seconds}`;
+}
+
 export default function DailyCommitPage() {
   const { user } = useAuth();
-  const [streak, setStreak] = useState(0);
+  const [status, setStatus] = useState(null);
+  const [offset, setOffset] = useState(0);
+  const [remaining, setRemaining] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [showBible, setShowBible] = useState(false);
   const [bibleBook, setBibleBook] = useState("Genesis");
   const [bibleChapter, setBibleChapter] = useState(1);
 
-  useEffect(() => {
-    const saved = localStorage.getItem("dailyStreak") || "0";
-    setStreak(parseInt(saved));
-  }, []);
-
-  const markRead = () => {
-    const newStreak = streak + 1;
-    setStreak(newStreak);
-    localStorage.setItem("dailyStreak", newStreak.toString());
-    alert("Daily Commit completed! Streak: " + newStreak);
+  const applyStatus = (next) => {
+    setStatus(next);
+    const serverNow = new Date(next.server_now).getTime();
+    setOffset(serverNow - Date.now());
+    if (next.next_available_at) {
+      setRemaining(new Date(next.next_available_at).getTime() - serverNow);
+    } else {
+      setRemaining(0);
+    }
   };
 
-  return (
-    <div className="max-w-2xl mx-auto p-4">
-      <h1 className="text-xl font-bold text-primary mb-4">Daily Commit</h1>
+  const refresh = () => {
+    if (!user) return;
+    api("/daily-commit/status").then(applyStatus).catch(() => setStatus(null));
+  };
 
+  useEffect(() => {
+    refresh();
+  }, [user]);
+
+  useEffect(() => {
+    if (!status || status.can_commit || !status.next_available_at) return undefined;
+    const timer = setInterval(() => {
+      const serverNow = Date.now() + offset;
+      const left = new Date(status.next_available_at).getTime() - serverNow;
+      setRemaining(left);
+      if (left <= 0) refresh();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [status, offset, user]);
+
+  const markRead = async () => {
+    if (!user || busy || (status && !status.can_commit)) return;
+    setBusy(true);
+    try {
+      const next = await api("/daily-commit", { method: "POST" });
+      applyStatus(next);
+    } catch (error) {
+      if (error.status === 409) applyStatus(error.data);
+      else alert(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const locked = Boolean(status && !status.can_commit);
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       {!showBible ? (
         <>
-          <div className="bg-white rounded-xl p-5 shadow-sm border mb-4">
-            <p className="text-xs text-accent font-semibold">Today’s Reference</p>
-            <p className="font-medium mt-1">{DAILY_VERSE.reference}</p>
+          <div className="card mb-4 p-5">
+            <p className="text-xs font-semibold text-[var(--blue-700)]">Today’s Reference</p>
+            <p className="mt-1 font-medium">{DAILY_VERSE.reference}</p>
             <p className="mt-2 text-sm italic">“{DAILY_VERSE.text}”</p>
-            <p className="text-xs text-gray-500 mt-3">Short explanation: This verse expresses joy in gathering to worship God.</p>
+            <p className="mt-3 text-xs text-[var(--muted)]">This verse expresses joy in gathering to worship God.</p>
           </div>
 
-          <div className="bg-blue-50 rounded-xl p-4 mb-4 text-center">
+          <div className="mb-4 rounded-2xl bg-[var(--blue-50)] p-4 text-center">
             <p className="text-sm">Current Streak</p>
-            <p className="text-3xl font-bold text-primary">{streak} days</p>
+            <p className="text-3xl font-bold text-[var(--blue-700)]">{status?.streak_current || 0} days</p>
+            <p className="mt-1 text-xs text-[var(--muted)]">Longest {status?.streak_longest || 0} · Total {status?.total_commits || 0}</p>
           </div>
 
-          <button onClick={markRead} className="w-full bg-primary text-white py-3 rounded-full mb-3">Mark as Read Today</button>
-          <button onClick={() => setShowBible(true)} className="w-full border border-primary text-primary py-3 rounded-full">Open Full Bible</button>
+          {!user && <p className="mb-3 text-center text-sm text-[var(--muted)]">Please login to complete Daily Commit.</p>}
+          <button type="button" onClick={markRead} disabled={!user || busy || locked} className="btn-primary mb-3 w-full">
+            {locked ? "Completed ✓" : busy ? "Saving…" : "Mark as Read Today"}
+          </button>
+          {locked && <p className="mb-3 text-center text-sm text-[var(--blue-700)]">Available again in {formatCountdown(remaining)}</p>}
+          <button type="button" onClick={() => setShowBible(true)} className="btn-secondary w-full">Open Full Bible</button>
         </>
       ) : (
         <BibleReader book={bibleBook} chapter={bibleChapter} onBack={() => setShowBible(false)} onChange={(b, c) => { setBibleBook(b); setBibleChapter(c); }} />
@@ -75,17 +125,17 @@ function BibleReader({ book, chapter, onBack, onChange }) {
 
   return (
     <div>
-      <button onClick={onBack} className="text-primary text-sm mb-3">← Back to Daily Commit</button>
-      <div className="flex gap-2 mb-4">
-        <select value={book} onChange={(e) => onChange(e.target.value, 1)} className="border rounded px-2 py-1 text-sm">
+      <button type="button" onClick={onBack} className="mb-3 min-h-11 text-sm text-[var(--blue-700)]">← Back to Daily Commit</button>
+      <div className="mb-4 flex gap-2">
+        <select value={book} onChange={(e) => onChange(e.target.value, 1)} className="min-h-11 rounded border px-2 text-sm">
           {books.map(b => <option key={b}>{b}</option>)}
         </select>
-        <input type="number" min="1" value={chapter} onChange={(e) => onChange(book, parseInt(e.target.value) || 1)} className="border rounded px-2 py-1 w-20 text-sm" />
+        <input type="number" min="1" value={chapter} onChange={(e) => onChange(book, parseInt(e.target.value) || 1)} className="min-h-11 w-20 rounded border px-2 text-sm" />
       </div>
-      <div className="bg-white rounded-xl p-4 shadow-sm border max-h-[60vh] overflow-y-auto">
-        <h2 className="font-bold mb-3">{book} {chapter}</h2>
-        {loading ? <p className="text-gray-500">Loading...</p> : verses.map(v => (
-          <p key={v.verse} className="mb-2 text-sm"><sup className="text-accent font-medium">{v.verse}</sup> {v.text}</p>
+      <div className="card max-h-[60vh] overflow-y-auto p-4">
+        <h2 className="mb-3 font-bold">{book} {chapter}</h2>
+        {loading ? <p className="text-[var(--muted)]">Loading...</p> : verses.map(v => (
+          <p key={v.verse} className="mb-2 text-sm"><sup className="font-medium text-[var(--blue-700)]">{v.verse}</sup> {v.text}</p>
         ))}
       </div>
     </div>

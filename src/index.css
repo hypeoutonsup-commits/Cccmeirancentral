@@ -2,6 +2,149 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --blue-900: #0A2A66;
+  --blue-700: #0B3D91;
+  --blue-600: #1D4ED8;
+  --blue-100: #DBEAFE;
+  --blue-50: #F2F6FF;
+  --white: #FFFFFF;
+  --text: #0B1B3F;
+  --muted: #4B5C80;
+  --danger: #B42318;
+}
+
+html, body, #root {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
 body {
-  @apply bg-gray-50 text-gray-900;
+  margin: 0;
+  background: var(--blue-50);
+  color: var(--text);
+  overflow-x: hidden;
+}
+
+.app-shell {
+  min-height: 100dvh;
+  background: var(--blue-50);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--blue-700);
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+}
+
+.app-content {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+.bottom-nav {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: space-around;
+  border-top: 1px solid var(--blue-100);
+  background: var(--white);
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+}
+
+.sidebar {
+  display: none;
+}
+
+.card {
+  background: var(--white);
+  border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(10, 42, 102, 0.06);
+}
+
+.btn-primary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--blue-700);
+  padding: 0 18px;
+  color: white;
+  font-size: 14px;
+}
+
+.btn-primary:disabled, .btn-secondary:disabled {
+  opacity: 0.65;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--blue-100);
+  padding: 0 18px;
+  color: var(--blue-900);
+  font-size: 14px;
+}
+
+.skeleton {
+  border-radius: 18px;
+  background: linear-gradient(90deg, var(--blue-100), white, var(--blue-100));
+  background-size: 200% 100%;
+  animation: shimmer 1.2s infinite;
+}
+
+.video-feed {
+  height: calc(100dvh - 132px);
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+}
+
+.video-slide {
+  height: calc(100dvh - 132px);
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (min-width: 768px) {
+  .app-shell {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    display: block;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    background: var(--blue-900);
+    padding: 20px 12px;
+  }
+
+  .bottom-nav {
+    display: none;
+  }
+
+  .app-content {
+    padding-bottom: 32px;
+  }
+
+  .video-feed, .video-slide {
+    height: calc(100dvh - 88px);
+  }
 }

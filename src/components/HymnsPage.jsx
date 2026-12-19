@@ -1,57 +1,61 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
-import { db, storage } from "../firebase/config";
-import { collection, addDoc, onSnapshot, query, orderBy } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { loadUploadConfig, uploadFile } from "../media";
 
 export default function HymnsPage() {
-  const { user } = useAuth();
+  const { isAdmin } = useAuth();
   const [hymns, setHymns] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState("");
+
+  const load = () => api("/api/hymns").then((data) => setHymns(data.hymns)).catch(() => setHymns([]));
 
   useEffect(() => {
-    const q = query(collection(db, "hymns"), orderBy("createdAt", "desc"));
-    const unsub = onSnapshot(q, snap => setHymns(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
-    return unsub;
+    load();
+    loadUploadConfig().then((config) => setUploadMessage(config.uploads_enabled ? "" : config.upload_message)).catch(() => {});
   }, []);
 
-  const uploadHymn = async (e) => {
-    const file = e.target.files[0];
-    if (!file || !user) return;
+  const uploadHymn = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !isAdmin || uploading) return;
     if (file.size > 50 * 1024 * 1024) return alert("Max 50MB");
     setUploading(true);
-    const storageRef = ref(storage, `hymns/${Date.now()}_${file.name}`);
-    await uploadBytes(storageRef, file);
-    const url = await getDownloadURL(storageRef);
-    await addDoc(collection(db, "hymns"), {
-      title: file.name.replace(/\.[^/.]+$/, ""),
-      url,
-      createdAt: new Date(),
-      uploadedBy: user.uid
-    });
-    setUploading(false);
+    try {
+      const url = await uploadFile(file, "audio");
+      await api("/api/hymns", { method: "POST", body: { title: file.name.replace(/\.[^/.]+$/, ""), media_url: url } });
+      await load();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
-    <div className="p-4">
-      <h2 className="font-bold text-primary mb-3">Hymns</h2>
-      {user && (
-        <label className="block mb-4 text-sm bg-primary text-white text-center py-2 rounded-full cursor-pointer">
-          {uploading ? "Uploading..." : "Upload Hymn (Admin)"}
-          <input type="file" accept="audio/*" onChange={uploadHymn} className="hidden" />
-        </label>
+    <div className="space-y-3 px-4 pb-8">
+      <h2 className="font-bold text-[var(--blue-700)]">Hymns</h2>
+      {isAdmin && (
+        uploadMessage ? (
+          <p className="text-sm text-[var(--muted)]">{uploadMessage}</p>
+        ) : (
+          <label className="btn-primary block w-full cursor-pointer text-center">
+            {uploading ? "Uploading..." : "Upload Hymn"}
+            <input type="file" accept="audio/*" onChange={uploadHymn} className="hidden" />
+          </label>
+        )
       )}
-      <div className="space-y-3">
-        {hymns.map(h => (
-          <div key={h.id} className="bg-white p-3 rounded-xl border flex justify-between items-center">
-            <div>
-              <p className="font-medium text-sm">{h.title}</p>
-              <audio controls src={h.url} className="mt-1 w-full max-w-xs" />
-            </div>
-            {user && <a href={h.url} download className="text-primary text-sm">Download</a>}
+      {hymns.map((hymn) => (
+        <div key={hymn.id} className="card flex items-center justify-between gap-3 p-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{hymn.title}</p>
+            {hymn.media_url && <audio controls src={hymn.media_url} className="mt-1 w-full" />}
           </div>
-        ))}
-      </div>
+          {hymn.media_url && <a href={hymn.media_url} download className="text-sm text-[var(--blue-700)]">Download</a>}
+        </div>
+      ))}
+      {hymns.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
     </div>
   );
 }
