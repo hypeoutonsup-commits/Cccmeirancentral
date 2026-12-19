@@ -100,6 +100,7 @@ test("admin youtube video is one shared post", async () => {
 });
 
 test("ten reports hide a member post and only master can delete", async () => {
+  await request("POST", "/api/terms", { token: "member" });
   const created = await request("POST", "/api/posts", { token: "member", body: { body: "Please pray" } });
   assert.equal(created.status, 201);
   const postId = created.data.post.id;

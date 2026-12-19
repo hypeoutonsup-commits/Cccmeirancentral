@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, MessageCircle, Share2, ThumbsUp, Flag } from "lucide-react";
+import { Heart, MessageCircle, Share2, ThumbsUp, Flag, Download } from "lucide-react";
+import { downloadMedia } from "../download";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { loadUploadConfig, uploadFile, capturePoster } from "../media";
 
-function VideoSlide({ post, active, dataSaver, onReply }) {
+function VideoSlide({ post, active, dataSaver, onReply, user }) {
   const videoRef = useRef(null);
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
@@ -78,6 +79,9 @@ function VideoSlide({ post, active, dataSaver, onReply }) {
           <Link to={`/post/${post.id}`} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><ThumbsUp size={22} />{post.likes}</Link>
           <button type="button" onClick={() => onReply(post)} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><MessageCircle size={22} />Reply</button>
           <button type="button" onClick={() => navigator.share?.({ url: `${location.origin}/post/${post.id}` }) || navigator.clipboard.writeText(`${location.origin}/post/${post.id}`)} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Share2 size={22} />Share</button>
+          {user && post.can_download && (
+            <button type="button" aria-label="Download" onClick={() => downloadMedia(post.id).catch((error) => alert(error.message))} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Download size={22} />Save</button>
+          )}
           {post.can_report && (
             <button type="button" onClick={() => {
               const reason = window.prompt("Why are you reporting this video?");
@@ -221,7 +225,7 @@ export default function VideosPage() {
           <div ref={scroller} className="video-feed">
             {posts.map((post) => (
               <div key={post.id} data-id={post.id} className="video-slide">
-                <VideoSlide post={post} active={post.id === activeId} dataSaver={dataSaver} onReply={setReplyPost} />
+                <VideoSlide post={post} active={post.id === activeId} dataSaver={dataSaver} onReply={setReplyPost} user={user} />
               </div>
             ))}
           </div>

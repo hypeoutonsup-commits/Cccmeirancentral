@@ -18,19 +18,15 @@ export function getDb() {
   return db;
 }
 
-function migrate(database) {
-  database.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-    id TEXT PRIMARY KEY,
-    applied_at TEXT NOT NULL
-  )`);
-  const applied = database.prepare("SELECT id FROM schema_migrations WHERE id = ?").get("001_init");
+function applyMigration(database, id, fileName) {
+  const applied = database.prepare("SELECT id FROM schema_migrations WHERE id = ?").get(id);
   if (applied) return;
-  const sql = fs.readFileSync(path.join(root, "migrations", "001_init.sql"), "utf8");
+  const sql = fs.readFileSync(path.join(root, "migrations", fileName), "utf8");
   database.exec("BEGIN");
   try {
     database.exec(sql);
     database.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
-      "001_init",
+      id,
       new Date().toISOString()
     );
     database.exec("COMMIT");
@@ -38,6 +34,15 @@ function migrate(database) {
     database.exec("ROLLBACK");
     throw error;
   }
+}
+
+function migrate(database) {
+  database.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    id TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  )`);
+  applyMigration(database, "001_init", "001_init.sql");
+  applyMigration(database, "002_part2", "002_part2.sql");
 }
 
 export function withTransaction(fn) {

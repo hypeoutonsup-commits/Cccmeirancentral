@@ -1,0 +1,60 @@
+import React, { useEffect, useRef, useState } from "react";
+
+export default function MiniPlayer({ track, onClose }) {
+  const audioRef = useRef(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !track) return undefined;
+    audio.src = track.media_url;
+    audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: track.title || "Hymn",
+        artist: "CCC Meiran Central Parish",
+      });
+      navigator.mediaSession.setActionHandler("play", () => audio.play());
+      navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+      navigator.mediaSession.setActionHandler("stop", () => {
+        audio.pause();
+        onClose?.();
+      });
+    }
+    const onPlay = () => setPlaying(true);
+    const onPause = () => setPlaying(false);
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    return () => {
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+    };
+  }, [track, onClose]);
+
+  if (!track) return null;
+
+  return (
+    <div className="fixed inset-x-0 bottom-20 z-40 mx-auto max-w-[720px] px-4 md:bottom-4">
+      <div className="card flex items-center gap-3 p-3">
+        <audio ref={audioRef} preload="auto" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{track.title}</p>
+          <p className="text-xs text-[var(--muted)]">Hymn</p>
+        </div>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            const audio = audioRef.current;
+            if (!audio) return;
+            if (audio.paused) audio.play();
+            else audio.pause();
+          }}
+        >
+          {playing ? "Pause" : "Play"}
+        </button>
+        <button type="button" className="btn-secondary" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}

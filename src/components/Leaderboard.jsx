@@ -13,7 +13,7 @@ export default function Leaderboard() {
       <h2 className="font-bold text-[var(--blue-700)]">Leaderboard</h2>
       {leaders.map((leader, index) => (
         <div key={`${leader.display_name}-${index}`} className="card flex justify-between p-3">
-          <span className="font-medium">{index + 1}. {leader.display_name || "Member"}</span>
+          <span className="font-medium">{index + 1}. {leader.display_name || "Member"}{leader.premium ? <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span> : null}</span>
           <span>{leader.practice_best} pts</span>
         </div>
       ))}

@@ -2,11 +2,15 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 
+function naira(value) {
+  return `₦${Number(value || 0).toLocaleString("en-NG")}`;
+}
+
 export default function DonatePage() {
   const { isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState("Offering");
   const [needs, setNeeds] = useState([]);
-  const [newNeed, setNewNeed] = useState({ title: "", description: "", goal: "" });
+  const [newNeed, setNewNeed] = useState({ title: "", description: "", goal: "", end_date: "" });
   const [saving, setSaving] = useState(false);
 
   const load = () => api("/api/needs").then((data) => setNeeds(data.needs)).catch(() => setNeeds([]));
@@ -20,7 +24,7 @@ export default function DonatePage() {
     setSaving(true);
     try {
       await api("/api/needs", { method: "POST", body: newNeed });
-      setNewNeed({ title: "", description: "", goal: "" });
+      setNewNeed({ title: "", description: "", goal: "", end_date: "" });
       await load();
     } catch (error) {
       alert(error.message);
@@ -60,15 +64,22 @@ export default function DonatePage() {
               <p className="mb-2 text-sm font-medium">Create Need</p>
               <input placeholder="Title" value={newNeed.title} onChange={(e) => setNewNeed({ ...newNeed, title: e.target.value })} className="mb-2 min-h-11 w-full rounded-xl border px-3 text-sm" />
               <textarea placeholder="Description" value={newNeed.description} onChange={(e) => setNewNeed({ ...newNeed, description: e.target.value })} className="mb-2 w-full rounded-xl border p-3 text-sm" />
-              <input placeholder="Goal amount" value={newNeed.goal} onChange={(e) => setNewNeed({ ...newNeed, goal: e.target.value })} className="mb-2 min-h-11 w-full rounded-xl border px-3 text-sm" />
+              <input placeholder="Target amount" value={newNeed.goal} onChange={(e) => setNewNeed({ ...newNeed, goal: e.target.value })} className="mb-2 min-h-11 w-full rounded-xl border px-3 text-sm" />
+              <input type="date" value={newNeed.end_date} onChange={(e) => setNewNeed({ ...newNeed, end_date: e.target.value })} className="mb-2 min-h-11 w-full rounded-xl border px-3 text-sm" />
               <button type="button" disabled={saving} onClick={createNeed} className="btn-primary">{saving ? "Saving…" : "Create"}</button>
             </div>
           )}
           {needs.map((need) => (
             <div key={need.id} className="card p-4">
+              {need.pinned && <p className="text-xs font-semibold text-[var(--blue-700)]">Hosting and Media Fund</p>}
               <p className="font-medium">{need.title}</p>
               <p className="mt-1 text-sm text-[var(--muted)]">{need.description}</p>
-              <p className="mt-2 text-xs">Goal: {need.goal || "Open"}</p>
+              <p className="mt-2 text-sm">{naira(need.raised)} raised of {naira(need.target)} · {need.percent}%</p>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--blue-100)]">
+                <div className="h-full bg-[var(--blue-700)]" style={{ width: `${need.percent || 0}%` }} />
+              </div>
+              {need.goal_reached && <p className="mt-2 text-sm text-[var(--blue-700)]">Goal reached</p>}
+              {need.end_date && <p className="mt-1 text-xs text-[var(--muted)]">Ends {need.end_date}</p>}
               <button type="button" className="btn-primary mt-2">Give</button>
             </div>
           ))}

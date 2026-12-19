@@ -95,7 +95,19 @@ export default function PostPage() {
       )}
       <div className="card p-4">
         <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Login to reply"} className="min-h-20 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
-        <button type="button" disabled={!user || sending} onClick={sendReply} className="btn-primary mt-2 w-full">
+        <button type="button" disabled={!user || sending} onClick={async () => {
+          if (!user) return;
+          try {
+            const me = await api("/api/me");
+            if (!me.terms_accepted) {
+              if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+              await api("/api/terms", { method: "POST", body: {} });
+            }
+            await sendReply();
+          } catch (err) {
+            alert(err.message);
+          }
+        }} className="btn-primary mt-2 w-full">
           {sending ? "Sending…" : "Reply"}
         </button>
       </div>
@@ -103,9 +115,9 @@ export default function PostPage() {
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">
             <div className="flex items-center gap-3">
-              <Avatar name={reply.author_name} photo={reply.author_photo} size={32} />
+              <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
               <div>
-                <p className="text-sm font-medium">{reply.author_name}</p>
+                <p className="text-sm font-medium">{reply.author_name}{reply.premium && <span className="ml-1 text-[var(--gold)]">♛</span>}</p>
                 <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
               </div>
             </div>
@@ -115,6 +127,24 @@ export default function PostPage() {
               <button type="button" className="min-h-11 px-2" onClick={() => reactReply(reply, "like")}>Like {reply.likes}</button>
               {(user?.uid === reply.author_id || isAdmin) && (
                 <button type="button" className="min-h-11 px-2 text-[var(--danger)]" onClick={() => deleteReply(reply)}>Delete</button>
+              )}
+              {user && reply.author_id !== user.uid && (
+                <button type="button" className="min-h-11 px-2" onClick={async () => {
+                  if (!window.confirm("Block this member?")) return;
+                  await api("/api/blocks", { method: "POST", body: { user_id: reply.author_id } });
+                  load();
+                }}>Block</button>
+              )}
+              {reply.can_report && user && (
+                <button type="button" className="min-h-11 px-2" onClick={async () => {
+                  const reason = window.prompt("Why are you reporting this reply?");
+                  if (!reason) return;
+                  try {
+                    await api("/api/reports", { method: "POST", body: { target_type: "reply", target_id: reply.id, reason } });
+                  } catch (err) {
+                    alert(err.message);
+                  }
+                }}>Report</button>
               )}
             </div>
           </article>

@@ -2,12 +2,12 @@ import crypto from "node:crypto";
 
 const PHOTO_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
-const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/ogg"]);
+const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/aac", "audio/x-m4a", "audio/m4a"]);
 
 export const LIMITS = {
   photo: 5 * 1024 * 1024,
   video: 50 * 1024 * 1024,
-  audio: 50 * 1024 * 1024,
+  audio: 20 * 1024 * 1024,
 };
 
 export function storageProvider() {
@@ -38,12 +38,12 @@ export function sniffType(buffer) {
   if (buffer.toString("ascii", 4, 8) === "ftyp") {
     const brand = buffer.toString("ascii", 8, 12);
     if (brand.startsWith("qt")) return "video/quicktime";
+    if (brand.startsWith("M4A") || brand.startsWith("M4B")) return "audio/mp4";
     return "video/mp4";
   }
   if (buffer[0] === 0x1a && buffer[1] === 0x45 && buffer[2] === 0xdf && buffer[3] === 0xa3) return "video/webm";
   if (buffer.toString("ascii", 0, 3) === "ID3" || (buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)) return "audio/mpeg";
-  if (buffer.toString("ascii", 0, 4) === "OggS") return "audio/ogg";
-  if (buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WAVE") return "audio/wav";
+  if (buffer[0] === 0xff && (buffer[1] & 0xf6) === 0xf0) return "audio/aac";
   return null;
 }
 

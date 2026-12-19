@@ -1,30 +1,83 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, timeLabel } from "../apiClient";
 import Avatar from "../components/Avatar";
 
+const banners = {
+  "blue-900": "bg-[var(--blue-900)]",
+  "blue-700": "bg-[var(--blue-700)]",
+  "blue-600": "bg-[var(--blue-600)]",
+  "blue-100": "bg-[var(--blue-100)]",
+};
+
 export default function ProfilePage() {
-  const { user, logout } = useAuth();
+  const { user, logout, me } = useAuth();
   const [profile, setProfile] = useState(null);
   const [replies, setReplies] = useState([]);
+  const [pinned, setPinned] = useState(null);
+  const [form, setForm] = useState(null);
+
+  const load = () => {
+    api("/api/profile").then((data) => {
+      setProfile(data);
+      setForm({
+        display_name: data.display_name,
+        phone: "",
+        birth_month: data.birth_month || "",
+        birth_day: data.birth_day || "",
+        birthday_share_consent: data.birthday_share_consent,
+        birthday_decor_off: data.birthday_decor_off,
+        premium_wall_opt_in: false,
+        profile_banner: data.profile_banner || "blue-700",
+        pinned_post_id: data.pinned_post_id || "",
+      });
+      if (data.pinned_post_id) api(`/api/posts/${data.pinned_post_id}`).then((post) => setPinned(post.post)).catch(() => setPinned(null));
+    }).catch(() => setProfile(null));
+    api("/api/contact/replies").then((data) => setReplies(data.replies)).catch(() => setReplies([]));
+  };
 
   useEffect(() => {
     if (!user) return;
-    api("/api/profile").then(setProfile).catch(() => setProfile(null));
-    api("/api/contact/replies").then((data) => setReplies(data.replies)).catch(() => setReplies([]));
+    load();
   }, [user]);
 
   if (!user) return <div className="p-8 text-center">Please login to view profile</div>;
 
+  const save = async () => {
+    try {
+      await api("/api/account/profile", { method: "POST", body: form });
+      load();
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete your account? Personal details will be removed.")) return;
+    await api("/api/account/delete", { method: "POST", body: {} });
+    await logout();
+  };
+
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
-      <div className="card mb-4 p-5 text-center">
+      <div className={`mb-4 rounded-2xl p-5 text-center text-white ${banners[profile?.profile_banner] || banners["blue-700"]}`}>
         <div className="mb-2 flex justify-center">
-          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} />
+          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} />
         </div>
-        <p className="font-medium">{profile?.display_name || user.displayName}</p>
+        <p className="font-medium">
+          {profile?.display_name || user.displayName}
+          {profile?.premium && <span className="ml-1 text-[var(--gold)]">♛</span>}
+        </p>
+        {profile?.premium && <p className="text-sm">Premium Supporter</p>}
       </div>
       <div className="space-y-2">
+        {pinned && (
+          <Link to={`/post/${pinned.id}`} className="card block p-4">
+            <p className="text-xs text-[var(--blue-700)]">Pinned post</p>
+            <p className="text-sm">{pinned.body}</p>
+          </Link>
+        )}
         <div className="card p-4">
           <p className="font-medium">Game Achievements</p>
           <p className="mt-1 text-sm text-[var(--muted)]">{profile?.achievements?.length ? profile.achievements.join(", ") : "No achievements yet"}</p>
@@ -39,6 +92,31 @@ export default function ProfilePage() {
           <p className="text-sm text-[var(--muted)]">Longest streak: {profile?.streak_longest ?? 0}</p>
           <p className="text-sm text-[var(--muted)]">Total days: {profile?.total_commits ?? 0}</p>
         </div>
+        {form && (
+          <div className="card space-y-2 p-4">
+            <p className="font-medium">Profile settings</p>
+            <input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+            <div className="flex gap-2">
+              <input value={form.birth_month} onChange={(e) => setForm({ ...form, birth_month: e.target.value })} placeholder="Birth month" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+              <input value={form.birth_day} onChange={(e) => setForm({ ...form, birth_day: e.target.value })} placeholder="Birth day" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+            </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.birthday_share_consent} onChange={(e) => setForm({ ...form, birthday_share_consent: e.target.checked })} /> Share my birthday greeting in Community</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.birthday_decor_off} onChange={(e) => setForm({ ...form, birthday_decor_off: e.target.checked })} /> Turn off birthday decoration</label>
+            {profile?.premium && (
+              <>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.premium_wall_opt_in} onChange={(e) => setForm({ ...form, premium_wall_opt_in: e.target.checked })} /> Show me on the Supporters Wall</label>
+                <select value={form.profile_banner} onChange={(e) => setForm({ ...form, profile_banner: e.target.value })} className="min-h-11 w-full rounded-xl border px-3 text-sm">
+                  <option value="blue-900">Deep blue</option>
+                  <option value="blue-700">Parish blue</option>
+                  <option value="blue-600">Bright blue</option>
+                  <option value="blue-100">Light blue</option>
+                </select>
+                <input value={form.pinned_post_id} onChange={(e) => setForm({ ...form, pinned_post_id: e.target.value })} placeholder="Pinned post id" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+              </>
+            )}
+            <button type="button" className="btn-primary" onClick={save}>Save settings</button>
+          </div>
+        )}
         <div className="card p-4">
           <p className="font-medium">Contact Replies</p>
           {replies.length === 0 && <p className="mt-1 text-sm text-[var(--muted)]">No replies yet</p>}
@@ -51,6 +129,7 @@ export default function ProfilePage() {
         </div>
       </div>
       <button type="button" onClick={logout} className="mt-6 min-h-11 text-sm text-[var(--blue-700)]">Logout</button>
+      <button type="button" onClick={remove} className="mt-2 block min-h-11 text-sm text-[var(--danger)]">Delete my account</button>
     </div>
   );
 }

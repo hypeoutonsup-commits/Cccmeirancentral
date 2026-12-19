@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { FIREBASE_AUTH_DOMAIN } from "./src/firebase/domain.js";
 import { handleApi } from "./api.js";
 import { reviewInflatedStreaks } from "./db.js";
+import { seedPart2, startBirthdayScheduler } from "./part2.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -76,7 +77,7 @@ function serveFile(res, filePath) {
       return;
     }
     const ext = path.extname(filePath);
-    const cache = ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable";
+    const cache = ext === ".html" || filePath.endsWith(`${path.sep}sw.js`) ? "no-cache" : "public, max-age=31536000, immutable";
     res.writeHead(200, {
       "content-type": types[ext] || "application/octet-stream",
       "cache-control": cache,
@@ -100,7 +101,13 @@ const server = http.createServer((req, res) => {
     proxyAuth(req, res);
     return;
   }
-  if (pathname.startsWith("/api/") || pathname === "/daily-commit" || pathname === "/daily-commit/status") {
+  if (
+    pathname.startsWith("/api/") ||
+    pathname === "/daily-commit" ||
+    pathname === "/daily-commit/status" ||
+    pathname.startsWith("/media/") ||
+    pathname === "/.well-known/assetlinks.json"
+  ) {
     handleApi(req, res);
     return;
   }
@@ -129,6 +136,8 @@ const server = http.createServer((req, res) => {
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`CCC Meiran Central listening on ${port}`);
+  seedPart2();
+  startBirthdayScheduler();
   const flagged = reviewInflatedStreaks();
   if (!flagged.length) {
     console.log("Streak review: no users with streak_current > 1");

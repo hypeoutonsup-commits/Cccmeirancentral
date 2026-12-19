@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Flag, Heart, MessageCircle, Share2, ThumbsUp, Trash2 } from "lucide-react";
+import { Download, Flag, Heart, MessageCircle, Share2, ThumbsUp, Trash2, Ban } from "lucide-react";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
+import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
 
 export default function PostCard({ post, onChange }) {
@@ -68,9 +69,13 @@ export default function PostCard({ post, onChange }) {
   return (
     <article className="card p-4">
       <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)}>
-        <Avatar name={local.author_name} photo={local.author_photo} />
+        <Avatar name={local.author_name} photo={local.author_photo} premium={local.premium} birthday={local.birthday_today} />
         <div>
-          <p className="font-medium">{local.author_name}</p>
+          <p className="font-medium">
+            {local.author_name}
+            {local.premium && <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span>}
+            {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
+          </p>
           <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>
         </div>
       </button>
@@ -79,6 +84,9 @@ export default function PostCard({ post, onChange }) {
         <Link to={`/post/${local.id}`}>
           <img src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
         </Link>
+      )}
+      {local.media_type === "audio" && local.media_url && (
+        <audio controls src={local.media_url} className="mt-3 w-full" />
       )}
       {(local.media_type === "video" || local.media_type === "youtube") && (
         <Link to={`/post/${local.id}`} className="mt-3 block overflow-hidden rounded-2xl bg-[var(--blue-900)]">
@@ -102,6 +110,24 @@ export default function PostCard({ post, onChange }) {
         <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-1 px-2">
           <Share2 size={18} /> Share
         </button>
+        {local.can_download && user && (
+          <button type="button" aria-label="Download" onClick={() => downloadMedia(local.id).catch((error) => alert(error.message))} className="inline-flex min-h-11 items-center gap-1 px-2">
+            <Download size={18} />
+          </button>
+        )}
+        {user && local.author_id !== user.uid && (
+          <button type="button" onClick={async () => {
+            if (!window.confirm("Block this member? You will no longer see their posts or replies.")) return;
+            try {
+              await api("/api/blocks", { method: "POST", body: { user_id: local.author_id } });
+              onChange?.();
+            } catch (error) {
+              alert(error.message);
+            }
+          }} className="inline-flex min-h-11 items-center gap-1 px-2">
+            <Ban size={18} /> Block
+          </button>
+        )}
         {local.can_report && (
           <button type="button" onClick={report} className="ml-auto inline-flex min-h-11 items-center gap-1 px-2">
             <Flag size={18} /> Report

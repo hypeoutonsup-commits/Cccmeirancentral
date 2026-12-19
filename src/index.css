@@ -12,6 +12,30 @@
   --text: #0B1B3F;
   --muted: #4B5C80;
   --danger: #B42318;
+  --gold: #C6A15B;
+  --silver: #F7F8FC;
+}
+
+.avatar-premium {
+  padding: 3px;
+  background: var(--gold);
+}
+
+.avatar-birthday {
+  padding: 3px;
+  background: linear-gradient(120deg, var(--silver), var(--blue-100), white, var(--blue-100));
+  background-size: 200% 200%;
+  animation: birthday-shimmer 2.4s linear infinite;
+}
+
+@keyframes birthday-shimmer {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-birthday { animation: none; }
+  .confetti { display: none; }
 }
 
 html, body, #root {

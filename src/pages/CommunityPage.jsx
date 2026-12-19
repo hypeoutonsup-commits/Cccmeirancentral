@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Composer from "../components/Composer";
@@ -6,10 +7,13 @@ import Featured from "../components/Featured";
 import PostCard from "../components/PostCard";
 import HymnsPage from "../components/HymnsPage";
 import VideosPage from "../components/VideosPage";
+import SponsorOverlay from "../components/SponsorOverlay";
 
 export default function CommunityPage() {
   const { user, isAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState("Posts");
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(["Posts", "Events", "Prayer", "Hymns", "Videos"].includes(requestedTab) ? requestedTab : "Posts");
   const [posts, setPosts] = useState([]);
   const [nextBefore, setNextBefore] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +129,8 @@ export default function CommunityPage() {
 
       {activeTab === "Hymns" && <HymnsPage />}
       {activeTab === "Videos" && <VideosPage />}
+      {user && activeTab === "Posts" && <SponsorOverlay placement="community" />}
+      {user && activeTab === "Videos" && <SponsorOverlay placement="videos" />}
 
       {user && activeTab === "Posts" && (
         <button type="button" onClick={() => setComposerOpen((open) => !open)} className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--blue-700)] text-2xl text-white shadow-lg md:bottom-8" aria-label="Write a post">

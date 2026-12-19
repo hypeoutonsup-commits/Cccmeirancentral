@@ -57,9 +57,11 @@ export async function uploadFile(file, kind, onProgress) {
     duration = await readVideoDuration(file);
     if (duration > 60) throw new Error("Videos can be at most 60 seconds");
   }
+  if (kind === "audio" && file.size > 20 * 1024 * 1024) throw new Error("Hymn audio can be at most 20 MB");
+  const contentType = file.type || (kind === "audio" ? "audio/mpeg" : file.type);
   const signed = await api("/api/media/presign", {
     method: "POST",
-    body: { kind, content_type: file.type, size: file.size, duration },
+    body: { kind, content_type: contentType, size: file.size, duration },
   });
   await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -72,6 +74,6 @@ export async function uploadFile(file, kind, onProgress) {
     xhr.onerror = () => reject(new Error("Upload failed"));
     xhr.send(file);
   });
-  await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: file.type } });
+  await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: contentType } });
   return signed.publicUrl;
 }

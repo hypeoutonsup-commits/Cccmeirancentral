@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { loadUploadConfig, uploadFile } from "../media";
+import { useAuth } from "../context/AuthContext";
+import { Link } from "react-router-dom";
 
 export default function Composer({ onPosted }) {
   const [body, setBody] = useState("");
@@ -10,6 +12,8 @@ export default function Composer({ onPosted }) {
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
+  const { me, refreshMe } = useAuth();
+  const [terms, setTerms] = useState(false);
 
   useEffect(() => {
     loadUploadConfig()
@@ -41,8 +45,13 @@ export default function Composer({ onPosted }) {
     if (sending) return;
     if (!body.trim() && !file) return;
     if (body.length > 1000) return alert("Posts can be at most 1000 characters");
+    if (!me?.terms_accepted && !terms) return alert("Please accept the Terms of Use before posting");
     setSending(true);
     try {
+      if (!me?.terms_accepted) {
+        await api("/api/terms", { method: "POST", body: {} });
+        await refreshMe();
+      }
       let mediaUrl = "";
       let thumbUrl = "";
       if (file) {
@@ -97,6 +106,12 @@ export default function Composer({ onPosted }) {
           <button type="button" onClick={clearFile} className="mt-2 text-sm text-[var(--danger)]">Remove</button>
           {progress > 0 && <p className="text-xs text-[var(--muted)]">Uploading {progress}%</p>}
         </div>
+      )}
+      {!me?.terms_accepted && (
+        <label className="mt-2 flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={terms} onChange={(event) => setTerms(event.target.checked)} />
+          I accept the <Link to="/terms">Terms of Use</Link> and <Link to="/guidelines">Community Guidelines</Link>
+        </label>
       )}
       <button type="button" disabled={sending} onClick={submit} className="btn-primary mt-3 w-full">
         {sending ? "Posting…" : "Post"}

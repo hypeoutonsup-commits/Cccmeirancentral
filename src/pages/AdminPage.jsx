@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
+import AdminExtras from "../components/AdminExtras";
 
 export default function AdminPage() {
   const { user, isAdmin, isMaster } = useAuth();
@@ -112,6 +113,7 @@ export default function AdminPage() {
           </div>
         ))}
       </section>
+      <AdminExtras />
     </div>
   );
 }

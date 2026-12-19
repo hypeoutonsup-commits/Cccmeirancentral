@@ -1,7 +1,7 @@
-import React from "react";
-import { BrowserRouter as Router, Routes, Route, NavLink, useLocation } from "react-router-dom";
-import { Home, Users, Trophy, Heart, MoreHorizontal } from "lucide-react";
-import { AuthProvider } from "./context/AuthContext";
+import React, { useEffect, useState } from "react";
+import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, Link } from "react-router-dom";
+import { Home, Users, Trophy, Heart, MoreHorizontal, Bell } from "lucide-react";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import HomePage from "./pages/HomePage";
 import CommunityPage from "./pages/CommunityPage";
 import GamePage from "./pages/GamePage";
@@ -12,6 +12,14 @@ import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
 import ProfilePage from "./pages/ProfilePage";
 import PostPage from "./pages/PostPage";
+import PremiumPage from "./pages/PremiumPage";
+import AboutPage from "./pages/AboutPage";
+import SettingsPage from "./pages/SettingsPage";
+import LoginPage from "./pages/LoginPage";
+import WelcomePage from "./pages/WelcomePage";
+import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
+import { api } from "./apiClient";
+import Avatar from "./components/Avatar";
 
 const titles = {
   "/": "Home",
@@ -23,6 +31,15 @@ const titles = {
   "/admin": "Admin Panel",
   "/daily": "Daily Commit",
   "/profile": "Profile",
+  "/premium": "Premium",
+  "/about": "About Us",
+  "/settings": "Notifications",
+  "/terms": "Terms of Use",
+  "/guidelines": "Community Guidelines",
+  "/privacy": "Privacy Policy",
+  "/delete-account": "Delete account",
+  "/login": "Log in",
+  "/welcome": "Welcome",
 };
 
 function titleFor(pathname) {
@@ -40,6 +57,17 @@ const links = [
 
 function Shell() {
   const location = useLocation();
+  const { user, me } = useAuth();
+  const [notes, setNotes] = useState([]);
+  const [openNotes, setOpenNotes] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    api("/api/notifications").then((data) => setNotes(data.items)).catch(() => setNotes([]));
+  }, [user, location.pathname]);
+
+  const unread = notes.filter((item) => !item.read_at).length;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -59,11 +87,31 @@ function Shell() {
       <div className="app-main">
         <header className="topbar">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-[var(--blue-700)]">CCC</div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">{titleFor(location.pathname)}</p>
             <p className="truncate text-xs text-[var(--blue-100)]">CCC Meiran Central Parish</p>
           </div>
+          {user && (
+            <button type="button" className="relative flex h-11 w-11 items-center justify-center text-white" aria-label="Notifications" onClick={() => {
+              setOpenNotes((open) => !open);
+              api("/api/notifications/read", { method: "POST", body: {} }).catch(() => {});
+            }}>
+              <Bell size={20} />
+              {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-white" />}
+            </button>
+          )}
+          {user && (
+            <Link to="/profile" aria-label="Profile">
+              <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
+            </Link>
+          )}
         </header>
+        {openNotes && (
+          <div className="card mx-4 mt-2 p-3">
+            {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No notifications yet.</p>}
+            {notes.map((item) => <p key={item.id} className="border-t border-[var(--blue-100)] py-2 text-sm first:border-0">{item.body}</p>)}
+          </div>
+        )}
         <main className="app-content">
           <Routes>
             <Route path="/" element={<HomePage />} />
@@ -76,6 +124,15 @@ function Shell() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/daily" element={<DailyCommitPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/premium" element={<PremiumPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/guidelines" element={<GuidelinesPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/delete-account" element={<DeleteAccountPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/welcome" element={<WelcomePage />} />
           </Routes>
         </main>
       </div>

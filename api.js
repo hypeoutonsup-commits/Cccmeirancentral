@@ -10,6 +10,17 @@ import {
   storageProvider,
   uploadMedia,
 } from "./storage.js";
+import {
+  birthdayMatches,
+  blockedIds,
+  flags,
+  handlePart2,
+  isPremium,
+  notify,
+  notifyMembers,
+  requireTerms,
+  uploadAllowance,
+} from "./part2.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -92,13 +103,30 @@ function ensureUser(identity) {
   const db = getDb();
   const existing = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
   if (existing) {
-    db.prepare("UPDATE users SET email = ?, display_name = ?, photo_url = ? WHERE id = ?").run(
-      identity.email || existing.email,
-      identity.name || existing.display_name,
-      identity.picture || existing.photo_url,
-      identity.uid
-    );
+    if (existing.deleted_at) {
+      const error = new Error("Please login");
+      error.status = 401;
+      throw error;
+    }
+    if (existing.suspended_at) {
+      const error = new Error("This account is suspended");
+      error.status = 403;
+      throw error;
+    }
+    if (!existing.onboarding_completed_at || !flags().auth_signup_flow_enabled) {
+      db.prepare("UPDATE users SET email = ?, display_name = ?, photo_url = ? WHERE id = ?").run(
+        identity.email || existing.email,
+        identity.name || existing.display_name,
+        identity.picture || existing.photo_url,
+        identity.uid
+      );
+    }
     return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  }
+  if (flags().auth_signup_flow_enabled) {
+    const error = new Error("No account found. Please sign up.");
+    error.status = 404;
+    throw error;
   }
   db.prepare(
     `INSERT INTO users (id, email, display_name, photo_url, role, created_at)
@@ -198,6 +226,12 @@ function serializePost(row, viewer) {
     loved: mine.love,
     liked: mine.like,
     can_report: !isAdminRole(authorRole(row.author_id)),
+    premium: isPremium(getDb().prepare("SELECT premium_until FROM users WHERE id = ?").get(row.author_id) || {}),
+    birthday_today: (() => {
+      const author = getDb().prepare("SELECT birth_month, birth_day, birthday_share_consent, birthday_decor_off, deleted_at FROM users WHERE id = ?").get(row.author_id);
+      return Boolean(author && author.birthday_share_consent && !author.birthday_decor_off && !author.deleted_at && birthdayMatches(author));
+    })(),
+    can_download: Boolean(viewer) && Boolean(row.media_url) && !row.youtube_id && (isAdminRole(authorRole(row.author_id)) || viewer?.id === row.author_id),
   };
 }
 
@@ -329,8 +363,11 @@ export async function handleApi(req, res) {
         uploads_enabled: storageProvider() !== "none",
         upload_message:
           storageProvider() === "none" ? "Photo and video uploads will be available soon." : "",
+        ...flags(),
       });
     }
+
+    if (await handlePart2(req, res)) return;
 
     if (method === "GET" && path === "/api/me") {
       const user = await requireUser(req);
@@ -339,6 +376,11 @@ export async function handleApi(req, res) {
         display_name: user.display_name || "Member",
         photo_url: user.photo_url || "",
         role: roleOf(user),
+        premium: isPremium(user),
+        terms_accepted: Boolean(user.terms_accepted_at),
+        onboarding_completed: Boolean(user.onboarding_completed_at),
+        birthday_decor_off: Boolean(user.birthday_decor_off),
+        birthday_today: Boolean(user.birthday_share_consent && !user.birthday_decor_off && birthdayMatches(user)),
       });
     }
 
@@ -393,6 +435,15 @@ export async function handleApi(req, res) {
         display_name: user.display_name || "Member",
         photo_url: user.photo_url || "",
         role: roleOf(user),
+        premium: isPremium(user),
+        premium_until: user.premium_until || null,
+        profile_banner: user.profile_banner || "blue-700",
+        pinned_post_id: user.pinned_post_id || "",
+        birth_month: user.birth_month || null,
+        birth_day: user.birth_day || null,
+        birthday_share_consent: Boolean(user.birthday_share_consent),
+        birthday_decor_off: Boolean(user.birthday_decor_off),
+        terms_accepted: Boolean(user.terms_accepted_at),
         streak_current: status.streak_current,
         streak_longest: status.streak_longest,
         total_commits: status.total_commits,
@@ -430,9 +481,11 @@ export async function handleApi(req, res) {
         clauses.push("created_at < ?");
         params.push(before);
       }
+      const blocked = blockedIds(viewer?.id);
       const rows = getDb()
         .prepare(`SELECT * FROM posts WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT ?`)
-        .all(...params, limit);
+        .all(...params, limit)
+        .filter((row) => !blocked.has(row.author_id));
       return json(res, 200, {
         posts: rows.map((row) => serializePost(row, viewer)),
         next_before: rows.length === limit ? rows[rows.length - 1].created_at : null,
@@ -446,11 +499,13 @@ export async function handleApi(req, res) {
       if (!row || row.status === "deleted" || (row.status !== "visible" && !canSeeHidden(viewer))) {
         return json(res, 404, { error: "Post not found" });
       }
+      if (blockedIds(viewer?.id).has(row.author_id)) return json(res, 404, { error: "Post not found" });
       const replies = getDb()
         .prepare(
           `SELECT * FROM replies WHERE post_id = ? AND ${canSeeHidden(viewer) ? "status != 'deleted'" : "status = 'visible'"} ORDER BY created_at ASC`
         )
         .all(id)
+        .filter((reply) => !blockedIds(viewer?.id).has(reply.author_id))
         .map((reply) => {
           const counts = reactionCounts("reply", reply.id);
           const mine = viewerReactions(viewer?.id, "reply", reply.id);
@@ -468,6 +523,7 @@ export async function handleApi(req, res) {
             likes: counts.like,
             loved: mine.love,
             liked: mine.like,
+            premium: isPremium(getDb().prepare("SELECT premium_until FROM users WHERE id = ?").get(reply.author_id) || {}),
             can_report: !isAdminRole(authorRole(reply.author_id)),
           };
         });
@@ -476,6 +532,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/posts") {
       const user = await requireUser(req);
+      requireTerms(user);
       const body = await readBody(req);
       const text = String(body.body || "").trim();
       const category = body.category === "video" || body.category === "hymn" ? body.category : "general";
@@ -490,6 +547,9 @@ export async function handleApi(req, res) {
         if (recent >= POST_LIMIT_PER_HOUR) return json(res, 429, { error: "You can post 10 times per hour" });
       }
       const mediaType = ["photo", "video", "youtube", "audio"].includes(body.media_type) ? body.media_type : "none";
+      if ((mediaType === "photo" || mediaType === "video") && !uploadAllowance(user, mediaType).allowed) {
+        return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
+      }
       if (mediaType !== "none" && mediaType !== "youtube" && storageProvider() === "none") {
         return json(res, 503, { error: "Photo and video uploads will be available soon." });
       }
@@ -531,6 +591,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/replies") {
       const user = await requireUser(req);
+      requireTerms(user);
       const body = await readBody(req);
       const post = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(body.post_id);
       if (!post || post.status !== "visible") return json(res, 404, { error: "Post not found" });
@@ -544,6 +605,7 @@ export async function handleApi(req, res) {
            VALUES (?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
         )
         .run(id, post.id, user.id, user.display_name || "Member", user.photo_url || "", text, body.photo_url || "", nowIso());
+      if (post.author_id !== user.id) notify(post.author_id, "replied", "Someone replied to your post");
       return json(res, 201, { id });
     }
 
@@ -564,6 +626,10 @@ export async function handleApi(req, res) {
       const targetType = body.target_type === "reply" ? "reply" : "post";
       const kind = body.kind === "like" ? "like" : body.kind === "love" ? "love" : null;
       if (!kind || !body.target_id) return json(res, 400, { error: "Invalid reaction" });
+      if (targetType === "post") {
+        const target = getDb().prepare("SELECT author_id FROM posts WHERE id = ?").get(body.target_id);
+        if (target && target.author_id !== user.id) notify(target.author_id, kind === "love" ? "loved" : "liked", kind === "love" ? "Someone loved your post" : "Someone liked your post");
+      }
       const existing = getDb()
         .prepare("SELECT id FROM reactions WHERE user_id = ? AND target_type = ? AND target_id = ? AND kind = ?")
         .get(user.id, targetType, body.target_id, kind);
@@ -616,6 +682,14 @@ export async function handleApi(req, res) {
       if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
       if (!allowedType(kind, body.content_type)) return json(res, 400, { error: "File type is not allowed" });
       if (kind === "video" && Number(body.duration) > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
+      if (kind === "audio" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Hymn audio can be at most 20 MB" });
+      if ((kind === "photo" || kind === "video") && !isAdminRole(roleOf(user))) {
+        requireTerms(user);
+        const allowance = uploadAllowance(user, kind);
+        if (!allowance.allowed) {
+          return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
+        }
+      }
       const signed = await uploadMedia({ kind, contentType: body.content_type, size: Number(body.size) });
       return json(res, 200, signed);
     }
@@ -697,8 +771,8 @@ export async function handleApi(req, res) {
       if (!title) return json(res, 400, { error: "Title is required" });
       const id = crypto.randomUUID();
       getDb()
-        .prepare("INSERT INTO needs (id, title, description, goal, raised, created_by, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)")
-        .run(id, title, String(body.description || ""), String(body.goal || ""), user.id, nowIso());
+        .prepare("INSERT INTO needs (id, title, description, goal, raised, created_by, created_at, target_amount, raised_amount, end_date) VALUES (?, ?, ?, ?, 0, ?, ?, ?, 0, ?)")
+        .run(id, title, String(body.description || ""), String(body.goal || ""), user.id, nowIso(), Number(body.goal) || 0, body.end_date || "");
       audit(user.id, "create_need", id);
       return json(res, 201, { id });
     }
@@ -753,6 +827,7 @@ export async function handleApi(req, res) {
           nowIso()
         );
       audit(user.id, "create_video", id);
+      notifyMembers("admin_media", "A new parish video is available");
       return json(res, 201, { post: serializePost(getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id), user) });
     }
 
@@ -858,8 +933,9 @@ export async function handleApi(req, res) {
 
     if (method === "GET" && path === "/api/leaderboard") {
       const leaders = getDb()
-        .prepare("SELECT display_name, practice_best FROM users WHERE practice_best > 0 ORDER BY practice_best DESC LIMIT 20")
-        .all();
+        .prepare("SELECT display_name, practice_best, premium_until, photo_url FROM users WHERE practice_best > 0 AND deleted_at IS NULL ORDER BY practice_best DESC LIMIT 20")
+        .all()
+        .map((row) => ({ ...row, premium: isPremium(row) }));
       return json(res, 200, { leaders });
     }
 
