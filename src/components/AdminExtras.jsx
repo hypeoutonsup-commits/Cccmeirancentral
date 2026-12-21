@@ -121,7 +121,7 @@ export default function AdminExtras() {
           <div key={draft.id} className="border-t border-[var(--blue-100)] pt-2 text-sm">
             <p className="font-medium">{draft.first_name}</p>
             <p>{draft.wish_text}</p>
-            <p className="text-[var(--muted)]">{draft.verse_reference}: {draft.verse_text}</p>
+            <p className="scripture text-[var(--muted)]">{draft.verse_reference}: {draft.verse_text}</p>
             <button type="button" className="btn-primary mt-2" onClick={() => run(() => api("/api/admin/birthdays/publish", { method: "POST", body: { id: draft.id } }))}>Approve and publish</button>
           </div>
         ))}

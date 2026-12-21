@@ -628,7 +628,10 @@ export async function handleApi(req, res) {
       if (!kind || !body.target_id) return json(res, 400, { error: "Invalid reaction" });
       if (targetType === "post") {
         const target = getDb().prepare("SELECT author_id FROM posts WHERE id = ?").get(body.target_id);
-        if (target && target.author_id !== user.id) notify(target.author_id, kind === "love" ? "loved" : "liked", kind === "love" ? "Someone loved your post" : "Someone liked your post");
+        if (target && target.author_id !== user.id) {
+          const actor = user.display_name || "A member";
+          notify(target.author_id, kind === "love" ? "loved" : "liked", kind === "love" ? `${actor} loved your post` : `${actor} said Amen to your post`);
+        }
       }
       const existing = getDb()
         .prepare("SELECT id FROM reactions WHERE user_id = ? AND target_type = ? AND target_id = ? AND kind = ?")

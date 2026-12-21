@@ -72,7 +72,7 @@ function Shell() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="mb-6 flex items-center gap-3 px-2">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-xs font-bold text-[var(--blue-700)]">CCC</div>
+          <img src="/favicon.svg" alt="CCC" className="h-11 w-11 rounded-xl" />
           <p className="text-sm font-semibold text-white">CCC Meiran Central Parish</p>
         </div>
         <nav className="space-y-1">
@@ -86,10 +86,10 @@ function Shell() {
 
       <div className="app-main">
         <header className="topbar">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-[var(--blue-700)]">CCC</div>
+          <img src="/favicon.svg" alt="CCC" className="h-11 w-11 shrink-0 rounded-xl" />
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold text-white">{titleFor(location.pathname)}</p>
-            <p className="truncate text-xs text-[var(--blue-100)]">CCC Meiran Central Parish</p>
+            <p className="truncate text-xs text-white">CCC Meiran Central Parish</p>
           </div>
           {user && (
             <button type="button" className="relative flex h-11 w-11 items-center justify-center text-white" aria-label="Notifications" onClick={() => {

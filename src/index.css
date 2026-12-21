@@ -14,6 +14,7 @@
   --danger: #B42318;
   --gold: #C6A15B;
   --silver: #F7F8FC;
+  --serif: Georgia, "Times New Roman", Times, serif;
 }
 
 .avatar-premium {
@@ -62,8 +63,14 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--blue-700);
+  background: #0A2A66;
+  color: #FFFFFF;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+}
+
+.topbar a,
+.topbar button {
+  color: #FFFFFF;
 }
 
 .app-content {
@@ -89,8 +96,17 @@ body {
 
 .card {
   background: var(--white);
-  border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(10, 42, 102, 0.06);
+  border: 1px solid #DBEAFE;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(10, 42, 102, 0.08);
+}
+
+.scripture {
+  font-family: var(--serif);
+}
+
+.app-content a:not(.btn-primary):not(.btn-secondary) {
+  color: #1D4ED8;
 }
 
 .btn-primary {
@@ -122,7 +138,7 @@ body {
 }
 
 .skeleton {
-  border-radius: 18px;
+  border-radius: 14px;
   background: linear-gradient(90deg, var(--blue-100), white, var(--blue-100));
   background-size: 200% 100%;
   animation: shimmer 1.2s infinite;

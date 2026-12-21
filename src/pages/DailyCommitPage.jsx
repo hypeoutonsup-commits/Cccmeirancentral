@@ -79,7 +79,7 @@ export default function DailyCommitPage() {
           <div className="card mb-4 p-5">
             <p className="text-xs font-semibold text-[var(--blue-700)]">Today’s Reference</p>
             <p className="mt-1 font-medium">{DAILY_VERSE.reference}</p>
-            <p className="mt-2 text-sm italic">“{DAILY_VERSE.text}”</p>
+            <p className="scripture mt-2 text-sm">“{DAILY_VERSE.text}”</p>
             <p className="mt-3 text-xs text-[var(--muted)]">This verse expresses joy in gathering to worship God.</p>
           </div>
 
@@ -135,7 +135,7 @@ function BibleReader({ book, chapter, onBack, onChange }) {
       <div className="card max-h-[60vh] overflow-y-auto p-4">
         <h2 className="mb-3 font-bold">{book} {chapter}</h2>
         {loading ? <p className="text-[var(--muted)]">Loading...</p> : verses.map(v => (
-          <p key={v.verse} className="mb-2 text-sm"><sup className="font-medium text-[var(--blue-700)]">{v.verse}</sup> {v.text}</p>
+          <p key={v.verse} className="scripture mb-2 text-sm"><sup className="font-medium text-[var(--blue-700)]">{v.verse}</sup> {v.text}</p>
         ))}
       </div>
     </div>

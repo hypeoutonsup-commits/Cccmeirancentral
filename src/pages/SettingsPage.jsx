@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 
 const labels = {
   loved: "Someone loved my post",
-  liked: "Someone liked my post",
+  liked: "Someone said Amen to my post",
   replied: "Someone replied to my post",
   admin_media: "New admin video or hymn",
   daily_commit: "Daily Commit reminder",

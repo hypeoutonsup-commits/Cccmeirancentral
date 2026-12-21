@@ -28,7 +28,7 @@ export default function LoginButton() {
         type="button"
         onClick={onGoogleLogin}
         disabled={signingIn}
-        className={`${touchTarget} bg-[var(--blue-700)] text-white disabled:opacity-70`}
+        className={`${touchTarget} bg-[var(--blue-700)] text-white disabled:opacity-70 btn-primary`}
       >
         <LogIn size={18} aria-hidden="true" />
         {signingIn ? "Opening Google…" : "Google Login"}

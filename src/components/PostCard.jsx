@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Download, Flag, Heart, MessageCircle, Share2, ThumbsUp, Trash2, Ban } from "lucide-react";
+import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
+import AmenIcon from "./AmenIcon";
 
 export default function PostCard({ post, onChange }) {
   const { user, isAdmin } = useAuth();
@@ -98,11 +99,11 @@ export default function PostCard({ post, onChange }) {
         </Link>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
-        <button type="button" onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
-          <Heart size={18} className={local.loved ? "fill-[var(--blue-700)]" : ""} /> {local.loves}
+        <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Heart size={18} className={local.loved ? "fill-[var(--blue-600)]" : ""} /> {local.loves}
         </button>
-        <button type="button" onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
-          <ThumbsUp size={18} className={local.liked ? "fill-[var(--blue-700)]" : ""} /> {local.likes}
+        <button type="button" aria-label="Amen" aria-pressed={Boolean(local.liked)} onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <AmenIcon size={18} filled={Boolean(local.liked)} /> Amen {local.likes}
         </button>
         <Link to={`/post/${local.id}`} className="inline-flex min-h-11 items-center gap-1 px-2">
           <MessageCircle size={18} /> {local.replies}

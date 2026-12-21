@@ -64,14 +64,14 @@ export default function HomePage() {
       {birthday && (
         <section className="card bg-[var(--blue-100)] p-4">
           <p className="font-medium">Happy birthday, {birthday.first_name}</p>
-          {birthday.verse_text && <p className="mt-1 text-sm">{birthday.verse_text}</p>}
+          {birthday.verse_text && <p className="scripture mt-1 text-sm">{birthday.verse_text}</p>}
           {birthday.verse_reference && <p className="text-xs text-[var(--blue-700)]">{birthday.verse_reference}</p>}
         </section>
       )}
 
       <section className="card p-4">
         <p className="text-sm font-medium text-[var(--blue-700)]">{greetingFor(me?.display_name || user?.displayName)}</p>
-        <p className="mt-2 text-sm italic">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
+        <p className="scripture mt-2 text-sm">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
         <p className="text-xs text-[var(--blue-700)]">Psalm 122:1</p>
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="text-sm">Streak: {daily?.streak_current ?? 0}</p>
@@ -122,14 +122,14 @@ export default function HomePage() {
       {content.prayer_text && (
         <section className="card p-4">
           <p className="text-xs font-semibold text-[var(--blue-700)]">Prayer of the Day</p>
-          <p className="mt-1 text-sm">{content.prayer_text}</p>
+          <p className="scripture mt-1 text-sm">{content.prayer_text}</p>
         </section>
       )}
 
       {content.memory_text && (
         <Link to="/game" className="card block p-4">
           <p className="text-xs font-semibold text-[var(--blue-700)]">Memory Verse of the Week</p>
-          <p className="mt-1 text-sm">{content.memory_text}</p>
+          <p className="scripture mt-1 text-sm">{content.memory_text}</p>
           <p className="text-xs text-[var(--blue-700)]">{content.memory_reference}</p>
         </Link>
       )}
@@ -175,7 +175,7 @@ export default function HomePage() {
       {(content.address || content.service_times) && (
         <section className="card p-4">
           <p className="text-xs font-semibold text-[var(--blue-700)]">Visit us</p>
-          {content.watchword && <p className="mt-1 text-sm">{content.watchword}</p>}
+          {content.watchword && <p className="scripture mt-1 text-sm">{content.watchword}</p>}
           {content.address && <p className="mt-1 text-sm text-[var(--muted)]">{content.address}</p>}
           {content.service_times && <p className="mt-1 text-sm">{content.service_times}</p>}
           <div className="mt-3 flex flex-wrap gap-2">

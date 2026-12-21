@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Heart, MessageCircle, Share2, ThumbsUp, Flag, Download } from "lucide-react";
+import { Heart, MessageCircle, Share2, Flag, Download } from "lucide-react";
+import AmenIcon from "./AmenIcon";
 import { downloadMedia } from "../download";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
@@ -75,8 +76,8 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
           <p className="text-sm">{post.body}</p>
         </div>
         <div className="absolute bottom-24 right-3 flex flex-col gap-3 text-white">
-          <Link to={`/post/${post.id}`} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Heart size={22} />{post.loves}</Link>
-          <Link to={`/post/${post.id}`} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><ThumbsUp size={22} />{post.likes}</Link>
+          <Link to={`/post/${post.id}`} aria-label="Love" className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Heart size={22} />{post.loves}</Link>
+          <Link to={`/post/${post.id}`} aria-label="Amen" className="flex min-h-11 min-w-11 flex-col items-center text-xs"><AmenIcon size={22} />{post.likes}</Link>
           <button type="button" onClick={() => onReply(post)} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><MessageCircle size={22} />Reply</button>
           <button type="button" onClick={() => navigator.share?.({ url: `${location.origin}/post/${post.id}` }) || navigator.clipboard.writeText(`${location.origin}/post/${post.id}`)} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Share2 size={22} />Share</button>
           {user && post.can_download && (

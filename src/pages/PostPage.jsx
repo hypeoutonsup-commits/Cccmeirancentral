@@ -123,8 +123,8 @@ export default function PostPage() {
             </div>
             <p className="mt-2 text-sm">{reply.body}</p>
             <div className="mt-2 flex gap-2 text-sm text-[var(--blue-700)]">
-              <button type="button" className="min-h-11 px-2" onClick={() => reactReply(reply, "love")}>Love {reply.loves}</button>
-              <button type="button" className="min-h-11 px-2" onClick={() => reactReply(reply, "like")}>Like {reply.likes}</button>
+              <button type="button" className="min-h-11 px-2" aria-label="Love" aria-pressed={Boolean(reply.loved)} onClick={() => reactReply(reply, "love")}>Love {reply.loves}</button>
+              <button type="button" className="min-h-11 px-2" aria-label="Amen" aria-pressed={Boolean(reply.liked)} onClick={() => reactReply(reply, "like")}>Amen {reply.likes}</button>
               {(user?.uid === reply.author_id || isAdmin) && (
                 <button type="button" className="min-h-11 px-2 text-[var(--danger)]" onClick={() => deleteReply(reply)}>Delete</button>
               )}

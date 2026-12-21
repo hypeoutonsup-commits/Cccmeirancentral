@@ -120,7 +120,7 @@ export default function CommunityPage() {
           {prayers.map((prayer) => (
             <article key={prayer.id} className="card p-4">
               <p className="text-sm font-medium">{prayer.author_name}</p>
-              <p className="mt-1 text-sm">{prayer.body}</p>
+              <p className="scripture mt-1 text-sm">{prayer.body}</p>
             </article>
           ))}
           {prayers.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No prayer requests yet. Be the first to share.</p>}
