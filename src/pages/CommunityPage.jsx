@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Composer from "../components/Composer";
@@ -97,11 +97,11 @@ export default function CommunityPage() {
       {activeTab === "Events" && (
         <div className="space-y-3 px-4 pb-8">
           {events.map((event) => (
-            <article key={event.id} className="card p-4">
+            <Link key={event.id} to={`/event/${event.id}`} className="card block p-4">
               <h2 className="font-medium">{event.title}</h2>
               <p className="mt-1 text-sm text-[var(--muted)]">{event.body}</p>
               <p className="mt-2 text-xs text-[var(--muted)]">{event.starts_at || timeLabel(event.created_at)}</p>
-            </article>
+            </Link>
           ))}
           {events.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No events yet. Check back soon.</p>}
         </div>
@@ -133,12 +133,12 @@ export default function CommunityPage() {
       {user && activeTab === "Videos" && <SponsorOverlay placement="videos" />}
 
       {user && activeTab === "Posts" && (
-        <button type="button" onClick={() => setComposerOpen((open) => !open)} className="fixed bottom-24 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--blue-700)] text-2xl text-white shadow-lg md:bottom-8" aria-label="Write a post">
+        <button type="button" onClick={() => setComposerOpen((open) => !open)} className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--blue-700)] text-2xl text-white shadow-lg md:bottom-8" aria-label="Write a post">
           +
         </button>
       )}
       {composerOpen && user && (
-        <div className="fixed inset-x-0 bottom-20 z-40 px-4 md:bottom-8 md:left-auto md:right-8 md:w-96">
+        <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 max-h-[70dvh] overflow-y-auto px-4 md:bottom-8 md:left-auto md:right-8 md:w-96">
           <Composer onPosted={() => { setComposerOpen(false); loadPosts(); }} />
         </div>
       )}

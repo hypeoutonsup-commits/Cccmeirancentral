@@ -73,6 +73,58 @@ body {
   color: #FFFFFF;
 }
 
+.wordmark {
+  min-width: 0;
+  flex: 1;
+}
+
+.wordmark-name,
+.wordmark-sub {
+  font-family: var(--serif);
+  margin: 0;
+}
+
+.wordmark-name {
+  color: #FFFFFF;
+  font-size: clamp(16px, 5.4vw, 22px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.wordmark-sub {
+  color: #DBEAFE;
+  font-size: clamp(12px, 3.4vw, 14px);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.topbar-signed-in .wordmark-name {
+  font-size: clamp(14px, 4.1vw, 18px);
+}
+
+.topbar-signed-in .wordmark-sub {
+  font-size: clamp(11px, 3vw, 13px);
+}
+
+@media (max-width: 339px) {
+  .wordmark-name,
+  .wordmark-sub {
+    white-space: normal;
+  }
+}
+
+@media (min-width: 768px) {
+  .wordmark-name {
+    font-size: 28px;
+  }
+
+  .wordmark-sub {
+    font-size: 14px;
+  }
+}
+
 .app-content {
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }

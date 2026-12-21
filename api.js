@@ -325,6 +325,99 @@ function hideIfNeeded(targetType, targetId) {
   return count;
 }
 
+function excerptText(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  return text.length > 140 ? `${text.slice(0, 137)}...` : text;
+}
+
+function announcementView(row) {
+  return {
+    id: row.id,
+    author_id: row.author_id || row.created_by || "",
+    title: row.title,
+    body: row.body || "",
+    excerpt: excerptText(row.body),
+    media_type: row.media_type || "none",
+    media_url: row.media_url || "",
+    thumb_url: row.thumb_url || "",
+    youtube_id: row.youtube_id || "",
+    status: row.status || "visible",
+    pinned: Boolean(row.pinned),
+    created_at: row.created_at,
+    updated_at: row.updated_at || row.created_at,
+  };
+}
+
+function parseAnnouncement(body, { keepYoutubeId = false } = {}) {
+  const title = String(body.title || "").trim();
+  const text = String(body.body || "").trim();
+  if (!title) return { error: "Title is required", status: 400 };
+  if (text.length > 4000) return { error: "Announcements can be at most 4000 characters", status: 400 };
+  let mediaType = ["photo", "video", "youtube"].includes(body.media_type) ? body.media_type : "none";
+  let youtubeId = "";
+  if (body.youtube_url) {
+    youtubeId = youtubeIdFrom(body.youtube_url) || "";
+    if (!youtubeId) return { error: "Paste a valid YouTube link", status: 400 };
+    mediaType = "youtube";
+  } else if (keepYoutubeId && mediaType === "youtube") {
+    youtubeId = String(body.youtube_id || "");
+    if (!youtubeId) return { error: "Paste a valid YouTube link", status: 400 };
+  }
+  if ((mediaType === "photo" || mediaType === "video") && storageProvider() === "none") {
+    return { error: "Photo and video uploads will be available soon.", status: 503 };
+  }
+  if ((mediaType === "photo" || mediaType === "video") && !body.media_url) {
+    return { error: "Add the uploaded file", status: 400 };
+  }
+  if (mediaType === "none") {
+    return { title, body: text, media_type: "none", media_url: "", thumb_url: "", youtube_id: "" };
+  }
+  if (mediaType === "youtube") {
+    return { title, body: text, media_type: "youtube", media_url: "", thumb_url: "", youtube_id: youtubeId };
+  }
+  return {
+    title,
+    body: text,
+    media_type: mediaType,
+    media_url: String(body.media_url || ""),
+    thumb_url: String(body.thumb_url || ""),
+    youtube_id: "",
+  };
+}
+
+function newsFeedItems() {
+  const announcements = getDb()
+    .prepare("SELECT * FROM announcements WHERE status = 'visible'")
+    .all()
+    .map((row) => ({
+      kind: "announcement",
+      ...announcementView(row),
+      date: row.created_at,
+      event_date: "",
+      sort_at: row.created_at,
+    }));
+  const events = getDb()
+    .prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE status = 'visible' OR status IS NULL")
+    .all()
+    .map((row) => ({
+      kind: "event",
+      id: row.id,
+      title: row.title,
+      body: row.body || "",
+      excerpt: excerptText(row.body),
+      media_type: "none",
+      media_url: "",
+      thumb_url: "",
+      youtube_id: "",
+      pinned: Boolean(row.pinned),
+      created_at: row.created_at,
+      date: row.created_at,
+      event_date: row.starts_at || "",
+      sort_at: row.created_at,
+    }));
+  return [...announcements, ...events].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.sort_at).localeCompare(String(a.sort_at)));
+}
+
 function youtubeIdFrom(link) {
   const text = String(link || "").trim();
   const patterns = [
@@ -707,8 +800,21 @@ export async function handleApi(req, res) {
     }
 
     if (method === "GET" && path === "/api/events") {
-      const events = getDb().prepare("SELECT id, title, body, starts_at, created_at FROM events ORDER BY created_at DESC").all();
+      const events = getDb().prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE status = 'visible' OR status IS NULL ORDER BY pinned DESC, created_at DESC").all();
       return json(res, 200, { events });
+    }
+
+    if (method === "GET" && path.startsWith("/api/events/")) {
+      const id = decodeURIComponent(path.slice("/api/events/".length));
+      const event = getDb().prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE id = ?").get(id);
+      if (!event || (event.status && event.status !== "visible")) return json(res, 404, { error: "Event not found" });
+      return json(res, 200, { event });
+    }
+
+    if (method === "GET" && path === "/api/news") {
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 5)));
+      const items = newsFeedItems();
+      return json(res, 200, { items: items.slice(0, limit), total: items.length });
     }
 
     if (method === "POST" && path === "/api/events") {
@@ -782,23 +888,97 @@ export async function handleApi(req, res) {
 
     if (method === "GET" && path === "/api/announcements") {
       const announcements = getDb()
-        .prepare("SELECT id, title, body, created_at FROM announcements ORDER BY created_at DESC")
-        .all();
+        .prepare("SELECT * FROM announcements WHERE status = 'visible' ORDER BY pinned DESC, created_at DESC")
+        .all()
+        .map(announcementView);
       return json(res, 200, { announcements });
+    }
+
+    if (method === "GET" && path === "/api/admin/announcements") {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const announcements = getDb()
+        .prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC")
+        .all()
+        .map(announcementView);
+      return json(res, 200, { announcements });
+    }
+
+    if (method === "GET" && path.startsWith("/api/announcements/")) {
+      const id = decodeURIComponent(path.slice("/api/announcements/".length));
+      const row = getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
+      const viewer = await optionalUser(req);
+      if (!row || (row.status !== "visible" && !isAdminRole(roleOf(viewer)))) {
+        return json(res, 404, { error: "Announcement not found" });
+      }
+      return json(res, 200, { announcement: announcementView(row) });
     }
 
     if (method === "POST" && path === "/api/announcements") {
       const user = await requireUser(req);
       requireAdmin(user);
       const body = await readBody(req);
-      const title = String(body.title || "").trim();
-      if (!title) return json(res, 400, { error: "Title is required" });
+      const parsed = parseAnnouncement(body);
+      if (parsed.error) return json(res, parsed.status, { error: parsed.error });
       const id = crypto.randomUUID();
+      const created = nowIso();
       getDb()
-        .prepare("INSERT INTO announcements (id, title, body, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
-        .run(id, title, String(body.body || ""), user.id, nowIso());
+        .prepare(
+          `INSERT INTO announcements (id, title, body, created_by, created_at, author_id, media_type, media_url, thumb_url, youtube_id, status, pinned, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?, ?)`
+        )
+        .run(id, parsed.title, parsed.body, user.id, created, user.id, parsed.media_type, parsed.media_url, parsed.thumb_url, parsed.youtube_id, body.pinned ? 1 : 0, created);
       audit(user.id, "create_announcement", id);
-      return json(res, 201, { id });
+      return json(res, 201, { id, announcement: announcementView(getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id)) });
+    }
+
+    if (method === "PATCH" && path.startsWith("/api/announcements/")) {
+      const user = await requireUser(req);
+      requireAdmin(user);
+      const id = decodeURIComponent(path.slice("/api/announcements/".length));
+      const row = getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
+      if (!row) return json(res, 404, { error: "Announcement not found" });
+      const body = await readBody(req);
+      const next = {
+        title: body.title === undefined ? row.title : body.title,
+        body: body.body === undefined ? row.body : body.body,
+        media_type: body.media_type === undefined ? row.media_type : body.media_type,
+        media_url: body.media_url === undefined ? row.media_url : body.media_url,
+        thumb_url: body.thumb_url === undefined ? row.thumb_url : body.thumb_url,
+        youtube_url: body.youtube_url,
+        youtube_id: body.youtube_id === undefined ? row.youtube_id : body.youtube_id,
+      };
+      const parsed = parseAnnouncement(next, { keepYoutubeId: body.youtube_url === undefined });
+      if (parsed.error) return json(res, parsed.status, { error: parsed.error });
+      const status = body.status === "hidden" || body.status === "visible" ? body.status : row.status;
+      const pinned = body.pinned === undefined ? row.pinned : body.pinned ? 1 : 0;
+      getDb()
+        .prepare(
+          `UPDATE announcements
+           SET title = ?, body = ?, media_type = ?, media_url = ?, thumb_url = ?, youtube_id = ?, status = ?, pinned = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(parsed.title, parsed.body, parsed.media_type, parsed.media_url, parsed.thumb_url, parsed.youtube_id, status, pinned, nowIso(), id);
+      if (body.title !== undefined || body.body !== undefined || body.media_type !== undefined || body.media_url !== undefined || body.youtube_url !== undefined) {
+        audit(user.id, "edit_announcement", id);
+      }
+      if (body.status === "hidden" && row.status !== "hidden") audit(user.id, "hide_announcement", id);
+      if (body.status === "visible" && row.status !== "visible") audit(user.id, "show_announcement", id);
+      if (body.pinned !== undefined && Boolean(body.pinned) !== Boolean(row.pinned)) {
+        audit(user.id, body.pinned ? "pin_announcement" : "unpin_announcement", id);
+      }
+      return json(res, 200, { announcement: announcementView(getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id)) });
+    }
+
+    if (method === "DELETE" && path.startsWith("/api/announcements/")) {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const id = decodeURIComponent(path.slice("/api/announcements/".length));
+      const row = getDb().prepare("SELECT id FROM announcements WHERE id = ?").get(id);
+      if (!row) return json(res, 404, { error: "Announcement not found" });
+      getDb().prepare("DELETE FROM announcements WHERE id = ?").run(id);
+      audit(user.id, "delete_announcement", id);
+      return json(res, 200, { ok: true });
     }
 
     if (method === "POST" && path === "/api/videos") {

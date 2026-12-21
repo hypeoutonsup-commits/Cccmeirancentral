@@ -12,6 +12,9 @@ import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
 import ProfilePage from "./pages/ProfilePage";
 import PostPage from "./pages/PostPage";
+import AnnouncementPage from "./pages/AnnouncementPage";
+import EventPage from "./pages/EventPage";
+import NewsPage from "./pages/NewsPage";
 import PremiumPage from "./pages/PremiumPage";
 import AboutPage from "./pages/AboutPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -20,32 +23,6 @@ import WelcomePage from "./pages/WelcomePage";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
-
-const titles = {
-  "/": "Home",
-  "/community": "Community",
-  "/game": "Game",
-  "/donate": "Donate",
-  "/more": "More",
-  "/contact": "Contact",
-  "/admin": "Admin Panel",
-  "/daily": "Daily Commit",
-  "/profile": "Profile",
-  "/premium": "Premium",
-  "/about": "About Us",
-  "/settings": "Notifications",
-  "/terms": "Terms of Use",
-  "/guidelines": "Community Guidelines",
-  "/privacy": "Privacy Policy",
-  "/delete-account": "Delete account",
-  "/login": "Log in",
-  "/welcome": "Welcome",
-};
-
-function titleFor(pathname) {
-  if (pathname.startsWith("/post/")) return "Post";
-  return titles[pathname] || "CCC Meiran Central Parish";
-}
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -85,11 +62,10 @@ function Shell() {
       </aside>
 
       <div className="app-main">
-        <header className="topbar">
-          <img src="/favicon.svg" alt="CCC" className="h-11 w-11 shrink-0 rounded-xl" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-white">{titleFor(location.pathname)}</p>
-            <p className="truncate text-xs text-white">CCC Meiran Central Parish</p>
+        <header className={`topbar${user ? " topbar-signed-in" : ""}`}>
+          <div className="wordmark">
+            <p className="wordmark-name">CCC Meiran Central Parish</p>
+            <p className="wordmark-sub">Celestial Church of Christ</p>
           </div>
           {user && (
             <button type="button" className="relative flex h-11 w-11 items-center justify-center text-white" aria-label="Notifications" onClick={() => {
@@ -117,6 +93,9 @@ function Shell() {
             <Route path="/" element={<HomePage />} />
             <Route path="/community" element={<CommunityPage />} />
             <Route path="/post/:id" element={<PostPage />} />
+            <Route path="/announcement/:id" element={<AnnouncementPage />} />
+            <Route path="/event/:id" element={<EventPage />} />
+            <Route path="/news" element={<NewsPage />} />
             <Route path="/game" element={<GamePage />} />
             <Route path="/donate" element={<DonatePage />} />
             <Route path="/more" element={<MorePage />} />

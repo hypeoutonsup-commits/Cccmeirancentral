@@ -182,3 +182,60 @@ test("uploads stay unavailable when storage provider is none", async () => {
   });
   assert.equal(presign.status, 503);
 });
+
+test("home news feed shows admin announcements and events only", async () => {
+  await request("GET", "/api/me", { token: "member" });
+  await request("GET", "/api/me", { token: "admin" });
+  await request("GET", "/api/me", { token: "master" });
+  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = ?").run("admin-1");
+
+  const memberPost = await request("POST", "/api/posts", { token: "member", body: { body: "Member post must stay off Home" } });
+  assert.equal(memberPost.status, 201);
+  const hymn = await request("POST", "/api/hymns", { token: "admin", body: { title: "Hymn post", media_url: "https://example.com/hymn.mp3" } });
+  assert.equal(hymn.status, 201);
+
+  const blocked = await request("POST", "/api/announcements", { token: "member", body: { title: "Nope", body: "Member" } });
+  assert.equal(blocked.status, 403);
+
+  const created = await request("POST", "/api/announcements", {
+    token: "admin",
+    body: { title: "Service change", body: "The evening service starts at 5.", youtube_url: "https://youtu.be/dQw4w9WgXcQ" },
+  });
+  assert.equal(created.status, 201);
+  const photo = await request("POST", "/api/announcements", {
+    token: "admin",
+    body: { title: "Photo note", body: "See the hall", media_type: "photo", media_url: "https://example.com/hall.jpg" },
+  });
+  assert.equal(photo.status, 503);
+  assert.match(photo.data.error, /available soon/);
+
+  const event = await request("POST", "/api/events", { token: "admin", body: { title: "Harvest", body: "Bring fruit", starts_at: "2026-12-25" } });
+  assert.equal(event.status, 201);
+
+  const feed = await request("GET", "/api/news?limit=5");
+  assert.equal(feed.status, 200);
+  assert.ok(feed.data.items.some((item) => item.kind === "announcement" && item.title === "Service change"));
+  assert.ok(feed.data.items.some((item) => item.kind === "event" && item.title === "Harvest" && item.event_date === "2026-12-25"));
+  assert.equal(feed.data.items.some((item) => item.kind === "post" || String(item.body || "").includes("Member post")), false);
+  assert.equal(JSON.stringify(feed.data).includes("@"), false);
+
+  const detail = await request("GET", `/api/announcements/${created.data.id}`);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.data.announcement.youtube_id, "dQw4w9WgXcQ");
+
+  const hidden = await request("PATCH", `/api/announcements/${created.data.id}`, { token: "admin", body: { status: "hidden", pinned: true } });
+  assert.equal(hidden.status, 200);
+  const publicList = await request("GET", "/api/announcements");
+  assert.equal(publicList.data.announcements.some((item) => item.id === created.data.id), false);
+
+  const memberDelete = await request("DELETE", `/api/announcements/${created.data.id}`, { token: "admin" });
+  assert.equal(memberDelete.status, 403);
+  const removed = await request("DELETE", `/api/announcements/${created.data.id}`, { token: "master" });
+  assert.equal(removed.status, 200);
+
+  const actions = getDb().prepare("SELECT action FROM audit_log WHERE target = ?").all(created.data.id).map((row) => row.action);
+  assert.ok(actions.includes("create_announcement"));
+  assert.ok(actions.includes("hide_announcement"));
+  assert.ok(actions.includes("pin_announcement"));
+  assert.ok(actions.includes("delete_announcement"));
+});

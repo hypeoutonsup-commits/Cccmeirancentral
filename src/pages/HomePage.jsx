@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import LoginButton from "../components/LoginButton";
 import Featured from "../components/Featured";
 import MiniPlayer from "../components/MiniPlayer";
+import NewsCard from "../components/NewsCard";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 
@@ -27,8 +28,8 @@ function naira(value) {
 export default function HomePage() {
   const { user, me } = useAuth();
   const [home, setHome] = useState(null);
-  const [announcements, setAnnouncements] = useState([]);
-  const [posts, setPosts] = useState([]);
+  const [news, setNews] = useState([]);
+  const [newsTotal, setNewsTotal] = useState(0);
   const [daily, setDaily] = useState(null);
   const [banner, setBanner] = useState(null);
   const [birthday, setBirthday] = useState(null);
@@ -37,8 +38,13 @@ export default function HomePage() {
 
   useEffect(() => {
     api("/api/home").then(setHome).catch(() => setHome(null));
-    api("/api/announcements").then((data) => setAnnouncements(data.announcements)).catch(() => setAnnouncements([]));
-    api("/api/posts?limit=5").then((data) => setPosts(data.posts)).catch(() => setPosts([]));
+    api("/api/news?limit=5").then((data) => {
+      setNews(data.items || []);
+      setNewsTotal(data.total || 0);
+    }).catch(() => {
+      setNews([]);
+      setNewsTotal(0);
+    });
     if (user) {
       api("/daily-commit/status").then(setDaily).catch(() => setDaily(null));
       api("/api/sponsors/banner").then((data) => setBanner(data.sponsor)).catch(() => setBanner(null));
@@ -90,22 +96,11 @@ export default function HomePage() {
         <div className="min-w-[85%] snap-start"><Featured /></div>
       </div>
 
-      {(announcements.length > 0 || home?.events?.length > 0) && (
+      {news.length > 0 && (
         <section className="space-y-2">
-          {announcements.slice(0, 2).map((item) => (
-            <article key={item.id} className="card p-4">
-              <p className="text-xs font-semibold text-[var(--blue-700)]">Announcement</p>
-              <p className="font-medium">{item.title}</p>
-              <p className="mt-1 text-sm text-[var(--muted)]">{item.body}</p>
-            </article>
-          ))}
-          {home?.events?.slice(0, 2).map((event) => (
-            <article key={event.id} className="card p-4">
-              <p className="text-xs font-semibold text-[var(--blue-700)]">Event</p>
-              <p className="font-medium">{event.title}</p>
-              <p className="mt-1 text-sm text-[var(--muted)]">{event.body}</p>
-            </article>
-          ))}
+          <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
+          {news.map((item) => <NewsCard key={`${item.kind}-${item.id}`} item={item} />)}
+          {newsTotal > 5 && <Link to="/news" className="btn-secondary w-full">See more</Link>}
         </section>
       )}
 
@@ -157,18 +152,6 @@ export default function HomePage() {
         <section className="card p-4">
           <p className="text-xs font-semibold text-[var(--blue-700)]">Celebrants of the Day</p>
           <p className="mt-1 text-sm">{home.celebrants.map((person) => person.first_name).join(", ")}</p>
-        </section>
-      )}
-
-      {posts.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
-          {posts.map((post) => (
-            <Link key={post.id} to={`/post/${post.id}`} className="card block p-4">
-              <p className="text-sm font-medium">{post.author_name}</p>
-              <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">{post.body}</p>
-            </Link>
-          ))}
         </section>
       )}
 

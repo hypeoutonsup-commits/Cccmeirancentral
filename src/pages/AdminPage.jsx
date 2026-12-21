@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import AdminExtras from "../components/AdminExtras";
+import AdminAnnouncements from "../components/AdminAnnouncements";
 
 export default function AdminPage() {
   const { user, isAdmin, isMaster } = useAuth();
@@ -10,7 +11,6 @@ export default function AdminPage() {
   const [adminEmail, setAdminEmail] = useState("");
   const [eventForm, setEventForm] = useState({ title: "", body: "", starts_at: "" });
   const [needForm, setNeedForm] = useState({ title: "", description: "", goal: "" });
-  const [announcement, setAnnouncement] = useState({ title: "", body: "" });
   const [replyDrafts, setReplyDrafts] = useState({});
   const [busy, setBusy] = useState(false);
 
@@ -81,12 +81,7 @@ export default function AdminPage() {
         <button type="button" disabled={busy} className="btn-primary" onClick={() => run(() => api("/api/needs", { method: "POST", body: needForm }))}>Save need</button>
       </section>
 
-      <section className="card space-y-2 p-4">
-        <h2 className="font-medium">Announcements</h2>
-        <input value={announcement.title} onChange={(e) => setAnnouncement({ ...announcement, title: e.target.value })} placeholder="Title" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-        <textarea value={announcement.body} onChange={(e) => setAnnouncement({ ...announcement, body: e.target.value })} placeholder="Message" className="w-full rounded-xl border p-3 text-sm" />
-        <button type="button" disabled={busy} className="btn-primary" onClick={() => run(() => api("/api/announcements", { method: "POST", body: announcement }))}>Post announcement</button>
-      </section>
+      <AdminAnnouncements isMaster={isMaster} />
 
       <section className="card p-4">
         <h2 className="font-medium">Videos and Hymns</h2>
