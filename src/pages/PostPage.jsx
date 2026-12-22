@@ -8,7 +8,8 @@ import PostCard from "../components/PostCard";
 export default function PostPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
+  const { user, isMaster } = useAuth();
+  const isAdmin = isMaster;
   const [post, setPost] = useState(null);
   const [replies, setReplies] = useState([]);
   const [body, setBody] = useState("");
@@ -78,7 +79,7 @@ export default function PostPage() {
   if (!post) return <div className="skeleton mx-4 mt-4 h-40" />;
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+    <div className="post-page mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <button type="button" onClick={() => navigate(-1)} className="min-h-11 text-sm text-[var(--blue-700)]">Back</button>
       <PostCard post={post} onChange={load} />
       {post.media_type === "youtube" && post.youtube_id && (
@@ -93,24 +94,6 @@ export default function PostPage() {
       {post.media_type === "video" && post.media_url && (
         <video src={post.media_url} poster={post.thumb_url || "/poster-blue.svg"} controls className="w-full rounded-2xl" />
       )}
-      <div className="card p-4">
-        <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Login to reply"} className="min-h-20 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
-        <button type="button" disabled={!user || sending} onClick={async () => {
-          if (!user) return;
-          try {
-            const me = await api("/api/me");
-            if (!me.terms_accepted) {
-              if (!window.confirm("Please accept the Terms of Use before replying.")) return;
-              await api("/api/terms", { method: "POST", body: {} });
-            }
-            await sendReply();
-          } catch (err) {
-            alert(err.message);
-          }
-        }} className="btn-primary mt-2 w-full">
-          {sending ? "Sending…" : "Reply"}
-        </button>
-      </div>
       <div className="space-y-3">
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">
@@ -152,6 +135,26 @@ export default function PostPage() {
         {replies.length === 0 && <p className="text-center text-sm text-[var(--muted)]">No replies yet.</p>}
       </div>
       <Link to="/community" className="block text-center text-sm text-[var(--blue-700)]">Back to Community</Link>
+      <div className="reply-dock">
+        <div className="card p-3">
+          <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Login to reply"} className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
+          <button type="button" disabled={!user || sending} onClick={async () => {
+            if (!user) return;
+            try {
+              const me = await api("/api/me");
+              if (!me.terms_accepted) {
+                if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                await api("/api/terms", { method: "POST", body: {} });
+              }
+              await sendReply();
+            } catch (err) {
+              alert(err.message);
+            }
+          }} className="btn-primary mt-2 w-full">
+            {sending ? "Sending…" : "Reply"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

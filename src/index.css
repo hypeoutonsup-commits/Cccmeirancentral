@@ -76,6 +76,15 @@ body {
 .wordmark {
   min-width: 0;
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wordmark-logo {
+  height: 40px;
+  width: auto;
+  flex-shrink: 0;
 }
 
 .wordmark-name,
@@ -86,26 +95,34 @@ body {
 
 .wordmark-name {
   color: #FFFFFF;
-  font-size: clamp(16px, 5.4vw, 22px);
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.05;
-  white-space: nowrap;
 }
 
 .wordmark-sub {
   color: #DBEAFE;
-  font-size: clamp(12px, 3.4vw, 14px);
+  font-size: 13px;
   line-height: 1.2;
-  white-space: nowrap;
 }
 
-.topbar-signed-in .wordmark-name {
-  font-size: clamp(14px, 4.1vw, 18px);
+.wordmark-compact .wordmark-name {
+  font-size: 16px;
 }
 
-.topbar-signed-in .wordmark-sub {
-  font-size: clamp(11px, 3vw, 13px);
+.wordmark-compact .wordmark-sub {
+  font-size: 12px;
+}
+
+@media (max-width: 390px) {
+  .topbar-signed-in .wordmark-name {
+    font-size: 18px;
+  }
+
+  .topbar-signed-in .wordmark-sub {
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 339px) {
@@ -123,6 +140,62 @@ body {
   .wordmark-sub {
     font-size: 14px;
   }
+
+  .topbar-signed-in .wordmark-name {
+    font-size: 28px;
+  }
+}
+
+.composer-collapsed {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  border: 1px solid var(--blue-100);
+  border-radius: 999px;
+  background: white;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: left;
+}
+
+.composer-dock,
+.reply-dock {
+  position: fixed;
+  right: 0;
+  left: 0;
+  z-index: 35;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, var(--blue-50) 24%);
+}
+
+.composer-dock {
+  bottom: calc(64px + env(safe-area-inset-bottom) + var(--keyboard-inset, 0px));
+}
+
+.reply-dock {
+  bottom: calc(64px + env(safe-area-inset-bottom) + var(--keyboard-inset, 0px));
+}
+
+.community-feed,
+.post-page {
+  padding-bottom: calc(168px + env(safe-area-inset-bottom));
+}
+
+.back-to-top {
+  position: fixed;
+  right: 16px;
+  bottom: calc(140px + env(safe-area-inset-bottom));
+  z-index: 36;
+  display: flex;
+  height: 44px;
+  width: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--blue-700);
+  color: white;
 }
 
 .app-content {
@@ -234,6 +307,25 @@ body {
 
   .app-content {
     padding-bottom: 32px;
+  }
+
+  .composer-dock,
+  .reply-dock {
+    position: sticky;
+    bottom: 0;
+    left: auto;
+    right: auto;
+    padding: 8px 0 0;
+    background: transparent;
+  }
+
+  .community-feed,
+  .post-page {
+    padding-bottom: 24px;
+  }
+
+  .back-to-top {
+    bottom: 24px;
   }
 
   .video-feed, .video-slide {

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { getRedirectResult, onAuthStateChanged, signOut } from "firebase/auth";
-import { auth } from "../firebase/config";
+import { auth, authPersistence } from "../firebase/config";
 import { GOOGLE_REDIRECT_FLAG } from "../firebase/auth";
 import { api } from "../apiClient";
 
@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
     let cancelled = false;
 
     async function listen() {
+      authPersistence.catch(() => {});
       if (sessionStorage.getItem(GOOGLE_REDIRECT_FLAG) === "1") {
         sessionStorage.removeItem(GOOGLE_REDIRECT_FLAG);
         try {
@@ -87,9 +88,10 @@ export function AuthProvider({ children }) {
   };
 
   const isAdmin = role === "admin" || role === "master_admin";
+  const can = (permission) => role === "master_admin" || (me?.permissions || []).includes(permission);
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout, role, isAdmin, isMaster: role === "master_admin", me, config, authMessage, refreshMe }}>
+    <AuthContext.Provider value={{ user, loading, logout, role, isAdmin, isMaster: role === "master_admin", can, me, config, authMessage, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

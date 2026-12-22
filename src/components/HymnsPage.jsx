@@ -8,7 +8,8 @@ import { downloadMedia } from "../download";
 import MiniPlayer from "./MiniPlayer";
 
 export default function HymnsPage() {
-  const { isAdmin, user } = useAuth();
+  const { can, user } = useAuth();
+  const isAdmin = can("hymns");
   const [hymns, setHymns] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");

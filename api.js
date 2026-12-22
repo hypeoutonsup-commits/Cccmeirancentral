@@ -16,11 +16,12 @@ import {
   flags,
   handlePart2,
   isPremium,
-  notify,
+  notifyActivity,
   notifyMembers,
   requireTerms,
   uploadAllowance,
 } from "./part2.js";
+import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -80,8 +81,8 @@ function masterEmail() {
 }
 
 function roleOf(user) {
-  if (user?.email && masterEmail() && user.email === masterEmail()) return "master_admin";
-  if (user?.role === "admin") return "admin";
+  if (isMasterUser(user)) return "master_admin";
+  if (user?.role === "admin" || isStaff(user)) return "admin";
   return "member";
 }
 
@@ -121,6 +122,8 @@ function ensureUser(identity) {
         identity.uid
       );
     }
+    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+    activatePermissions(user);
     return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
   }
   if (flags().auth_signup_flow_enabled) {
@@ -132,6 +135,8 @@ function ensureUser(identity) {
     `INSERT INTO users (id, email, display_name, photo_url, role, created_at)
      VALUES (?, ?, ?, ?, 'member', ?)`
   ).run(identity.uid, identity.email || "", identity.name || "", identity.picture || "", nowIso());
+  const created = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  activatePermissions(created);
   return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
 }
 
@@ -148,7 +153,7 @@ async function requireUser(req) {
 }
 
 function requireAdmin(user) {
-  if (!isAdminRole(roleOf(user))) {
+  if (!isStaff(user) && !isAdminRole(roleOf(user))) {
     const error = new Error("Admin only");
     error.status = 403;
     throw error;
@@ -192,7 +197,7 @@ function viewerReactions(userId, targetType, targetId) {
 }
 
 function canSeeHidden(viewer) {
-  return viewer && isAdminRole(roleOf(viewer));
+  return viewer && (roleOf(viewer) === "master_admin" || hasPermission(viewer, "reports"));
 }
 
 function authorRole(authorId) {
@@ -415,7 +420,26 @@ function newsFeedItems() {
       event_date: row.starts_at || "",
       sort_at: row.created_at,
     }));
-  return [...announcements, ...events].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.sort_at).localeCompare(String(a.sort_at)));
+  const videos = getDb()
+    .prepare("SELECT * FROM posts WHERE category = 'video' AND status = 'visible'")
+    .all()
+    .map((row) => ({
+      kind: "video",
+      id: row.id,
+      title: "The church just posted a new video",
+      body: row.body || "",
+      excerpt: row.body || "",
+      media_type: row.media_type || "video",
+      media_url: row.media_url || "",
+      thumb_url: row.thumb_url || "",
+      youtube_id: row.youtube_id || "",
+      pinned: false,
+      created_at: row.created_at,
+      date: row.created_at,
+      event_date: "",
+      sort_at: row.created_at,
+    }));
+  return [...announcements, ...events, ...videos].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.sort_at).localeCompare(String(a.sort_at)));
 }
 
 function youtubeIdFrom(link) {
@@ -469,6 +493,7 @@ export async function handleApi(req, res) {
         display_name: user.display_name || "Member",
         photo_url: user.photo_url || "",
         role: roleOf(user),
+        permissions: permissionsFor(user),
         premium: isPremium(user),
         terms_accepted: Boolean(user.terms_accepted_at),
         onboarding_completed: Boolean(user.onboarding_completed_at),
@@ -561,7 +586,13 @@ export async function handleApi(req, res) {
       const viewer = await optionalUser(req);
       const limit = Math.min(Number(url.searchParams.get("limit") || 10), 20);
       const before = url.searchParams.get("before");
+      const since = url.searchParams.get("since");
       const category = url.searchParams.get("category");
+      const ids = String(url.searchParams.get("ids") || "")
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .slice(0, 20);
       const clauses = [];
       const params = [];
       if (!canSeeHidden(viewer)) clauses.push("status = 'visible'");
@@ -574,14 +605,27 @@ export async function handleApi(req, res) {
         clauses.push("created_at < ?");
         params.push(before);
       }
+      if (since) {
+        clauses.push("created_at > ?");
+        params.push(since);
+      }
       const blocked = blockedIds(viewer?.id);
       const rows = getDb()
         .prepare(`SELECT * FROM posts WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT ?`)
-        .all(...params, limit)
+        .all(...params, since ? Math.min(limit, 20) : limit)
         .filter((row) => !blocked.has(row.author_id));
+      const updates = ids.length
+        ? getDb()
+            .prepare(`SELECT * FROM posts WHERE id IN (${ids.map(() => "?").join(",")}) AND status != 'deleted'`)
+            .all(...ids)
+            .filter((row) => !blocked.has(row.author_id))
+            .map((row) => serializePost(row, viewer))
+        : [];
       return json(res, 200, {
         posts: rows.map((row) => serializePost(row, viewer)),
+        updates,
         next_before: rows.length === limit ? rows[rows.length - 1].created_at : null,
+        server_now: nowIso(),
       });
     }
 
@@ -629,10 +673,11 @@ export async function handleApi(req, res) {
       const body = await readBody(req);
       const text = String(body.body || "").trim();
       const category = body.category === "video" || body.category === "hymn" ? body.category : "general";
-      if (category !== "general") requireAdmin(user);
+      if (category === "video") requirePermission(user, "videos");
+      if (category === "hymn") requirePermission(user, "hymns");
       if (!text && !body.media_url && !body.youtube_id) return json(res, 400, { error: "Write something to post" });
       if (text.length > 1000) return json(res, 400, { error: "Posts can be at most 1000 characters" });
-      if (!isAdminRole(roleOf(user))) {
+      if (!isStaff(user)) {
         const since = new Date(Date.now() - 36e5).toISOString();
         const recent = getDb()
           .prepare("SELECT COUNT(*) AS count FROM post_rate WHERE user_id = ? AND created_at >= ?")
@@ -676,7 +721,7 @@ export async function handleApi(req, res) {
       const id = path.slice("/api/posts/".length);
       const row = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id);
       if (!row || row.status === "deleted") return json(res, 404, { error: "Post not found" });
-      if (row.author_id !== user.id && !isAdminRole(roleOf(user))) return json(res, 403, { error: "Not allowed" });
+      if (row.author_id !== user.id && roleOf(user) !== "master_admin") return json(res, 403, { error: "Not allowed" });
       getDb().prepare("UPDATE posts SET status = 'deleted' WHERE id = ?").run(id);
       audit(user.id, "delete_post", id);
       return json(res, 200, { ok: true });
@@ -698,7 +743,16 @@ export async function handleApi(req, res) {
            VALUES (?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
         )
         .run(id, post.id, user.id, user.display_name || "Member", user.photo_url || "", text, body.photo_url || "", nowIso());
-      if (post.author_id !== user.id) notify(post.author_id, "replied", "Someone replied to your post");
+      if (post.author_id !== user.id) {
+        notifyActivity({
+          userId: post.author_id,
+          actor: user,
+          type: "reply",
+          targetType: "post",
+          targetId: post.id,
+          postId: post.id,
+        });
+      }
       return json(res, 201, { id });
     }
 
@@ -707,7 +761,7 @@ export async function handleApi(req, res) {
       const id = path.slice("/api/replies/".length);
       const reply = getDb().prepare("SELECT * FROM replies WHERE id = ?").get(id);
       if (!reply || reply.status === "deleted") return json(res, 404, { error: "Reply not found" });
-      if (reply.author_id !== user.id && !isAdminRole(roleOf(user))) return json(res, 403, { error: "Not allowed" });
+      if (reply.author_id !== user.id && roleOf(user) !== "master_admin") return json(res, 403, { error: "Not allowed" });
       getDb().prepare("UPDATE replies SET status = 'deleted' WHERE id = ?").run(id);
       audit(user.id, "delete_reply", id);
       return json(res, 200, { ok: true });
@@ -719,13 +773,6 @@ export async function handleApi(req, res) {
       const targetType = body.target_type === "reply" ? "reply" : "post";
       const kind = body.kind === "like" ? "like" : body.kind === "love" ? "love" : null;
       if (!kind || !body.target_id) return json(res, 400, { error: "Invalid reaction" });
-      if (targetType === "post") {
-        const target = getDb().prepare("SELECT author_id FROM posts WHERE id = ?").get(body.target_id);
-        if (target && target.author_id !== user.id) {
-          const actor = user.display_name || "A member";
-          notify(target.author_id, kind === "love" ? "loved" : "liked", kind === "love" ? `${actor} loved your post` : `${actor} said Amen to your post`);
-        }
-      }
       const existing = getDb()
         .prepare("SELECT id FROM reactions WHERE user_id = ? AND target_type = ? AND target_id = ? AND kind = ?")
         .get(user.id, targetType, body.target_id, kind);
@@ -735,6 +782,19 @@ export async function handleApi(req, res) {
         getDb()
           .prepare("INSERT INTO reactions (id, user_id, target_type, target_id, kind, created_at) VALUES (?, ?, ?, ?, ?, ?)")
           .run(crypto.randomUUID(), user.id, targetType, body.target_id, kind, nowIso());
+        const target = targetType === "reply"
+          ? getDb().prepare("SELECT author_id, post_id FROM replies WHERE id = ?").get(body.target_id)
+          : getDb().prepare("SELECT author_id, id AS post_id FROM posts WHERE id = ?").get(body.target_id);
+        if (target && target.author_id !== user.id) {
+          notifyActivity({
+            userId: target.author_id,
+            actor: user,
+            type: kind === "love" ? "love" : "amen",
+            targetType,
+            targetId: body.target_id,
+            postId: target.post_id,
+          });
+        }
       }
       featuredCache = { at: 0, value: null };
       const counts = reactionCounts(targetType, body.target_id);
@@ -773,7 +833,12 @@ export async function handleApi(req, res) {
       const user = await requireUser(req);
       const body = await readBody(req);
       const kind = body.kind;
-      if (kind === "audio" || kind === "video") requireAdmin(user);
+      if (kind === "audio") requirePermission(user, "hymns");
+      if (kind === "video" && !hasPermission(user, "videos") && !hasPermission(user, "hymns")) {
+        const error = new Error("Admin permission required");
+        error.status = 403;
+        throw error;
+      }
       if (kind === "photo" && !user) return json(res, 401, { error: "Please login" });
       if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
       if (!allowedType(kind, body.content_type)) return json(res, 400, { error: "File type is not allowed" });
@@ -800,8 +865,11 @@ export async function handleApi(req, res) {
     }
 
     if (method === "GET" && path === "/api/events") {
-      const events = getDb().prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE status = 'visible' OR status IS NULL ORDER BY pinned DESC, created_at DESC").all();
-      return json(res, 200, { events });
+      const since = url.searchParams.get("since");
+      const events = since
+        ? getDb().prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE (status = 'visible' OR status IS NULL) AND created_at > ? ORDER BY created_at DESC").all(since)
+        : getDb().prepare("SELECT id, title, body, starts_at, created_at, pinned, status FROM events WHERE status = 'visible' OR status IS NULL ORDER BY pinned DESC, created_at DESC").all();
+      return json(res, 200, { events, server_now: nowIso() });
     }
 
     if (method === "GET" && path.startsWith("/api/events/")) {
@@ -813,13 +881,15 @@ export async function handleApi(req, res) {
 
     if (method === "GET" && path === "/api/news") {
       const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 5)));
+      const since = url.searchParams.get("since");
       const items = newsFeedItems();
-      return json(res, 200, { items: items.slice(0, limit), total: items.length });
+      const fresh = since ? items.filter((item) => String(item.created_at || item.sort_at) > since) : items;
+      return json(res, 200, { items: (since ? fresh : items).slice(0, since ? 20 : limit), total: items.length, server_now: nowIso() });
     }
 
     if (method === "POST" && path === "/api/events") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "events");
       const body = await readBody(req);
       const title = String(body.title || "").trim();
       if (!title) return json(res, 400, { error: "Title is required" });
@@ -855,7 +925,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/hymns") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "hymns");
       const body = await readBody(req);
       const title = String(body.title || "").trim();
       if (!title) return json(res, 400, { error: "Title is required" });
@@ -874,7 +944,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/needs") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "needs");
       const body = await readBody(req);
       const title = String(body.title || "").trim();
       if (!title) return json(res, 400, { error: "Title is required" });
@@ -896,7 +966,7 @@ export async function handleApi(req, res) {
 
     if (method === "GET" && path === "/api/admin/announcements") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "announcements");
       const announcements = getDb()
         .prepare("SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC")
         .all()
@@ -908,7 +978,7 @@ export async function handleApi(req, res) {
       const id = decodeURIComponent(path.slice("/api/announcements/".length));
       const row = getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
       const viewer = await optionalUser(req);
-      if (!row || (row.status !== "visible" && !isAdminRole(roleOf(viewer)))) {
+      if (!row || (row.status !== "visible" && !hasPermission(viewer, "announcements"))) {
         return json(res, 404, { error: "Announcement not found" });
       }
       return json(res, 200, { announcement: announcementView(row) });
@@ -916,7 +986,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/announcements") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "announcements");
       const body = await readBody(req);
       const parsed = parseAnnouncement(body);
       if (parsed.error) return json(res, parsed.status, { error: parsed.error });
@@ -934,7 +1004,7 @@ export async function handleApi(req, res) {
 
     if (method === "PATCH" && path.startsWith("/api/announcements/")) {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "announcements");
       const id = decodeURIComponent(path.slice("/api/announcements/".length));
       const row = getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
       if (!row) return json(res, 404, { error: "Announcement not found" });
@@ -983,7 +1053,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/videos") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "videos");
       const body = await readBody(req);
       const youtubeId = body.youtube_url ? youtubeIdFrom(body.youtube_url) : null;
       if (body.youtube_url && !youtubeId) return json(res, 400, { error: "Paste a valid YouTube link" });
@@ -1036,7 +1106,7 @@ export async function handleApi(req, res) {
 
     if (method === "GET" && path === "/api/admin/reported") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "reports");
       const rows = getDb()
         .prepare(
           `SELECT target_type, target_id, COUNT(*) AS report_count, GROUP_CONCAT(reason, ' | ') AS reasons
@@ -1053,7 +1123,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/admin/restore") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requirePermission(user, "reports");
       const body = await readBody(req);
       const table = body.target_type === "reply" ? "replies" : "posts";
       getDb()
@@ -1083,16 +1153,67 @@ export async function handleApi(req, res) {
       const body = await readBody(req);
       const role = body.role === "admin" ? "admin" : "member";
       const email = String(body.email || "").trim().toLowerCase();
-      const target = getDb().prepare("SELECT * FROM users WHERE email = ?").get(email);
-      if (!target) return json(res, 404, { error: "That member has not signed in yet" });
-      getDb().prepare("UPDATE users SET role = ? WHERE id = ?").run(role, target.id);
-      audit(user.id, "set_role", `${target.id}:${role}`);
+      if (role === "member") {
+        const { removeAdmin } = await import("./permissions.js");
+        const removed = removeAdmin(email);
+        audit(user.id, "remove_admin", removed.user_id || email);
+        return json(res, 200, { ok: true });
+      }
+      const { saveAdmin } = await import("./permissions.js");
+      const saved = saveAdmin(email, body.permissions || [], user.id);
+      audit(user.id, "set_role", `${saved.user_id || email}:admin`);
+      return json(res, 200, { ok: true, admin: saved });
+    }
+
+    if (method === "GET" && path === "/api/admin/admins") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const { listAdmins } = await import("./permissions.js");
+      return json(res, 200, { admins: listAdmins(), permissions: ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"] });
+    }
+
+    if (method === "POST" && path === "/api/admin/admins") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const body = await readBody(req);
+      const { saveAdmin } = await import("./permissions.js");
+      const saved = saveAdmin(body.email, body.permissions || [], user.id);
+      audit(user.id, body.permissions ? "set_admin_permissions" : "add_admin", `${saved.email}:${saved.permissions.join(",")}`);
+      return json(res, 200, { admin: saved });
+    }
+
+    if (method === "DELETE" && path === "/api/admin/admins") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const body = await readBody(req);
+      const { removeAdmin } = await import("./permissions.js");
+      const removed = removeAdmin(body.email || url.searchParams.get("email"));
+      audit(user.id, "remove_admin", removed.user_id || removed.email);
       return json(res, 200, { ok: true });
+    }
+
+    if (method === "GET" && path === "/api/admin/audit") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const items = getDb().prepare("SELECT id, actor_id, action, target, created_at FROM audit_log ORDER BY created_at DESC LIMIT 200").all();
+      return json(res, 200, { items });
+    }
+
+    if (method === "POST" && path === "/api/admin/contests") {
+      const user = await requireUser(req);
+      requirePermission(user, "contests");
+      const body = await readBody(req);
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
+      const id = crypto.randomUUID();
+      getDb().prepare("INSERT INTO contests (id, title, created_at) VALUES (?, ?, ?)").run(id, title, nowIso());
+      audit(user.id, "create_contest", id);
+      return json(res, 201, { id });
     }
 
     if (method === "GET" && path === "/api/admin/contact") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requireMaster(user);
       const messages = getDb()
         .prepare("SELECT id, user_id, subject, message, created_at FROM contact_messages ORDER BY created_at DESC")
         .all();
@@ -1101,7 +1222,7 @@ export async function handleApi(req, res) {
 
     if (method === "POST" && path === "/api/admin/contact/reply") {
       const user = await requireUser(req);
-      requireAdmin(user);
+      requireMaster(user);
       const body = await readBody(req);
       const message = getDb().prepare("SELECT * FROM contact_messages WHERE id = ?").get(body.message_id);
       if (!message) return json(res, 404, { error: "Message not found" });

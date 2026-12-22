@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import LoginButton from "../components/LoginButton";
 import Featured from "../components/Featured";
 import MiniPlayer from "../components/MiniPlayer";
 import NewsCard from "../components/NewsCard";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
+import useLivePoll from "../hooks/useLivePoll";
 
 function greetingFor(name) {
   const hour = new Date().getHours();
@@ -26,10 +27,13 @@ function naira(value) {
 }
 
 export default function HomePage() {
-  const { user, me } = useAuth();
+  const { user, me, loading } = useAuth();
+  const navigate = useNavigate();
   const [home, setHome] = useState(null);
   const [news, setNews] = useState([]);
   const [newsTotal, setNewsTotal] = useState(0);
+  const [churchBanner, setChurchBanner] = useState(null);
+  const newsSince = useRef(new Date().toISOString());
   const [daily, setDaily] = useState(null);
   const [banner, setBanner] = useState(null);
   const [birthday, setBirthday] = useState(null);
@@ -41,6 +45,7 @@ export default function HomePage() {
     api("/api/news?limit=5").then((data) => {
       setNews(data.items || []);
       setNewsTotal(data.total || 0);
+      newsSince.current = data.server_now || new Date().toISOString();
     }).catch(() => {
       setNews([]);
       setNewsTotal(0);
@@ -58,6 +63,20 @@ export default function HomePage() {
     }
   }, [user]);
 
+  useLivePoll(async () => {
+    const data = await api(`/api/news?since=${encodeURIComponent(newsSince.current)}`);
+    if (data.items?.length) setChurchBanner(data.items[0]);
+    newsSince.current = data.server_now || newsSince.current;
+  }, true);
+
+  const openChurchItem = (item) => {
+    if (!item) return;
+    setChurchBanner(null);
+    if (item.kind === "event") navigate(`/event/${item.id}`);
+    else if (item.kind === "video") navigate(`/post/${item.id}`);
+    else navigate(`/announcement/${item.id}`);
+  };
+
   const content = home?.content || {};
   const remaining = daily?.next_available_at && daily?.server_now
     ? new Date(daily.next_available_at).getTime() - new Date(daily.server_now).getTime()
@@ -65,7 +84,12 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto w-full max-w-[960px] space-y-3 px-4 pb-8 pt-3">
-      {!user && <LoginButton />}
+      {!loading && !user && <LoginButton />}
+      {churchBanner && (
+        <button type="button" className="card w-full p-3 text-left text-sm text-[var(--blue-700)]" onClick={() => openChurchItem(churchBanner)}>
+          New from the church
+        </button>
+      )}
       {confetti && <div className="confetti pointer-events-none fixed inset-0 z-40" aria-hidden="true" />}
       {birthday && (
         <section className="card bg-[var(--blue-100)] p-4">

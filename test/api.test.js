@@ -31,6 +31,18 @@ setTestVerifier(async (token) => {
   return user;
 });
 
+const ALL_PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"];
+
+function grantAdmin(id, email) {
+  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(id);
+  const now = new Date().toISOString();
+  for (const permission of ["_pending", ...ALL_PERMISSIONS]) {
+    getDb()
+      .prepare("INSERT OR REPLACE INTO admin_permissions (email, user_id, permission, granted_by, granted_at) VALUES (?, ?, ?, 'test', ?)")
+      .run(email, id, permission, now);
+  }
+}
+
 function request(method, urlPath, { token, body } = {}) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => handleApi(req, res));
@@ -82,7 +94,7 @@ test("members cannot post admin videos or hymns", async () => {
 
 test("admin youtube video is one shared post", async () => {
   await request("GET", "/api/me", { token: "admin" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = ?").run("admin-1");
+  grantAdmin("admin-1", "admin@example.com");
   const created = await request("POST", "/api/videos", {
     token: "admin",
     body: { youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", body: "Sunday clip" },
@@ -187,7 +199,7 @@ test("home news feed shows admin announcements and events only", async () => {
   await request("GET", "/api/me", { token: "member" });
   await request("GET", "/api/me", { token: "admin" });
   await request("GET", "/api/me", { token: "master" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = ?").run("admin-1");
+  grantAdmin("admin-1", "admin@example.com");
 
   const memberPost = await request("POST", "/api/posts", { token: "member", body: { body: "Member post must stay off Home" } });
   assert.equal(memberPost.status, 201);
@@ -217,6 +229,8 @@ test("home news feed shows admin announcements and events only", async () => {
   assert.ok(feed.data.items.some((item) => item.kind === "announcement" && item.title === "Service change"));
   assert.ok(feed.data.items.some((item) => item.kind === "event" && item.title === "Harvest" && item.event_date === "2026-12-25"));
   assert.equal(feed.data.items.some((item) => item.kind === "post" || String(item.body || "").includes("Member post")), false);
+  assert.equal(feed.data.items.some((item) => String(item.title || "").includes("Hymn post") || String(item.body || "").includes("Hymn post")), false);
+  assert.ok(feed.data.items.some((item) => item.kind === "video" && item.title === "The church just posted a new video"));
   assert.equal(JSON.stringify(feed.data).includes("@"), false);
 
   const detail = await request("GET", `/api/announcements/${created.data.id}`);
@@ -238,4 +252,66 @@ test("home news feed shows admin announcements and events only", async () => {
   assert.ok(actions.includes("hide_announcement"));
   assert.ok(actions.includes("pin_announcement"));
   assert.ok(actions.includes("delete_announcement"));
+});
+
+test("events-only admin cannot use other admin endpoints", async () => {
+  await request("GET", "/api/me", { token: "admin" });
+  await request("GET", "/api/me", { token: "master" });
+  const saved = await request("POST", "/api/admin/admins", {
+    token: "master",
+    body: { email: "admin@example.com", permissions: ["events"] },
+  });
+  assert.equal(saved.status, 200);
+  const event = await request("POST", "/api/events", { token: "admin", body: { title: "Only events" } });
+  assert.equal(event.status, 201);
+  const announcement = await request("POST", "/api/announcements", { token: "admin", body: { title: "Nope", body: "No" } });
+  assert.equal(announcement.status, 403);
+  const video = await request("POST", "/api/videos", { token: "admin", body: { youtube_url: "https://youtu.be/dQw4w9WgXcQ" } });
+  assert.equal(video.status, 403);
+  grantAdmin("admin-1", "admin@example.com");
+});
+
+test("love and amen notifications group and skip the actor", async () => {
+  await request("POST", "/api/terms", { token: "member" });
+  await request("GET", "/api/me", { token: "other" }).catch(() => {});
+  users.other = { uid: "other-1", email: "other@example.com", name: "Other One", picture: "" };
+  await request("GET", "/api/me", { token: "other" });
+  const created = await request("POST", "/api/posts", { token: "member", body: { body: "Notify me" } });
+  const postId = created.data.post.id;
+  await request("POST", "/api/reactions", { token: "member", body: { target_type: "post", target_id: postId, kind: "love" } });
+  const own = await request("GET", "/api/notifications", { token: "member" });
+  assert.equal(own.data.items.some((item) => item.target_id === postId), false);
+  await request("POST", "/api/reactions", { token: "other", body: { target_type: "post", target_id: postId, kind: "like" } });
+  users.third = { uid: "third-1", email: "third@example.com", name: "Third One", picture: "" };
+  await request("GET", "/api/me", { token: "third" });
+  await request("POST", "/api/reactions", { token: "third", body: { target_type: "post", target_id: postId, kind: "like" } });
+  const notes = await request("GET", "/api/notifications", { token: "member" });
+  const amen = notes.data.items.filter((item) => item.type === "amen" && item.target_id === postId);
+  assert.equal(amen.length, 1);
+  assert.equal(amen[0].count, 2);
+  assert.match(amen[0].body, /and 1 other said Amen to your post/);
+});
+
+test("pending admin permissions activate on first login", async () => {
+  await request("GET", "/api/me", { token: "master" });
+  const saved = await request("POST", "/api/admin/admins", {
+    token: "master",
+    body: { email: "future@example.com", permissions: ["events"] },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.admin.pending, true);
+  users.future = { uid: "future-1", email: "future@example.com", name: "Future Admin", picture: "" };
+  const me = await request("GET", "/api/me", { token: "future" });
+  assert.equal(me.data.role, "admin");
+  assert.deepEqual(me.data.permissions, ["events"]);
+  const event = await request("POST", "/api/events", { token: "future", body: { title: "Activated event" } });
+  assert.equal(event.status, 201);
+});
+
+test("community posts since returns only newer posts", async () => {
+  const before = new Date(Date.now() - 1000).toISOString();
+  await request("POST", "/api/terms", { token: "member" });
+  const created = await request("POST", "/api/posts", { token: "member", body: { body: "Live post" } });
+  const live = await request("GET", `/api/posts?since=${encodeURIComponent(before)}`);
+  assert.ok(live.data.posts.some((post) => post.id === created.data.post.id));
 });

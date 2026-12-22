@@ -96,7 +96,8 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
 }
 
 export default function VideosPage() {
-  const { isAdmin, user } = useAuth();
+  const { can, user } = useAuth();
+  const isAdmin = can("videos");
   const [posts, setPosts] = useState([]);
   const [activeId, setActiveId] = useState(null);
   const [replyPost, setReplyPost] = useState(null);

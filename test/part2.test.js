@@ -35,6 +35,18 @@ setTestVerifier(async (token) => {
   return user;
 });
 
+const ALL_PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"];
+
+function grantAdmin(id, email) {
+  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(id);
+  const now = new Date().toISOString();
+  for (const permission of ["_pending", ...ALL_PERMISSIONS]) {
+    getDb()
+      .prepare("INSERT OR REPLACE INTO admin_permissions (email, user_id, permission, granted_by, granted_at) VALUES (?, ?, ?, 'test', ?)")
+      .run(email, id, permission, now);
+  }
+}
+
 function request(method, urlPath, { token, body, headers } = {}) {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => handleApi(req, res));
@@ -65,7 +77,7 @@ function request(method, urlPath, { token, body, headers } = {}) {
 
 test("admin hymn is one shared post and download rules hold", async () => {
   await request("GET", "/api/me", { token: "admin" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = 'admin-1'").run();
+  grantAdmin("admin-1", "admin@example.com");
   const created = await request("POST", "/api/hymns", {
     token: "admin",
     body: { title: "Great is Thy faithfulness", media_url: "https://example.com/hymn.mp3", media_type: "audio" },
@@ -110,9 +122,8 @@ test("upload limit is enforced and premium raises it", async () => {
   assert.equal(blocked.status, 403);
   assert.match(blocked.data.error, /Premium/);
 
-  await request("GET", "/api/me", { token: "admin" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = 'admin-1'").run();
-  const grant = await request("POST", "/api/admin/premium", { token: "admin", body: { user_id: "member-1" } });
+  await request("GET", "/api/me", { token: "master" });
+  const grant = await request("POST", "/api/admin/premium", { token: "master", body: { user_id: "member-1" } });
   assert.equal(grant.status, 200);
   const allowance = await request("GET", "/api/allowance", { token: "member" });
   assert.equal(allowance.data.photo.allowed, true);
@@ -121,7 +132,7 @@ test("upload limit is enforced and premium raises it", async () => {
 
 test("sponsor placement is once per day and hidden for new or premium members", async () => {
   await request("GET", "/api/me", { token: "admin" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = 'admin-1'").run();
+  grantAdmin("admin-1", "admin@example.com");
   await request("POST", "/api/admin/sponsors", {
     token: "admin",
     body: { title: "Parish friend", kind: "video", media_url: "https://example.com/sponsor.mp4", link_url: "https://example.com" },
@@ -140,7 +151,7 @@ test("sponsor placement is once per day and hidden for new or premium members", 
   const fresh = await request("POST", "/api/sponsors/placement", { token: "other", body: { placement: "community" } });
   assert.equal(fresh.data.sponsor, null);
 
-  await request("POST", "/api/admin/premium", { token: "admin", body: { user_id: "member-1" } });
+  await request("POST", "/api/admin/premium", { token: "master", body: { user_id: "member-1" } });
   getDb().prepare("DELETE FROM sponsor_views WHERE user_id = 'member-1'").run();
   const premium = await request("POST", "/api/sponsors/placement", { token: "member", body: { placement: "community" } });
   assert.equal(premium.data.sponsor, null);
@@ -159,7 +170,7 @@ test("payments off stays safe and webhook rejects a bad signature", async () => 
 
 test("fund progress uses raised amount and target", async () => {
   await request("GET", "/api/me", { token: "admin" });
-  getDb().prepare("UPDATE users SET role = 'admin' WHERE id = 'admin-1'").run();
+  grantAdmin("admin-1", "admin@example.com");
   getDb().prepare(
     `INSERT INTO needs (id, title, description, goal, raised, created_by, created_at, target_amount, raised_amount, pinned)
      VALUES ('need-1', 'Hosting and Media Fund', 'Keep the site running', '10000', 0, 'admin-1', ?, 10000, 2500, 1)`

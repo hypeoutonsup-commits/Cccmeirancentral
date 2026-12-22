@@ -3,6 +3,7 @@ import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { storageProvider } from "./storage.js";
 import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
+import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
 
 export const FREE_MONTHLY_VIDEOS = 5;
 export const FREE_MONTHLY_PHOTOS = 30;
@@ -72,8 +73,8 @@ function masterEmail() {
 }
 
 export function roleOf(user) {
-  if (user?.email && masterEmail() && String(user.email).toLowerCase() === masterEmail()) return "master_admin";
-  if (user?.role === "admin") return "admin";
+  if (isMasterUser(user)) return "master_admin";
+  if (user?.role === "admin" || isStaff(user)) return "admin";
   return "member";
 }
 
@@ -162,11 +163,12 @@ async function requireUser(req, { create = !flags().auth_signup_flow_enabled } =
     error.status = 403;
     throw error;
   }
-  return user;
+  activatePermissions(user);
+  return getDb().prepare("SELECT * FROM users WHERE id = ?").get(user.id);
 }
 
 function requireAdmin(user) {
-  if (!isAdminRole(roleOf(user))) {
+  if (!isStaff(user)) {
     const error = new Error("Admin only");
     error.status = 403;
     throw error;
@@ -529,7 +531,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/hymns") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "hymns");
     const body = await readJson(req);
     const title = String(body.title || "").trim();
     if (!title) {
@@ -558,7 +560,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/needs") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "needs");
     const body = await readJson(req);
     const need = getDb().prepare("SELECT * FROM needs WHERE id = ?").get(body.id);
     if (!need) {
@@ -629,14 +631,14 @@ export async function handlePart2(req, res) {
 
   if (method === "GET" && path === "/api/admin/sponsors") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "sponsors");
     json(res, 200, { sponsors: getDb().prepare("SELECT * FROM sponsors ORDER BY created_at DESC").all() });
     return true;
   }
 
   if (method === "POST" && path === "/api/admin/sponsors") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "sponsors");
     const body = await readJson(req);
     if (body.kind === "video" && Number(body.duration) > 60) {
       json(res, 400, { error: "Sponsor videos can be at most 60 seconds" });
@@ -665,7 +667,7 @@ export async function handlePart2(req, res) {
 
   if (method === "DELETE" && path.startsWith("/api/admin/sponsors/")) {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "sponsors");
     const id = path.slice("/api/admin/sponsors/".length);
     getDb().prepare("DELETE FROM sponsors WHERE id = ?").run(id);
     audit(user.id, "delete_sponsor", id);
@@ -709,7 +711,10 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/premium") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    if (roleOf(user) !== "master_admin") {
+      json(res, 403, { error: "Master admin only" });
+      return true;
+    }
     const body = await readJson(req);
     const email = String(body.email || "").trim().toLowerCase();
     const target = body.user_id
@@ -761,7 +766,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/home") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "home_content");
     const body = await readJson(req);
     getDb()
       .prepare(
@@ -791,7 +796,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/about") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "about");
     const body = await readJson(req);
     if (body.section_id) {
       getDb().prepare("UPDATE about_sections SET body = ? WHERE id = ?").run(String(body.body || ""), body.section_id);
@@ -808,7 +813,7 @@ export async function handlePart2(req, res) {
 
   if (method === "GET" && path === "/api/admin/birthdays") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     const parts = lagosParts();
     json(res, 200, {
       drafts: getDb().prepare("SELECT * FROM birthday_drafts WHERE year = ? ORDER BY created_at DESC").all(parts.year),
@@ -821,14 +826,14 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/birthdays/drafts") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     json(res, 200, { drafts: createBirthdayDrafts() });
     return true;
   }
 
   if (method === "POST" && path === "/api/admin/birthdays/publish") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     const body = await readJson(req);
     const draft = getDb().prepare("SELECT * FROM birthday_drafts WHERE id = ?").get(body.id);
     if (!draft || draft.status === "published") {
@@ -854,7 +859,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/verses") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     const body = await readJson(req);
     getDb().prepare("UPDATE verse_bank SET approved = ? WHERE id = ?").run(body.approved ? 1 : 0, body.id);
     audit(user.id, "approve_verse", body.id);
@@ -864,7 +869,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/wishes") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     const body = await readJson(req);
     if (body.id) getDb().prepare("UPDATE wish_templates SET text = ?, approved = ? WHERE id = ?").run(body.text || "", body.approved ? 1 : 0, body.id);
     else getDb().prepare("INSERT INTO wish_templates (id, text, themes, approved) VALUES (?, ?, '', ?)").run(crypto.randomUUID(), body.text || "", body.approved ? 1 : 0);
@@ -874,7 +879,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/month-themes") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "birthdays");
     const body = await readJson(req);
     getDb().prepare("UPDATE month_themes SET theme = ? WHERE month = ?").run(body.theme || "", Number(body.month));
     json(res, 200, { ok: true });
@@ -902,7 +907,7 @@ export async function handlePart2(req, res) {
 
   if (method === "GET" && path === "/api/admin/members") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "suspend");
     const members = getDb()
       .prepare("SELECT id, display_name, role, premium_until, suspended_at, deleted_at FROM users WHERE id != ? ORDER BY display_name")
       .all(CHURCH_ID)
@@ -920,7 +925,7 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/admin/suspend") {
     const user = await requireUser(req);
-    requireAdmin(user);
+    requirePermission(user, "suspend");
     const body = await readJson(req);
     getDb().prepare("UPDATE users SET suspended_at = ? WHERE id = ?").run(body.suspend === false ? null : nowIso(), body.user_id);
     audit(user.id, body.suspend === false ? "unsuspend" : "suspend", body.user_id);
@@ -1048,15 +1053,40 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/notifications/read") {
     const user = await requireUser(req);
-    getDb().prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(nowIso(), user.id);
+    const body = await readJson(req);
+    if (body.id) {
+      getDb().prepare("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ?").run(nowIso(), body.id, user.id);
+    } else {
+      getDb().prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").run(nowIso(), user.id);
+    }
     json(res, 200, { ok: true });
     return true;
   }
 
   if (method === "GET" && path === "/api/notifications") {
     const user = await requireUser(req);
-    const items = getDb().prepare("SELECT id, type, body, read_at, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 30").all(user.id);
-    json(res, 200, { items });
+    const rows = getDb()
+      .prepare(
+        `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
+         FROM notifications
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied')
+         ORDER BY created_at DESC LIMIT 50`
+      )
+      .all(user.id);
+    const items = rows.map((row) => {
+      let postId = row.target_type === "post" ? row.target_id : "";
+      if (row.target_type === "reply" && row.target_id) {
+        postId = getDb().prepare("SELECT post_id FROM replies WHERE id = ?").get(row.target_id)?.post_id || "";
+      }
+      const type = row.type === "liked" ? "amen" : row.type === "loved" ? "love" : row.type === "replied" ? "reply" : row.type;
+      return {
+        ...row,
+        type,
+        post_id: postId,
+        body: row.target_id ? notificationText({ ...row, type }) : row.body,
+      };
+    });
+    json(res, 200, { items, unread: items.filter((item) => !item.read_at).length });
     return true;
   }
 
@@ -1161,6 +1191,43 @@ export function notify(userId, type, body) {
     .prepare("INSERT INTO notifications (id, user_id, type, body, created_at) VALUES (?, ?, ?, ?, ?)")
     .run(crypto.randomUUID(), userId, type, body, nowIso());
   sendPush(userId, type, body).catch(() => {});
+}
+
+export function notifyActivity({ userId, actor, type, targetType, targetId, postId }) {
+  if (!userId || !actor?.id || userId === actor.id) return;
+  const actorName = actor.display_name || "A member";
+  const now = nowIso();
+  if (type === "reply") {
+    getDb()
+      .prepare(
+        `INSERT INTO notifications (id, user_id, type, body, actor_id, target_type, target_id, count, latest_actor_names, created_at)
+         VALUES (?, ?, 'reply', ?, ?, ?, ?, 1, ?, ?)`
+      )
+      .run(crypto.randomUUID(), userId, `${actorName} replied to your post`, actor.id, targetType, targetId, actorName, now);
+    sendPush(userId, "replied", `${actorName} replied to your post`).catch(() => {});
+    return;
+  }
+  const existing = getDb()
+    .prepare(
+      `SELECT id, count FROM notifications
+       WHERE user_id = ? AND type = ? AND target_type = ? AND target_id = ? AND read_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(userId, type, targetType, targetId);
+  if (existing) {
+    getDb()
+      .prepare("UPDATE notifications SET count = ?, actor_id = ?, latest_actor_names = ?, created_at = ? WHERE id = ?")
+      .run(Number(existing.count || 1) + 1, actor.id, actorName, now, existing.id);
+  } else {
+    getDb()
+      .prepare(
+        `INSERT INTO notifications (id, user_id, type, body, actor_id, target_type, target_id, count, latest_actor_names, created_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, 1, ?, ?)`
+      )
+      .run(crypto.randomUUID(), userId, type, actor.id, targetType, targetId, actorName, now);
+  }
+  const pushType = type === "love" ? "loved" : "liked";
+  sendPush(userId, pushType, notificationText({ type, target_type: targetType, count: (existing?.count || 0) + 1, latest_actor_names: actorName })).catch(() => {});
 }
 
 export function notifyMembers(type, body) {

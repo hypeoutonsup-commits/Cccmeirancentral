@@ -7,7 +7,8 @@ function naira(value) {
 }
 
 export default function DonatePage() {
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const isAdmin = can("needs");
   const [activeTab, setActiveTab] = useState("Offering");
   const [needs, setNeeds] = useState([]);
   const [newNeed, setNewNeed] = useState({ title: "", description: "", goal: "", end_date: "" });

@@ -7,7 +7,7 @@ const touchTarget =
   "inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-medium shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-auto";
 
 export default function LoginButton() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const [signingIn, setSigningIn] = useState(false);
 
   const onGoogleLogin = async () => {
@@ -20,7 +20,7 @@ export default function LoginButton() {
     }
   };
 
-  if (user) return null;
+  if (loading || user) return null;
 
   return (
     <div className="flex w-full flex-col items-stretch gap-2 sm:items-end">

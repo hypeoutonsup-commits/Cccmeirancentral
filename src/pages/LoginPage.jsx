@@ -4,9 +4,10 @@ import { useAuth } from "../context/AuthContext";
 import { handleGoogleLogin } from "../firebase/auth";
 
 export default function LoginPage() {
-  const { user, config, authMessage, me } = useAuth();
+  const { user, loading, config, authMessage, me } = useAuth();
   const [busy, setBusy] = useState(false);
 
+  if (loading) return <div className="skeleton mx-4 mt-8 h-40" />;
   if (!config.auth_signup_flow_enabled) return <Navigate to="/" replace />;
   if (user && me?.onboarding_completed) return <Navigate to="/" replace />;
   if (user && me && !me.onboarding_completed) return <Navigate to="/welcome" replace />;

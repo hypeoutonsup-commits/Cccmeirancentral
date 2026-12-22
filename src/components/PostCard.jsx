@@ -8,7 +8,8 @@ import Avatar from "./Avatar";
 import AmenIcon from "./AmenIcon";
 
 export default function PostCard({ post, onChange }) {
-  const { user, isAdmin } = useAuth();
+  const { user, isMaster } = useAuth();
+  const isAdmin = isMaster;
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(post);

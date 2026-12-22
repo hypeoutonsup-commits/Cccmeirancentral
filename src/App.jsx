@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, Link } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, Link, useNavigate } from "react-router-dom";
 import { Home, Users, Trophy, Heart, MoreHorizontal, Bell } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import HomePage from "./pages/HomePage";
@@ -32,25 +32,114 @@ const links = [
   { to: "/more", label: "More", icon: MoreHorizontal },
 ];
 
-function Shell() {
-  const location = useLocation();
-  const { user, me } = useAuth();
-  const [notes, setNotes] = useState([]);
-  const [openNotes, setOpenNotes] = useState(false);
+function Wordmark({ compact = false }) {
+  const [logo, setLogo] = useState("");
 
   useEffect(() => {
-    if (!user) return;
-    api("/api/notifications").then((data) => setNotes(data.items)).catch(() => setNotes([]));
+    let cancelled = false;
+    fetch("/logo.svg").then((response) => {
+      const type = response.headers.get("content-type") || "";
+      if (response.ok && type.startsWith("image/") && !cancelled) setLogo("/logo.svg");
+      else {
+        fetch("/logo.png").then((png) => {
+          const pngType = png.headers.get("content-type") || "";
+          if (png.ok && pngType.startsWith("image/") && !cancelled) setLogo("/logo.png");
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <div className={`wordmark${compact ? " wordmark-compact" : ""}`}>
+      {logo && <img src={logo} alt="" className="wordmark-logo" />}
+      <div className="min-w-0">
+        <p className="wordmark-name">Celestial Church of Christ</p>
+        <p className="wordmark-sub">Meiran Central Parish</p>
+      </div>
+    </div>
+  );
+}
+
+function Shell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { user, me, loading } = useAuth();
+  const [notes, setNotes] = useState([]);
+  const [unread, setUnread] = useState(0);
+  const [openNotes, setOpenNotes] = useState(false);
+
+  const loadNotes = () => {
+    if (!user) {
+      setNotes([]);
+      setUnread(0);
+      return;
+    }
+    api("/api/notifications").then((data) => {
+      setNotes(data.items || []);
+      setUnread(data.unread || 0);
+    }).catch(() => {
+      setNotes([]);
+      setUnread(0);
+    });
+  };
+
+  useEffect(() => {
+    loadNotes();
   }, [user, location.pathname]);
 
-  const unread = notes.filter((item) => !item.read_at).length;
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      document.documentElement.style.setProperty("--keyboard-inset", `${inset}px`);
+    };
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    update();
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) loadNotes();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [user]);
+
+  const openNote = async (item) => {
+    setOpenNotes(false);
+    await api("/api/notifications/read", { method: "POST", body: { id: item.id } }).catch(() => {});
+    loadNotes();
+    if (item.post_id) navigate(`/post/${item.post_id}`);
+  };
+
+  if (loading) {
+    return (
+      <div className="app-shell">
+        <header className="topbar">
+          <Wordmark />
+        </header>
+        <main className="app-content px-4 pt-4">
+          <div className="skeleton h-24" />
+          <div className="skeleton mt-3 h-40" />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="mb-6 flex items-center gap-3 px-2">
-          <img src="/favicon.svg" alt="CCC" className="h-11 w-11 rounded-xl" />
-          <p className="text-sm font-semibold text-white">CCC Meiran Central Parish</p>
+        <div className="mb-6 px-2">
+          <Wordmark compact />
         </div>
         <nav className="space-y-1">
           {links.map((link) => (
@@ -63,21 +152,15 @@ function Shell() {
 
       <div className="app-main">
         <header className={`topbar${user ? " topbar-signed-in" : ""}`}>
-          <div className="wordmark">
-            <p className="wordmark-name">CCC Meiran Central Parish</p>
-            <p className="wordmark-sub">Celestial Church of Christ</p>
-          </div>
+          <Wordmark />
           {user && (
-            <button type="button" className="relative flex h-11 w-11 items-center justify-center text-white" aria-label="Notifications" onClick={() => {
-              setOpenNotes((open) => !open);
-              api("/api/notifications/read", { method: "POST", body: {} }).catch(() => {});
-            }}>
+            <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label="Notifications" onClick={() => setOpenNotes((open) => !open)}>
               <Bell size={20} />
-              {unread > 0 && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-white" />}
+              {unread > 0 && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]">{unread > 99 ? "99+" : unread}</span>}
             </button>
           )}
           {user && (
-            <Link to="/profile" aria-label="Profile">
+            <Link to="/profile" aria-label="Profile" className="shrink-0">
               <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
             </Link>
           )}
@@ -85,7 +168,12 @@ function Shell() {
         {openNotes && (
           <div className="card mx-4 mt-2 p-3">
             {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No notifications yet.</p>}
-            {notes.map((item) => <p key={item.id} className="border-t border-[var(--blue-100)] py-2 text-sm first:border-0">{item.body}</p>)}
+            {notes.map((item) => (
+              <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)}>
+                {item.body}
+                {!item.read_at && <span className="ml-2 text-xs text-[var(--blue-700)]">Unread</span>}
+              </button>
+            ))}
           </div>
         )}
         <main className="app-content">

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ArrowUp } from "lucide-react";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Composer from "../components/Composer";
@@ -8,9 +9,10 @@ import PostCard from "../components/PostCard";
 import HymnsPage from "../components/HymnsPage";
 import VideosPage from "../components/VideosPage";
 import SponsorOverlay from "../components/SponsorOverlay";
+import useLivePoll from "../hooks/useLivePoll";
 
 export default function CommunityPage() {
-  const { user, isAdmin } = useAuth();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState(["Posts", "Events", "Prayer", "Hymns", "Videos"].includes(requestedTab) ? requestedTab : "Posts");
@@ -21,7 +23,14 @@ export default function CommunityPage() {
   const [prayers, setPrayers] = useState([]);
   const [prayerText, setPrayerText] = useState("");
   const [sendingPrayer, setSendingPrayer] = useState(false);
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [pending, setPending] = useState([]);
+  const [showTop, setShowTop] = useState(false);
+  const sinceRef = useRef(new Date().toISOString());
+  const eventSince = useRef(new Date().toISOString());
+  const postsRef = useRef(posts);
+  postsRef.current = posts;
+
+  const atTop = () => window.scrollY < 80;
 
   const loadPosts = async (before) => {
     setLoading(true);
@@ -29,16 +38,67 @@ export default function CommunityPage() {
       const data = await api(`/api/posts?limit=10${before ? `&before=${encodeURIComponent(before)}` : ""}`);
       setPosts((current) => (before ? [...current, ...data.posts] : data.posts));
       setNextBefore(data.next_before);
+      if (!before) sinceRef.current = data.server_now || new Date().toISOString();
     } finally {
       setLoading(false);
     }
   };
 
+  const loadEvents = async () => {
+    const data = await api("/api/events");
+    setEvents(data.events || []);
+    eventSince.current = data.server_now || new Date().toISOString();
+  };
+
   useEffect(() => {
     loadPosts();
-    api("/api/events").then((data) => setEvents(data.events)).catch(() => setEvents([]));
+    loadEvents().catch(() => setEvents([]));
     api("/api/prayers").then((data) => setPrayers(data.prayers)).catch(() => setPrayers([]));
   }, [user]);
+
+  useEffect(() => {
+    const onScroll = () => setShowTop(window.scrollY > 240);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useLivePoll(async () => {
+    if (activeTab === "Posts") {
+      const ids = postsRef.current.map((post) => post.id).join(",");
+      const data = await api(`/api/posts?limit=10&since=${encodeURIComponent(sinceRef.current)}${ids ? `&ids=${encodeURIComponent(ids)}` : ""}`);
+      const known = new Set(postsRef.current.map((post) => post.id));
+      const fresh = (data.posts || []).filter((post) => !known.has(post.id));
+      if (data.updates?.length) {
+        const byId = new Map(data.updates.map((post) => [post.id, post]));
+        setPosts((current) => current.map((post) => byId.get(post.id) || post));
+      }
+      if (fresh.length) {
+        if (atTop()) {
+          setPosts((current) => [...fresh, ...current.filter((post) => !fresh.some((item) => item.id === post.id))]);
+          setPending([]);
+        } else {
+          setPending((current) => [...fresh, ...current.filter((post) => !fresh.some((item) => item.id === post.id))]);
+        }
+      }
+      sinceRef.current = data.server_now || sinceRef.current;
+    }
+    if (activeTab === "Events") {
+      const data = await api(`/api/events?since=${encodeURIComponent(eventSince.current)}`);
+      if (data.events?.length) {
+        setEvents((current) => {
+          const known = new Set(current.map((event) => event.id));
+          return [...data.events.filter((event) => !known.has(event.id)), ...current];
+        });
+      }
+      eventSince.current = data.server_now || eventSince.current;
+    }
+  }, activeTab === "Posts" || activeTab === "Events");
+
+  const revealPending = () => {
+    setPosts((current) => [...pending, ...current.filter((post) => !pending.some((item) => item.id === post.id))]);
+    setPending([]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const sendPrayer = async () => {
     if (!user || sendingPrayer || !prayerText.trim()) return;
@@ -70,13 +130,18 @@ export default function CommunityPage() {
         ))}
       </div>
 
+      {activeTab === "Posts" && pending.length > 0 && (
+        <div className="px-4">
+          <button type="button" className="btn-primary mb-3 w-full" onClick={revealPending}>New posts</button>
+        </div>
+      )}
+
       {activeTab === "Posts" && (
-        <div className="grid gap-4 px-4 pb-24 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="community-feed grid gap-4 px-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="space-y-3">
             <div className="lg:hidden">
               <Featured />
             </div>
-            {user && <Composer onPosted={() => loadPosts()} />}
             {loading && posts.length === 0 && <div className="skeleton h-32" />}
             {posts.map((post) => (
               <PostCard key={post.id} post={post} onChange={() => loadPosts()} />
@@ -86,6 +151,17 @@ export default function CommunityPage() {
               <button type="button" onClick={() => loadPosts(nextBefore)} className="btn-secondary w-full">
                 Load more
               </button>
+            )}
+            {user && (
+              <div className="composer-dock">
+                <Composer
+                  docked
+                  onPosted={(post) => {
+                    if (post) setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                />
+              </div>
             )}
           </div>
           <aside className="hidden lg:block">
@@ -132,18 +208,10 @@ export default function CommunityPage() {
       {user && activeTab === "Posts" && <SponsorOverlay placement="community" />}
       {user && activeTab === "Videos" && <SponsorOverlay placement="videos" />}
 
-      {user && activeTab === "Posts" && (
-        <button type="button" onClick={() => setComposerOpen((open) => !open)} className="fixed bottom-[calc(5.75rem+env(safe-area-inset-bottom))] right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--blue-700)] text-2xl text-white shadow-lg md:bottom-8" aria-label="Write a post">
-          +
+      {showTop && (
+        <button type="button" className="back-to-top" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <ArrowUp size={20} />
         </button>
-      )}
-      {composerOpen && user && (
-        <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 max-h-[70dvh] overflow-y-auto px-4 md:bottom-8 md:left-auto md:right-8 md:w-96">
-          <Composer onPosted={() => { setComposerOpen(false); loadPosts(); }} />
-        </div>
-      )}
-      {isAdmin && activeTab === "Events" && (
-        <p className="px-4 pb-4 text-center text-xs text-[var(--muted)]">Admins can add events from the Admin Panel.</p>
       )}
     </div>
   );

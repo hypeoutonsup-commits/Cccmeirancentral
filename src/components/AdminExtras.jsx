@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
+import { useAuth } from "../context/AuthContext";
 
 export default function AdminExtras() {
+  const { can, isMaster } = useAuth();
   const [sponsors, setSponsors] = useState([]);
   const [members, setMembers] = useState([]);
   const [needs, setNeeds] = useState([]);
@@ -14,20 +16,30 @@ export default function AdminExtras() {
   const [leader, setLeader] = useState({ leader_name: "", leader_role: "", leader_photo: "" });
 
   const load = async () => {
-    const [sponsorData, memberData, needData, homeData, aboutData, birthdayData] = await Promise.all([
-      api("/api/admin/sponsors"),
-      api("/api/admin/members"),
-      api("/api/needs"),
-      api("/api/home"),
-      api("/api/about"),
-      api("/api/admin/birthdays"),
-    ]);
-    setSponsors(sponsorData.sponsors);
-    setMembers(memberData.members);
-    setNeeds(needData.needs);
-    setHome((current) => ({ ...current, ...homeData.content, hymn_post_id: homeData.hymn?.id || "" }));
-    setAbout(aboutData);
-    setBirthdays(birthdayData);
+    if (can("sponsors")) {
+      const sponsorData = await api("/api/admin/sponsors");
+      setSponsors(sponsorData.sponsors);
+    }
+    if (can("suspend")) {
+      const memberData = await api("/api/admin/members");
+      setMembers(memberData.members);
+    }
+    if (can("needs")) {
+      const needData = await api("/api/needs");
+      setNeeds(needData.needs);
+    }
+    if (can("home_content")) {
+      const homeData = await api("/api/home");
+      setHome((current) => ({ ...current, ...homeData.content, hymn_post_id: homeData.hymn?.id || "" }));
+    }
+    if (can("about")) {
+      const aboutData = await api("/api/about");
+      setAbout(aboutData);
+    }
+    if (can("birthdays")) {
+      const birthdayData = await api("/api/admin/birthdays");
+      setBirthdays(birthdayData);
+    }
   };
 
   useEffect(() => {
@@ -45,6 +57,7 @@ export default function AdminExtras() {
 
   return (
     <div className="space-y-4">
+      {can("sponsors") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Sponsors</h2>
         <input value={sponsorForm.title} onChange={(e) => setSponsorForm({ ...sponsorForm, title: e.target.value })} placeholder="Title" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
@@ -67,7 +80,9 @@ export default function AdminExtras() {
           </div>
         ))}
       </section>
+      )}
 
+      {isMaster && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Premium</h2>
         <input value={premiumEmail} onChange={(e) => setPremiumEmail(e.target.value)} placeholder="Member email" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
@@ -76,7 +91,9 @@ export default function AdminExtras() {
           <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/premium", { method: "POST", body: { email: premiumEmail, revoke: true } }))}>Revoke</button>
         </div>
       </section>
+      )}
 
+      {can("needs") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Needs fund</h2>
         {needs.map((need) => (
@@ -90,7 +107,9 @@ export default function AdminExtras() {
           </div>
         ))}
       </section>
+      )}
 
+      {can("home_content") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Home content</h2>
         {["hymn_post_id", "prayer_text", "memory_reference", "memory_text", "watchword", "address", "service_times", "directions_url"].map((key) => (
@@ -98,7 +117,9 @@ export default function AdminExtras() {
         ))}
         <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/home", { method: "POST", body: home }))}>Save home content</button>
       </section>
+      )}
 
+      {can("about") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">About Us</h2>
         {about.sections.map((section) => (
@@ -113,7 +134,9 @@ export default function AdminExtras() {
         <input value={leader.leader_photo} onChange={(e) => setLeader({ ...leader, leader_photo: e.target.value })} placeholder="Photo URL" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
         <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/about", { method: "POST", body: leader }))}>Add leader</button>
       </section>
+      )}
 
+      {can("birthdays") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Birthdays</h2>
         <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/birthdays/drafts", { method: "POST", body: {} }))}>Prepare today's drafts</button>
@@ -146,7 +169,9 @@ export default function AdminExtras() {
           </label>
         ))}
       </section>
+      )}
 
+      {can("suspend") && (
       <section className="card space-y-2 p-4">
         <h2 className="font-medium">Members</h2>
         {members.filter((member) => !member.deleted).map((member) => (
@@ -156,6 +181,7 @@ export default function AdminExtras() {
           </div>
         ))}
       </section>
+      )}
     </div>
   );
 }

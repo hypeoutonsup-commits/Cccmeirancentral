@@ -4,7 +4,7 @@ import { loadUploadConfig, uploadFile } from "../media";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 
-export default function Composer({ onPosted }) {
+export default function Composer({ onPosted, docked = false }) {
   const [body, setBody] = useState("");
   const [file, setFile] = useState(null);
   const [kind, setKind] = useState(null);
@@ -12,6 +12,7 @@ export default function Composer({ onPosted }) {
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
+  const [expanded, setExpanded] = useState(!docked);
   const { me, refreshMe } = useAuth();
   const [terms, setTerms] = useState(false);
 
@@ -31,6 +32,7 @@ export default function Composer({ onPosted }) {
     setFile(next);
     setKind(nextKind);
     setPreview(URL.createObjectURL(next));
+    setExpanded(true);
   };
 
   const clearFile = () => {
@@ -57,7 +59,7 @@ export default function Composer({ onPosted }) {
       if (file) {
         mediaUrl = await uploadFile(file, kind, setProgress);
       }
-      await api("/api/posts", {
+      const created = await api("/api/posts", {
         method: "POST",
         body: {
           body: body.trim(),
@@ -68,7 +70,8 @@ export default function Composer({ onPosted }) {
       });
       setBody("");
       clearFile();
-      onPosted?.();
+      setExpanded(!docked);
+      onPosted?.(created.post);
     } catch (error) {
       alert(error.message);
     } finally {
@@ -76,14 +79,24 @@ export default function Composer({ onPosted }) {
     }
   };
 
+  if (docked && !expanded) {
+    return (
+      <button type="button" className="composer-collapsed" onClick={() => setExpanded(true)}>
+        Write a post...
+      </button>
+    );
+  }
+
   return (
-    <div className="card p-4">
+    <div className="card p-3">
       <textarea
         value={body}
         maxLength={1000}
         onChange={(event) => setBody(event.target.value)}
-        placeholder="Share with the parish..."
-        className="min-h-24 w-full resize-none rounded-2xl border border-[var(--blue-100)] p-3 text-sm"
+        onFocus={() => setExpanded(true)}
+        placeholder="Write a post..."
+        className="min-h-20 w-full resize-none rounded-2xl border border-[var(--blue-100)] p-3 text-sm"
+        autoFocus={docked}
       />
       <p className="mt-1 text-right text-xs text-[var(--muted)]">{body.length}/1000</p>
       {uploadMessage ? (
@@ -113,9 +126,14 @@ export default function Composer({ onPosted }) {
           I accept the <Link to="/terms">Terms of Use</Link> and <Link to="/guidelines">Community Guidelines</Link>
         </label>
       )}
-      <button type="button" disabled={sending} onClick={submit} className="btn-primary mt-3 w-full">
-        {sending ? "Posting…" : "Post"}
-      </button>
+      <div className="mt-3 flex gap-2">
+        {docked && (
+          <button type="button" className="btn-secondary" onClick={() => setExpanded(false)}>Close</button>
+        )}
+        <button type="button" disabled={sending} onClick={submit} className="btn-primary flex-1">
+          {sending ? "Posting…" : "Post"}
+        </button>
+      </div>
     </div>
   );
 }

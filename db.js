@@ -44,6 +44,7 @@ function migrate(database) {
   applyMigration(database, "001_init", "001_init.sql");
   applyMigration(database, "002_part2", "002_part2.sql");
   applyMigration(database, "003_announcements", "003_announcements.sql");
+  applyMigration(database, "004_roles_notifications", "004_roles_notifications.sql");
 }
 
 export function withTransaction(fn) {
