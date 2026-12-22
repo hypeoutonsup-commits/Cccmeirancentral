@@ -165,6 +165,7 @@ export default function VideosPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || busy) return;
+    if (file.size > 50 * 1024 * 1024) return alert("Videos can be at most 50 MB");
     setBusy(true);
     try {
       const mediaUrl = await uploadFile(file, "video");
@@ -215,7 +216,7 @@ export default function VideosPage() {
           {uploadMessage ? <p className="text-sm text-[var(--muted)]">{uploadMessage}</p> : (
             <label className="btn-secondary block w-full cursor-pointer text-center">
               Upload video file
-              <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={addFile} />
+              <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={addFile} />
             </label>
           )}
         </div>

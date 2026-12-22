@@ -19,6 +19,8 @@ export default function AdminPage() {
   const [contestTitle, setContestTitle] = useState("");
   const [replyDrafts, setReplyDrafts] = useState({});
   const [busy, setBusy] = useState(false);
+  const [storageCheck, setStorageCheck] = useState(null);
+  const [storageBusy, setStorageBusy] = useState(false);
 
   const load = async () => {
     if (!isAdmin) return;
@@ -153,6 +155,35 @@ export default function AdminPage() {
                 <button type="button" className="text-[var(--danger)]" onClick={() => run(() => api("/api/admin/admins", { method: "DELETE", body: { email: admin.email } }))}>Remove</button>
               </div>
             </div>
+          ))}
+        </section>
+      )}
+
+      {isMaster && (
+        <section className="card space-y-2 p-4">
+          <h2 className="font-medium">Storage check</h2>
+          <p className="text-sm text-[var(--muted)]">Uploads a tiny test file, reads it back, then deletes it.</p>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={storageBusy}
+            onClick={async () => {
+              if (storageBusy) return;
+              setStorageBusy(true);
+              try {
+                const result = await api("/api/admin/storage-check", { method: "POST", body: {} });
+                setStorageCheck(result);
+              } catch (error) {
+                setStorageCheck({ ok: false, steps: [{ step: "check", ok: false, detail: error.message }] });
+              } finally {
+                setStorageBusy(false);
+              }
+            }}
+          >
+            {storageBusy ? "Checking…" : "Storage check"}
+          </button>
+          {storageCheck?.steps?.map((step) => (
+            <p key={step.step} className="text-sm">{step.step}: {step.ok ? "ok" : step.detail}</p>
           ))}
         </section>
       )}

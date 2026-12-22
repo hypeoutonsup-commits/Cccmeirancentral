@@ -315,3 +315,61 @@ test("community posts since returns only newer posts", async () => {
   const live = await request("GET", `/api/posts?since=${encodeURIComponent(before)}`);
   assert.ok(live.data.posts.some((post) => post.id === created.data.post.id));
 });
+
+test("storage check is master only and reports missing storage", async () => {
+  await request("GET", "/api/me", { token: "member" });
+  await request("GET", "/api/me", { token: "admin" });
+  await request("GET", "/api/me", { token: "master" });
+  const member = await request("POST", "/api/admin/storage-check", { token: "member", body: {} });
+  assert.equal(member.status, 403);
+  const admin = await request("POST", "/api/admin/storage-check", { token: "admin", body: {} });
+  assert.equal(admin.status, 403);
+  const master = await request("POST", "/api/admin/storage-check", { token: "master", body: {} });
+  assert.equal(master.status, 200);
+  assert.equal(master.data.ok, false);
+  assert.match(master.data.steps[0].detail, /not r2|missing/i);
+  assert.equal(JSON.stringify(master.data).includes("SECRET"), false);
+});
+
+test("video presign allows a missing duration and rejects a long video", async () => {
+  const previous = {
+    STORAGE_PROVIDER: process.env.STORAGE_PROVIDER,
+    R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+    R2_BUCKET: process.env.R2_BUCKET,
+    R2_PUBLIC_BASE_URL: process.env.R2_PUBLIC_BASE_URL,
+  };
+  process.env.STORAGE_PROVIDER = "r2";
+  process.env.R2_ACCOUNT_ID = "abc123account";
+  process.env.R2_ACCESS_KEY_ID = "AKIAEXAMPLEKEY";
+  process.env.R2_SECRET_ACCESS_KEY = "secretExampleKeyValue";
+  process.env.R2_BUCKET = "parish-media";
+  process.env.R2_PUBLIC_BASE_URL = "https://media.example.test";
+  try {
+    await request("GET", "/api/me", { token: "master" });
+    const missing = await request("POST", "/api/media/presign", {
+      token: "master",
+      body: { kind: "video", content_type: "video/mp4", size: 1200 },
+    });
+    assert.equal(missing.status, 200);
+    assert.equal(missing.data.headers["Content-Type"], "video/mp4");
+    assert.match(missing.data.uploadUrl, /^https:\/\/abc123account\.r2\.cloudflarestorage\.com\/parish-media\/videos\//);
+    const long = await request("POST", "/api/media/presign", {
+      token: "master",
+      body: { kind: "video", content_type: "video/quicktime", size: 1200, duration: 90 },
+    });
+    assert.equal(long.status, 400);
+    const huge = await request("POST", "/api/media/presign", {
+      token: "master",
+      body: { kind: "video", content_type: "video/webm", size: 51 * 1024 * 1024 },
+    });
+    assert.equal(huge.status, 400);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    process.env.STORAGE_PROVIDER = "none";
+  }
+});

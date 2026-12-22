@@ -1,25 +1,95 @@
 import { api } from "./apiClient";
 
+const PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mov", "video/x-quicktime"]);
+
 export async function loadUploadConfig() {
   return api("/api/config");
 }
 
-export function readVideoDuration(file) {
-  return new Promise((resolve, reject) => {
+function extensionOf(file) {
+  const name = String(file?.name || "");
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+
+export function contentTypeFor(file, kind) {
+  const raw = String(file?.type || "").split(";")[0].trim().toLowerCase();
+  if (raw === "image/jpg") return "image/jpeg";
+  if (raw === "image/heif") return "image/heic";
+  if (raw === "video/mov" || raw === "video/x-quicktime") return "video/quicktime";
+  if (raw) return raw;
+  const ext = extensionOf(file);
+  if (kind === "photo") {
+    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+    if (ext === "png") return "image/png";
+    if (ext === "webp") return "image/webp";
+    if (ext === "heic" || ext === "heif") return "image/heic";
+  }
+  if (kind === "video") {
+    if (ext === "mp4" || ext === "m4v") return "video/mp4";
+    if (ext === "mov") return "video/quicktime";
+    if (ext === "webm") return "video/webm";
+  }
+  if (kind === "audio") return "audio/mpeg";
+  return "";
+}
+
+export function fileProblem(file, kind) {
+  if (!file) return "Choose a file first";
+  if (kind === "photo" && file.size > 5 * 1024 * 1024) return "Photos can be at most 5 MB";
+  if (kind === "video" && file.size > 50 * 1024 * 1024) return "Videos can be at most 50 MB";
+  if (kind === "audio" && file.size > 20 * 1024 * 1024) return "Hymn audio can be at most 20 MB";
+  const type = contentTypeFor(file, kind);
+  if (kind === "photo" && !PHOTO_TYPES.has(type)) return "Photos must be JPG, PNG, WEBP, or HEIC";
+  if (kind === "video" && !VIDEO_TYPES.has(type)) return "Videos must be MP4, MOV, or WEBM";
+  return "";
+}
+
+function readDurationOnce(file, attach) {
+  return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement("video");
     video.preload = "metadata";
-    video.onloadedmetadata = () => {
-      const duration = video.duration;
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    if (attach) {
+      video.style.position = "fixed";
+      video.style.width = "1px";
+      video.style.height = "1px";
+      video.style.opacity = "0";
+      video.style.pointerEvents = "none";
+      document.body.appendChild(video);
+    }
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
       URL.revokeObjectURL(url);
-      resolve(duration);
+      video.removeAttribute("src");
+      video.load();
+      video.remove();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 4000);
+    video.onloadedmetadata = () => {
+      clearTimeout(timer);
+      const duration = video.duration;
+      finish(Number.isFinite(duration) && duration > 0 ? duration : null);
     };
     video.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Could not read this video"));
+      clearTimeout(timer);
+      finish(null);
     };
     video.src = url;
   });
+}
+
+export async function readVideoDuration(file) {
+  const detached = await readDurationOnce(file, false);
+  if (detached != null) return detached;
+  return readDurationOnce(file, true);
 }
 
 export async function capturePoster(file) {
@@ -45,7 +115,62 @@ export async function capturePoster(file) {
   }
 }
 
+function storageErrorMessage(status, body) {
+  const text = String(body || "");
+  const code = text.match(/<Code>([^<]+)<\/Code>/)?.[1] || "";
+  if (code === "SignatureDoesNotMatch") return "Upload signature was rejected. Try again.";
+  if (code === "AccessDenied") return "Storage refused this upload (AccessDenied).";
+  if (code === "NoSuchBucket") return "Storage bucket was not found (NoSuchBucket).";
+  if (code === "EntityTooLarge" || status === 413) return "This file is too big to upload.";
+  if (code) return `Upload failed: ${code}`;
+  if (status === 403) return "Storage refused this upload.";
+  if (status) return `Upload failed with status ${status}.`;
+  return "Upload failed because the network or browser blocked the storage request.";
+}
+
+function reportUploadFailure(status, detail) {
+  api("/api/media/upload-failure", { method: "POST", body: { status, detail } }).catch(() => {});
+}
+
+function putFile(url, headers, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.timeout = 5 * 60 * 1000;
+    Object.entries(headers || {}).forEach(([key, value]) => {
+      if (key.toLowerCase() === "content-type") xhr.setRequestHeader("Content-Type", value);
+    });
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+        return;
+      }
+      const message = xhr.status === 0
+        ? "Upload failed because the network or browser blocked the storage request."
+        : storageErrorMessage(xhr.status, xhr.responseText);
+      reportUploadFailure(xhr.status, message);
+      reject(new Error(message));
+    };
+    xhr.onerror = () => {
+      const message = "Upload failed because the network or CORS blocked the storage request.";
+      reportUploadFailure(0, message);
+      reject(new Error(message));
+    };
+    xhr.ontimeout = () => {
+      const message = "Upload timed out. Check your connection and try again.";
+      reportUploadFailure(0, message);
+      reject(new Error(message));
+    };
+    xhr.send(file);
+  });
+}
+
 export async function uploadFile(file, kind, onProgress) {
+  const problem = fileProblem(file, kind);
+  if (problem) throw new Error(problem);
   const config = await loadUploadConfig();
   if (!config.uploads_enabled) {
     const error = new Error(config.upload_message || "Photo and video uploads will be available soon.");
@@ -55,25 +180,15 @@ export async function uploadFile(file, kind, onProgress) {
   let duration;
   if (kind === "video") {
     duration = await readVideoDuration(file);
-    if (duration > 60) throw new Error("Videos can be at most 60 seconds");
+    if (duration != null && duration > 60) throw new Error("Videos can be at most 60 seconds");
   }
-  if (kind === "audio" && file.size > 20 * 1024 * 1024) throw new Error("Hymn audio can be at most 20 MB");
-  const contentType = file.type || (kind === "audio" ? "audio/mpeg" : file.type);
+  const contentType = contentTypeFor(file, kind);
   const signed = await api("/api/media/presign", {
     method: "POST",
-    body: { kind, content_type: contentType, size: file.size, duration },
+    body: { kind, content_type: contentType, size: file.size, duration: duration ?? undefined },
   });
-  await new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", signed.uploadUrl);
-    Object.entries(signed.headers || {}).forEach(([key, value]) => xhr.setRequestHeader(key, value));
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
-    };
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error("Upload failed")));
-    xhr.onerror = () => reject(new Error("Upload failed"));
-    xhr.send(file);
-  });
+  const headers = { "Content-Type": signed.headers?.["Content-Type"] || contentType };
+  await putFile(signed.uploadUrl, headers, file, onProgress);
   await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: contentType } });
   return signed.publicUrl;
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
-import { loadUploadConfig, uploadFile } from "../media";
+import { fileProblem, loadUploadConfig, uploadFile } from "../media";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 
@@ -11,6 +11,7 @@ export default function Composer({ onPosted, docked = false }) {
   const [preview, setPreview] = useState("");
   const [progress, setProgress] = useState(0);
   const [sending, setSending] = useState(false);
+  const [postError, setPostError] = useState("");
   const [uploadMessage, setUploadMessage] = useState("");
   const [expanded, setExpanded] = useState(!docked);
   const { me, refreshMe } = useAuth();
@@ -27,8 +28,9 @@ export default function Composer({ onPosted, docked = false }) {
     event.target.value = "";
     if (!next) return;
     if (uploadMessage) return;
-    if (nextKind === "photo" && next.size > 5 * 1024 * 1024) return alert("Photos can be at most 5 MB");
-    if (nextKind === "video" && next.size > 50 * 1024 * 1024) return alert("Videos can be at most 50 MB");
+    const problem = fileProblem(next, nextKind);
+    if (problem) return alert(problem);
+    setPostError("");
     setFile(next);
     setKind(nextKind);
     setPreview(URL.createObjectURL(next));
@@ -49,6 +51,7 @@ export default function Composer({ onPosted, docked = false }) {
     if (body.length > 1000) return alert("Posts can be at most 1000 characters");
     if (!me?.terms_accepted && !terms) return alert("Please accept the Terms of Use before posting");
     setSending(true);
+    setPostError("");
     try {
       if (!me?.terms_accepted) {
         await api("/api/terms", { method: "POST", body: {} });
@@ -73,7 +76,9 @@ export default function Composer({ onPosted, docked = false }) {
       setExpanded(!docked);
       onPosted?.(created.post);
     } catch (error) {
-      alert(error.message);
+      const message = error.message || "Could not post. Try again.";
+      setPostError(message);
+      alert(message);
     } finally {
       setSending(false);
     }
@@ -105,11 +110,11 @@ export default function Composer({ onPosted, docked = false }) {
         <div className="mt-2 flex flex-wrap gap-2">
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
             Attach photo
-            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={attach("photo")} />
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" className="hidden" onChange={attach("photo")} />
           </label>
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
             Attach video
-            <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={attach("video")} />
+            <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={attach("video")} />
           </label>
         </div>
       )}
@@ -126,6 +131,7 @@ export default function Composer({ onPosted, docked = false }) {
           I accept the <Link to="/terms">Terms of Use</Link> and <Link to="/guidelines">Community Guidelines</Link>
         </label>
       )}
+      {postError && <p className="mt-2 text-sm text-[var(--danger)]">{postError}</p>}
       <div className="mt-3 flex gap-2">
         {docked && (
           <button type="button" className="btn-secondary" onClick={() => setExpanded(false)}>Close</button>

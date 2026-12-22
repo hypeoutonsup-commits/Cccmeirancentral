@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
-import { loadUploadConfig, readVideoDuration, uploadFile } from "../media";
+import { fileProblem, loadUploadConfig, readVideoDuration, uploadFile } from "../media";
 
 const emptyForm = { id: "", title: "", body: "", youtube_url: "", media_type: "none", media_url: "", thumb_url: "", youtube_id: "" };
 
@@ -37,12 +37,12 @@ export default function AdminAnnouncements({ isMaster }) {
     event.target.value = "";
     if (!file) return;
     if (uploadMessage) return;
-    if (kind === "photo" && file.size > 5 * 1024 * 1024) return alert("Photos can be at most 5 MB");
-    if (kind === "video" && file.size > 50 * 1024 * 1024) return alert("Videos can be at most 50 MB");
+    const problem = fileProblem(file, kind);
+    if (problem) return alert(problem);
     try {
       if (kind === "video") {
         const duration = await readVideoDuration(file);
-        if (duration > 60) return alert("Videos can be at most 60 seconds");
+        if (duration != null && duration > 60) return alert("Videos can be at most 60 seconds");
       }
       const mediaUrl = await uploadFile(file, kind);
       setForm((current) => ({ ...current, media_type: kind, media_url: mediaUrl, youtube_url: "", youtube_id: "" }));
@@ -76,11 +76,11 @@ export default function AdminAnnouncements({ isMaster }) {
         <div className="flex flex-wrap gap-2">
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
             Photo
-            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={attach("photo")} />
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" className="hidden" onChange={attach("photo")} />
           </label>
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
             Video
-            <input type="file" accept="video/mp4,video/webm,video/quicktime" className="hidden" onChange={attach("video")} />
+            <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={attach("video")} />
           </label>
         </div>
       )}

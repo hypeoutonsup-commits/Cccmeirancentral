@@ -5,7 +5,10 @@ import {
   LIMITS,
   allowedType,
   deleteMedia,
+  isPublicMediaUrl,
+  normalizeContentType,
   readObjectHead,
+  runStorageCheck,
   sniffType,
   storageProvider,
   uploadMedia,
@@ -841,9 +844,13 @@ export async function handleApi(req, res) {
       }
       if (kind === "photo" && !user) return json(res, 401, { error: "Please login" });
       if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
-      if (!allowedType(kind, body.content_type)) return json(res, 400, { error: "File type is not allowed" });
-      if (kind === "video" && Number(body.duration) > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
+      const contentType = normalizeContentType(body.content_type);
+      if (!allowedType(kind, contentType)) return json(res, 400, { error: "File type is not allowed" });
+      const duration = Number(body.duration);
+      if (kind === "video" && Number.isFinite(duration) && duration > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
       if (kind === "audio" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Hymn audio can be at most 20 MB" });
+      if (kind === "photo" && Number(body.size) > 5 * 1024 * 1024) return json(res, 400, { error: "Photos can be at most 5 MB" });
+      if (kind === "video" && Number(body.size) > 50 * 1024 * 1024) return json(res, 400, { error: "Videos can be at most 50 MB" });
       if ((kind === "photo" || kind === "video") && !isAdminRole(roleOf(user))) {
         requireTerms(user);
         const allowance = uploadAllowance(user, kind);
@@ -851,17 +858,44 @@ export async function handleApi(req, res) {
           return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
         }
       }
-      const signed = await uploadMedia({ kind, contentType: body.content_type, size: Number(body.size) });
+      const signed = await uploadMedia({ kind, contentType, size: Number(body.size) });
       return json(res, 200, signed);
     }
 
     if (method === "POST" && path === "/api/media/verify") {
       const user = await requireUser(req);
       const body = await readBody(req);
-      const head = await readObjectHead(String(body.url || ""));
-      const sniffed = sniffType(head);
-      if (!sniffed || sniffed !== body.content_type) return json(res, 400, { error: "File type does not match" });
+      const contentType = normalizeContentType(body.content_type);
+      const publicUrl = String(body.url || "");
+      if (!isPublicMediaUrl(publicUrl)) {
+        console.error("media verify failed", "public URL is not from this storage");
+        return json(res, 400, { error: "Uploaded file could not be confirmed" });
+      }
+      let head = null;
+      try {
+        head = await readObjectHead(publicUrl);
+      } catch {
+        head = null;
+      }
+      if (!head) {
+        console.error("media verify failed", "public URL not reachable");
+        return json(res, 400, { error: "Uploaded file could not be read back from storage" });
+      }
+      const sniffed = normalizeContentType(sniffType(head));
+      if (!sniffed || sniffed !== contentType) {
+        console.error("media verify failed", "file type does not match", sniffed || "unknown");
+        return json(res, 400, { error: "File type does not match" });
+      }
       return json(res, 200, { ok: true, content_type: sniffed, user_id: user.id });
+    }
+
+    if (method === "POST" && path === "/api/media/upload-failure") {
+      const user = await requireUser(req);
+      const body = await readBody(req);
+      const status = Number(body.status) || 0;
+      const detail = String(body.detail || "Upload failed").replace(/https?:\/\/\S+/gi, "[url]").slice(0, 180);
+      console.error("media upload failed", { user_id: user.id, status, detail });
+      return json(res, 200, { ok: true });
     }
 
     if (method === "GET" && path === "/api/events") {
@@ -1197,6 +1231,16 @@ export async function handleApi(req, res) {
       requireMaster(user);
       const items = getDb().prepare("SELECT id, actor_id, action, target, created_at FROM audit_log ORDER BY created_at DESC LIMIT 200").all();
       return json(res, 200, { items });
+    }
+
+    if (method === "POST" && path === "/api/admin/storage-check") {
+      const user = await requireUser(req);
+      requireMaster(user);
+      const result = await runStorageCheck();
+      const summary = result.steps.map((step) => `${step.step}:${step.ok ? "ok" : step.detail}`).join(" | ").slice(0, 300);
+      audit(user.id, "storage_check", summary);
+      if (!result.ok) console.error("storage check failed", summary);
+      return json(res, 200, result);
     }
 
     if (method === "POST" && path === "/api/admin/contests") {
