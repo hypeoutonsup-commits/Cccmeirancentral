@@ -1,0 +1,1173 @@
+import crypto from "node:crypto";
+import { getDb } from "./db.js";
+import { verifyIdToken } from "./auth-verify.js";
+import { flags, isPremium, notify } from "./part2.js";
+import { activatePermissions, requirePermission } from "./permissions.js";
+import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
+import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
+
+const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history"]);
+const CCC_TOPICS = ["ccc_hymns", "ccc_constitution", "ccc_history"];
+const attemptLog = new Map();
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function json(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req, limit = 1_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("Request too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(Object.assign(new Error("Invalid JSON"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function audit(actorId, action, target) {
+  getDb()
+    .prepare("INSERT INTO audit_log (id, actor_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(crypto.randomUUID(), actorId, action, String(target || "").slice(0, 500), nowIso());
+}
+
+async function optionalUser(req) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return null;
+  const identity = await verifyIdToken(token);
+  const db = getDb();
+  let user = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  if (!user) {
+    if (flags().auth_signup_flow_enabled) return null;
+    db.prepare(
+      `INSERT INTO users (id, email, display_name, photo_url, role, created_at)
+       VALUES (?, ?, ?, ?, 'member', ?)`
+    ).run(identity.uid, identity.email || "", identity.name || "", identity.picture || "", nowIso());
+    user = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+  }
+  if (user.deleted_at || user.suspended_at) {
+    const error = new Error(user.suspended_at ? "This account is suspended" : "Please login");
+    error.status = user.suspended_at ? 403 : 401;
+    throw error;
+  }
+  activatePermissions(user);
+  return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+}
+
+async function requireUser(req) {
+  const user = await optionalUser(req);
+  if (!user) {
+    const error = new Error("Please login");
+    error.status = 401;
+    throw error;
+  }
+  return user;
+}
+
+function shuffle(items) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function parseMix(raw) {
+  try {
+    const mix = typeof raw === "string" ? JSON.parse(raw || "{}") : raw || {};
+    const clean = {};
+    let total = 0;
+    for (const [topic, value] of Object.entries(mix)) {
+      if (!TOPICS.has(topic)) continue;
+      const amount = Math.max(0, Number(value) || 0);
+      clean[topic] = amount;
+      total += amount;
+    }
+    if (!total) return { bible: 100 };
+    return clean;
+  } catch {
+    return { bible: 100 };
+  }
+}
+
+function effectiveMix(raw) {
+  const mix = parseMix(raw);
+  const onlyBible = Object.keys(mix).length === 1 && mix.bible === 100;
+  if (!onlyBible) return mix;
+  const ccc = getDb()
+    .prepare(`SELECT COUNT(*) AS count FROM question_bank WHERE active = 1 AND status = 'approved' AND topic != 'bible'`)
+    .get().count;
+  if (!ccc) return { bible: 100 };
+  return { bible: 70, ccc_hymns: 10, ccc_constitution: 10, ccc_history: 10 };
+}
+
+function pickTopic(mix) {
+  const entries = Object.entries(mix).filter(([, weight]) => weight > 0);
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  let roll = crypto.randomInt(total);
+  for (const [topic, weight] of entries) {
+    if (roll < weight) return topic;
+    roll -= weight;
+  }
+  return entries[0]?.[0] || "bible";
+}
+
+function targetDifficulty(level) {
+  return Math.min(10, Math.ceil(Number(level) / 2));
+}
+
+function chooseQuestion(level, mix, usedIds) {
+  const db = getDb();
+  const used = new Set(usedIds);
+  const wanted = pickTopic(mix);
+  const groups = wanted === "bible" ? [["bible"]] : [CCC_TOPICS, ["bible"]];
+  if (wanted !== "bible") groups.unshift([wanted]);
+  const target = targetDifficulty(level);
+  for (const topics of groups) {
+    const rows = db
+      .prepare(
+        `SELECT * FROM question_bank
+         WHERE active = 1 AND status = 'approved' AND topic IN (${topics.map(() => "?").join(",")})`
+      )
+      .all(...topics)
+      .filter((row) => !used.has(row.id));
+    if (!rows.length) continue;
+    let best = 99;
+    for (const row of rows) best = Math.min(best, Math.abs(row.difficulty - target));
+    const pool = rows.filter((row) => Math.abs(row.difficulty - target) === best);
+    return pool[crypto.randomInt(pool.length)];
+  }
+  return null;
+}
+
+function contestSeconds(level) {
+  if (level <= 5) return 15;
+  if (level <= 10) return 13;
+  if (level <= 15) return 11;
+  return 10;
+}
+
+function secondsFor(session) {
+  return session.mode === "contest" ? contestSeconds(session.level) : 20;
+}
+
+function publicQuestion(session, question) {
+  const order = JSON.parse(session.option_order || "[]");
+  const map = { a: question.option_a, b: question.option_b, c: question.option_c, d: question.option_d };
+  return {
+    id: question.id,
+    question: question.question,
+    options: order.map((key, index) => ({ index, text: map[key] })),
+    deadline_at: session.deadline_at,
+    seconds: secondsFor(session),
+    level: session.level,
+    question_number: session.question_index + 1,
+    score: session.score,
+    lives_left: session.lives_left,
+    lives_total: session.lives_total,
+  };
+}
+
+function sessionState(session) {
+  return {
+    session_id: session.id,
+    level: session.level,
+    score: session.score,
+    lives_left: session.lives_left,
+    lives_total: session.lives_total,
+    status: session.status,
+    question_number: session.question_index + (session.answered_current ? 0 : 1),
+  };
+}
+
+function loadSession(id) {
+  return getDb().prepare("SELECT * FROM game_sessions WHERE id = ?").get(id);
+}
+
+function ownsSession(session, user, guestId) {
+  if (!session) return false;
+  if (session.user_id) return Boolean(user && user.id === session.user_id);
+  return Boolean(guestId && session.guest_id === guestId);
+}
+
+function flagGame(userId, sessionId, reason, detail) {
+  getDb()
+    .prepare("INSERT INTO game_flags (id, user_id, session_id, reason, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(crypto.randomUUID(), userId || null, sessionId || null, reason, String(detail || "").slice(0, 300), nowIso());
+}
+
+function rateLimit(key) {
+  const now = Date.now();
+  const recent = (attemptLog.get(key) || []).filter((at) => now - at < 60_000);
+  recent.push(now);
+  attemptLog.set(key, recent);
+  if (recent.length > 40) {
+    const error = new Error("Too many attempts. Please wait.");
+    error.status = 429;
+    throw error;
+  }
+}
+
+function serveQuestion(session, mix) {
+  const used = JSON.parse(session.used_ids || "[]");
+  const question = chooseQuestion(session.level, mix, used);
+  if (!question) {
+    const error = new Error("No approved questions are available");
+    error.status = 409;
+    throw error;
+  }
+  const order = shuffle(["a", "b", "c", "d"]);
+  const seconds = secondsFor(session);
+  const served = nowIso();
+  const deadline = new Date(Date.now() + seconds * 1000).toISOString();
+  used.push(question.id);
+  getDb()
+    .prepare(
+      `UPDATE game_sessions
+       SET used_ids = ?, current_question_id = ?, option_order = ?, served_at = ?, deadline_at = ?, answered_current = 0, updated_at = ?
+       WHERE id = ?`
+    )
+    .run(JSON.stringify(used), question.id, JSON.stringify(order), served, deadline, served, session.id);
+  return loadSession(session.id);
+}
+
+function mixFor(session) {
+  if (session.mode === "contest") {
+    const contest = getDb().prepare("SELECT topic_mix FROM contests WHERE id = ?").get(session.contest_id);
+    return effectiveMix(contest?.topic_mix || '{"bible":100}');
+  }
+  const settings = getDb().prepare("SELECT practice_mix FROM game_settings WHERE id = 1").get();
+  return effectiveMix(settings?.practice_mix || '{"bible":100}');
+}
+
+function finishPractice(session) {
+  const db = getDb();
+  const finished = nowIso();
+  db.prepare("UPDATE game_sessions SET status = 'finished', answered_current = 1, current_question_id = NULL, updated_at = ? WHERE id = ?").run(finished, session.id);
+  db.prepare("INSERT INTO practice_runs (id, user_id, guest_id, score, level, completed_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+    crypto.randomUUID(),
+    session.user_id,
+    session.guest_id,
+    session.score,
+    session.level,
+    finished
+  );
+  let completed = 0;
+  let sponsor = null;
+  if (session.user_id) {
+    db.prepare("UPDATE users SET practice_runs = practice_runs + 1 WHERE id = ?").run(session.user_id);
+    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id);
+    completed = user.practice_runs;
+    const better =
+      session.level > (user.practice_level || 0) ||
+      (session.level === (user.practice_level || 0) && session.score > (user.practice_score || 0));
+    if (better) {
+      db.prepare("UPDATE users SET practice_level = ?, practice_score = ?, practice_reached_at = ?, practice_best = ? WHERE id = ?").run(
+        session.level,
+        session.score,
+        finished,
+        Math.max(user.practice_best || 0, session.score),
+        user.id
+      );
+    }
+    if (completed > 0 && completed % 20 === 0) sponsor = practiceSponsor(user);
+  }
+  return { completed_runs: completed, sponsor, show_sponsor: Boolean(sponsor) };
+}
+
+function videosSeenToday(userId) {
+  const since = new Date(Date.now() - 24 * 36e5).toISOString();
+  return getDb().prepare("SELECT COUNT(*) AS count FROM sponsor_views WHERE user_id = ? AND last_seen_at >= ?").get(userId, since).count;
+}
+
+function practiceSponsor(user) {
+  if (user && (isPremium(user) || (Date.now() - new Date(user.first_login_at || user.created_at).getTime()) / 864e5 < 3)) return null;
+  if (user && videosSeenToday(user.id) >= 2) return null;
+  const now = nowIso();
+  const sponsors = getDb()
+    .prepare(
+      `SELECT * FROM sponsors WHERE active = 1 AND kind = 'video'
+       AND (start_at IS NULL OR start_at = '' OR start_at <= ?)
+       AND (end_at IS NULL OR end_at = '' OR end_at >= ?)
+       ORDER BY created_at ASC`
+    )
+    .all(now, now);
+  if (!sponsors.length) return null;
+  const sponsor = sponsors[crypto.randomInt(sponsors.length)];
+  getDb().prepare("UPDATE sponsors SET impressions = impressions + 1 WHERE id = ?").run(sponsor.id);
+  if (user) {
+    getDb()
+      .prepare(
+        `INSERT INTO sponsor_views (user_id, placement, last_seen_at) VALUES (?, 'practice', ?)
+         ON CONFLICT(user_id, placement) DO UPDATE SET last_seen_at = excluded.last_seen_at`
+      )
+      .run(user.id, now);
+  }
+  return {
+    id: sponsor.id,
+    title: sponsor.title,
+    kind: sponsor.kind,
+    media_url: sponsor.media_url || "",
+    youtube_id: sponsor.youtube_id || "",
+    link_url: sponsor.link_url || "",
+  };
+}
+
+function finishContestRun(session, status = "finished") {
+  const db = getDb();
+  const finished = nowIso();
+  db.prepare("UPDATE game_sessions SET status = 'finished', answered_current = 1, current_question_id = NULL, updated_at = ? WHERE id = ?").run(finished, session.id);
+  db.prepare(
+    `UPDATE contest_entries
+     SET status = ?, finished_at = ?, level = ?, score = ?, lives_used = ?, reached_at = COALESCE(reached_at, ?)
+     WHERE contest_id = ? AND user_id = ?`
+  ).run(status, finished, session.level, session.score, session.lives_total - session.lives_left, finished, session.contest_id, session.user_id);
+  maybeEndContest(session.contest_id);
+}
+
+function applyAnswer(session, optionIndex, { left = false } = {}) {
+  if (session.status !== "playing" || session.answered_current) {
+    const error = new Error("This question is already closed");
+    error.status = 409;
+    throw error;
+  }
+  const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+  const order = JSON.parse(session.option_order || "[]");
+  const elapsed = Date.now() - new Date(session.served_at).getTime();
+  const late = Date.now() > new Date(session.deadline_at).getTime() + 1000;
+  if (late && !left) {
+    const error = new Error("Time is up");
+    error.status = 409;
+    error.late = true;
+    throw error;
+  }
+  let chosen = null;
+  if (!left && !late && Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < order.length) {
+    chosen = order[optionIndex];
+  }
+  const correct = Boolean(chosen && question && chosen === question.correct);
+  getDb()
+    .prepare(
+      `INSERT INTO contest_answers (id, contest_id, session_id, user_id, question_id, chosen, correct, answered_at, elapsed_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(crypto.randomUUID(), session.contest_id, session.id, session.user_id, session.current_question_id, chosen, correct ? 1 : 0, nowIso(), elapsed);
+  if (elapsed < 1000) {
+    const fast = (session.fast_answers || 0) + 1;
+    getDb().prepare("UPDATE game_sessions SET fast_answers = ? WHERE id = ?").run(fast, session.id);
+    if (fast >= 5) flagGame(session.user_id, session.id, "fast_answers", `${fast} answers under 1 second`);
+  }
+  if (session.mode === "contest") {
+    getDb().prepare("UPDATE contests SET last_answer_at = ? WHERE id = ?").run(nowIso(), session.contest_id);
+  }
+  let score = session.score;
+  let lives = session.lives_left;
+  let level = session.level;
+  let index = session.question_index;
+  if (correct) {
+    score += 10;
+    index += 1;
+    if (index >= 10) {
+      level += 1;
+      index = 0;
+    }
+  } else {
+    lives -= 1;
+  }
+  const finished = lives <= 0;
+  getDb()
+    .prepare(
+      `UPDATE game_sessions
+       SET score = ?, lives_left = ?, level = ?, question_index = ?, answered_current = 1, updated_at = ?
+       WHERE id = ?`
+    )
+    .run(score, Math.max(0, lives), level, index, nowIso(), session.id);
+  if (session.mode === "contest" && session.user_id) {
+    getDb()
+      .prepare("UPDATE contest_entries SET level = ?, score = ?, lives_used = ?, reached_at = ? WHERE contest_id = ? AND user_id = ?")
+      .run(level, score, session.lives_total - Math.max(0, lives), nowIso(), session.contest_id, session.user_id);
+  }
+  let next = loadSession(session.id);
+  let extra = {};
+  if (finished) {
+    if (session.mode === "contest") finishContestRun(next);
+    else extra = finishPractice(next);
+    next = loadSession(session.id);
+    return {
+      correct,
+      correct_text: question ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[question.correct]] : "",
+      finished: true,
+      ...sessionState(next),
+      question: null,
+      ...extra,
+    };
+  }
+  next = serveQuestion(next, mixFor(next));
+  const served = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
+  return {
+    correct,
+    correct_text: question ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[question.correct]] : "",
+    finished: false,
+    ...sessionState(next),
+    question: publicQuestion(next, served),
+  };
+}
+
+function lagosLabel(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" });
+}
+
+function contestWindow(contest) {
+  const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
+  return { start, entryEnds: start + 60 * 60 * 1000 };
+}
+
+function publicContest(contest, user) {
+  const db = getDb();
+  const entered = db.prepare("SELECT COUNT(*) AS count FROM contest_entries WHERE contest_id = ?").get(contest.id).count;
+  const mine = user ? db.prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id) : null;
+  const now = Date.now();
+  const { start, entryEnds } = contestWindow(contest);
+  return {
+    id: contest.id,
+    title: contest.title,
+    description: contest.description || "",
+    starts_at: contest.starts_at,
+    starts_at_lagos: lagosLabel(contest.starts_at),
+    max_participants: contest.max_participants,
+    prize_first: contest.prize_first || "",
+    prize_second: contest.prize_second || "",
+    prize_third: contest.prize_third || "",
+    status: contest.status,
+    entered_count: entered,
+    entry_open: Boolean(start) && now < entryEnds && contest.status !== "ended",
+    play_open: Boolean(start) && now >= start && now < entryEnds && contest.status !== "ended",
+    ended: contest.status === "ended",
+    my_status: mine?.status || null,
+    server_now: nowIso(),
+  };
+}
+
+function rankedEntries(contestId) {
+  return getDb()
+    .prepare(
+      `SELECT contest_entries.*, users.display_name, users.premium_until
+       FROM contest_entries
+       JOIN users ON users.id = contest_entries.user_id
+       WHERE contest_entries.contest_id = ? AND contest_entries.status IN ('playing', 'finished')
+       ORDER BY contest_entries.level DESC, contest_entries.score DESC, contest_entries.reached_at ASC`
+    )
+    .all(contestId);
+}
+
+function writeHall(contestId) {
+  const contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(contestId);
+  if (!contest) return;
+  const prizes = [contest.prize_first, contest.prize_second, contest.prize_third];
+  const top = rankedEntries(contestId).slice(0, 3);
+  getDb().prepare("DELETE FROM hall_of_fame WHERE contest_id = ?").run(contestId);
+  top.forEach((row, index) => {
+    getDb()
+      .prepare(
+        `INSERT INTO hall_of_fame (contest_id, place, user_id, name, level, score, prize_text, paid, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+      )
+      .run(contestId, index + 1, row.user_id, row.display_name || "Member", row.level, row.score, prizes[index] || "", nowIso());
+  });
+}
+
+export function maybeEndContest(contestId) {
+  const db = getDb();
+  const contest = db.prepare("SELECT * FROM contests WHERE id = ?").get(contestId);
+  if (!contest || contest.status === "ended" || !contest.starts_at) return;
+  const { start, entryEnds } = contestWindow(contest);
+  const now = Date.now();
+  if (now < start) return;
+  if (now >= entryEnds) {
+    db.prepare(
+      `UPDATE contest_entries SET status = 'forfeited', finished_at = ?
+       WHERE contest_id = ? AND status = 'entered'`
+    ).run(nowIso(), contestId);
+  }
+  const playing = db.prepare("SELECT COUNT(*) AS count FROM contest_entries WHERE contest_id = ? AND status = 'playing'").get(contestId).count;
+  const idleFrom = contest.last_answer_at || contest.starts_at;
+  const idle = now - new Date(idleFrom).getTime() >= 30 * 60 * 1000;
+  if (playing && idle) {
+    db.prepare("UPDATE contest_entries SET status = 'finished', finished_at = ? WHERE contest_id = ? AND status = 'playing'").run(nowIso(), contestId);
+    db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+  }
+  const stillPlaying = db.prepare("SELECT COUNT(*) AS count FROM contest_entries WHERE contest_id = ? AND status = 'playing'").get(contestId).count;
+  if (stillPlaying) return;
+  if (now < entryEnds && !idle) return;
+  db.prepare("UPDATE contests SET status = 'ended', ended_at = ? WHERE id = ?").run(nowIso(), contestId);
+  writeHall(contestId);
+}
+
+export function forceEndContest(contestId) {
+  const db = getDb();
+  db.prepare("UPDATE contest_entries SET status = 'forfeited', finished_at = ? WHERE contest_id = ? AND status = 'entered'").run(nowIso(), contestId);
+  db.prepare("UPDATE contest_entries SET status = 'finished', finished_at = ? WHERE contest_id = ? AND status = 'playing'").run(nowIso(), contestId);
+  db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+  db.prepare("UPDATE contests SET status = 'ended', ended_at = ? WHERE id = ?").run(nowIso(), contestId);
+  writeHall(contestId);
+}
+
+async function sendContestEmail(user, subject, text) {
+  if (!flags().contest_email_enabled) return;
+  if (!user?.email || !user.email_contests) return;
+  const provider = flags().email_provider;
+  if (provider !== "resend" || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) return;
+  let token = user.contest_unsub_token;
+  if (!token) {
+    token = crypto.randomBytes(16).toString("hex");
+    getDb().prepare("UPDATE users SET contest_unsub_token = ? WHERE id = ?").run(token, user.id);
+  }
+  const base = String(process.env.PUBLIC_APP_URL || "").replace(/\/$/, "");
+  const unsub = `${base}/api/contests/unsubscribe?token=${token}`;
+  const body = `${text}\n\nUnsubscribe: ${unsub}`;
+  await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: `Bearer ${process.env.EMAIL_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: process.env.EMAIL_FROM,
+      to: user.email,
+      subject,
+      text: body,
+    }),
+  }).catch(() => {});
+}
+
+function notifyContest(contest, kind) {
+  const members = getDb().prepare("SELECT * FROM users WHERE deleted_at IS NULL").all();
+  const text =
+    kind === "start"
+      ? `${contest.title} has started, join now`
+      : `New contest: ${contest.title} starts ${lagosLabel(contest.starts_at)}`;
+  for (const member of members) {
+    notify(member.id, "contest", text);
+    sendContestEmail(member, kind === "start" ? "Contest starting" : "New contest", text).catch(() => {});
+  }
+}
+
+export function tickContests() {
+  const db = getDb();
+  const contests = db.prepare("SELECT * FROM contests WHERE starts_at IS NOT NULL AND status != 'ended'").all();
+  const now = Date.now();
+  for (const contest of contests) {
+    const start = new Date(contest.starts_at).getTime();
+    if (now >= start && !contest.start_notified_at) {
+      notifyContest(contest, "start");
+      db.prepare("UPDATE contests SET start_notified_at = ?, status = 'live' WHERE id = ?").run(nowIso(), contest.id);
+    }
+    maybeEndContest(contest.id);
+  }
+}
+
+export function startContestScheduler() {
+  setInterval(() => {
+    try {
+      tickContests();
+    } catch (error) {
+      console.error("Contest check failed", error.message);
+    }
+  }, 30 * 1000).unref?.();
+}
+
+export function seedGame() {
+  const db = getDb();
+  const count = db.prepare("SELECT COUNT(*) AS count FROM question_bank").get().count;
+  if (!count) {
+    const now = nowIso();
+    const insert = db.prepare(
+      `INSERT INTO question_bank
+       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bible', 'approved', 1, ?, ?)`
+    );
+    for (const row of BIBLE_QUESTIONS) {
+      insert.run(crypto.randomUUID(), row[0], row[1], row[2], row[3], row[4], row[5], row[6], now, now);
+    }
+  }
+  const templates = db.prepare("SELECT COUNT(*) AS count FROM birthday_templates").get().count;
+  if (!templates) {
+    const insert = db.prepare("INSERT INTO birthday_templates (id, text, verse_ref, verse_text, active, note) VALUES (?, ?, ?, ?, 1, ?)");
+    for (const row of BIRTHDAY_TEMPLATES) {
+      insert.run(crypto.randomUUID(), row[0], row[1], row[2], "starter, please review");
+    }
+  }
+  db.prepare("UPDATE contest_entries SET entered_at = COALESCE(entered_at, created_at) WHERE entered_at IS NULL").run();
+}
+
+export function winnerBadge(userId) {
+  if (!userId) return null;
+  const row = getDb()
+    .prepare(
+      `SELECT place, created_at FROM hall_of_fame
+       WHERE user_id = ? AND created_at >= ?
+       ORDER BY place ASC, created_at DESC LIMIT 1`
+    )
+    .get(userId, new Date(Date.now() - 30 * 864e5).toISOString());
+  if (!row) return null;
+  return { place: row.place, label: row.place === 1 ? "1st" : row.place === 2 ? "2nd" : "3rd" };
+}
+
+export function contestWins(userId) {
+  return getDb()
+    .prepare("SELECT place, contest_id, created_at FROM hall_of_fame WHERE user_id = ? ORDER BY created_at DESC")
+    .all(userId);
+}
+
+function parseImport(text) {
+  const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
+  const blocks = [];
+  let current = { start: 1, lines: [] };
+  lines.forEach((line, index) => {
+    if (!line.trim()) {
+      if (current.lines.length) blocks.push(current);
+      current = { start: index + 2, lines: [] };
+      return;
+    }
+    current.lines.push({ n: index + 1, line });
+  });
+  if (current.lines.length) blocks.push(current);
+  const questions = [];
+  const errors = [];
+  for (const block of blocks) {
+    const fields = {};
+    for (const item of block.lines) {
+      const match = item.line.match(/^(topic|difficulty|question|a|b|c|d|correct)\s*:\s*(.*)$/i);
+      if (!match) {
+        errors.push({ line: item.n, error: "Expected field: value" });
+        continue;
+      }
+      fields[match[1].toLowerCase()] = match[2].trim();
+    }
+    const missing = ["topic", "difficulty", "question", "a", "b", "c", "d", "correct"].filter((key) => !fields[key]);
+    if (missing.length) errors.push({ line: block.start, error: `Missing ${missing.join(", ")}` });
+    const topic = String(fields.topic || "").toLowerCase();
+    const difficulty = Number(fields.difficulty);
+    const correct = String(fields.correct || "").toLowerCase();
+    if (fields.topic && !TOPICS.has(topic)) errors.push({ line: block.start, error: "Unknown topic" });
+    if (fields.difficulty && (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 10)) {
+      errors.push({ line: block.start, error: "Difficulty must be 1 to 10" });
+    }
+    if (fields.correct && !["a", "b", "c", "d"].includes(correct)) errors.push({ line: block.start, error: "Correct must be a, b, c, or d" });
+    questions.push({
+      line: block.start,
+      topic,
+      difficulty,
+      question: fields.question || "",
+      option_a: fields.a || "",
+      option_b: fields.b || "",
+      option_c: fields.c || "",
+      option_d: fields.d || "",
+      correct,
+    });
+  }
+  return { questions, errors };
+}
+
+function questionAdmin(row) {
+  return {
+    id: row.id,
+    question: row.question,
+    option_a: row.option_a,
+    option_b: row.option_b,
+    option_c: row.option_c,
+    option_d: row.option_d,
+    correct: row.correct,
+    difficulty: row.difficulty,
+    topic: row.topic,
+    status: row.status,
+    active: Boolean(row.active),
+  };
+}
+
+export async function handleGame(req, res) {
+  const url = new URL(req.url, "http://127.0.0.1");
+  const path = url.pathname;
+  const method = req.method || "GET";
+  const owned =
+    path.startsWith("/api/practice") ||
+    path.startsWith("/api/game") ||
+    path.startsWith("/api/contests") ||
+    path === "/api/leaderboard" ||
+    path === "/api/hall-of-fame" ||
+    path.startsWith("/api/admin/questions") ||
+    path.startsWith("/api/admin/contests") ||
+    path === "/api/admin/game-mix" ||
+    path === "/api/admin/game-flags" ||
+    path.startsWith("/api/admin/birthday-templates");
+  if (!owned) return false;
+
+  if (method === "GET" && path === "/api/contests/unsubscribe") {
+    const token = url.searchParams.get("token") || "";
+    if (token) getDb().prepare("UPDATE users SET email_contests = 0 WHERE contest_unsub_token = ?").run(token);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end("<!doctype html><html><body><h1>Contest emails are off</h1><p>You will not receive contest emails.</p></body></html>");
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/leaderboard") {
+    const leaders = getDb()
+      .prepare(
+        `SELECT display_name, practice_level, practice_score, premium_until
+         FROM users
+         WHERE deleted_at IS NULL AND practice_level > 0
+         ORDER BY practice_level DESC, practice_score DESC, practice_reached_at ASC
+         LIMIT 50`
+      )
+      .all()
+      .map((row, index) => ({
+        rank: index + 1,
+        name: row.display_name || "Member",
+        level: row.practice_level,
+        score: row.practice_score,
+        premium: isPremium(row),
+      }));
+    json(res, 200, { leaders });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/hall-of-fame") {
+    const contests = getDb().prepare("SELECT id, title, ended_at FROM contests WHERE status = 'ended' ORDER BY ended_at DESC").all();
+    const cards = contests.map((contest) => ({
+      ...contest,
+      places: getDb().prepare("SELECT place, name, prize_text, paid, level, score FROM hall_of_fame WHERE contest_id = ? ORDER BY place").all(contest.id),
+    }));
+    json(res, 200, { contests: cards });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/contests") {
+    const user = await optionalUser(req);
+    tickContests();
+    const contests = getDb().prepare("SELECT * FROM contests ORDER BY created_at DESC").all().map((contest) => publicContest(contest, user));
+    json(res, 200, { contests });
+    return true;
+  }
+
+  if (method === "GET" && path.startsWith("/api/contests/") && path.endsWith("/leaderboard")) {
+    const id = path.slice("/api/contests/".length, -"/leaderboard".length);
+    tickContests();
+    const rows = rankedEntries(id).map((row, index) => ({
+      rank: index + 1,
+      name: row.display_name || "Member",
+      level: row.level,
+      score: row.score,
+      premium: isPremium(row),
+      two_lives: isPremium(row),
+    }));
+    json(res, 200, { leaders: rows });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/contests/enter") {
+    const user = await requireUser(req);
+    const body = await readBody(req);
+    tickContests();
+    const contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(body.contest_id);
+    if (!contest) {
+      json(res, 404, { error: "Contest not found" });
+      return true;
+    }
+    const view = publicContest(contest, user);
+    if (!view.entry_open) {
+      json(res, 409, { error: "Entry is closed" });
+      return true;
+    }
+    const existing = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
+    if (existing) {
+      json(res, 200, { ok: true, contest: publicContest(contest, user) });
+      return true;
+    }
+    if (contest.max_participants && view.entered_count >= contest.max_participants) {
+      json(res, 409, { error: "This contest is full" });
+      return true;
+    }
+    const now = nowIso();
+    getDb()
+      .prepare(
+        `INSERT INTO contest_entries (user_id, contest_id, score, created_at, entered_at, level, lives_used, status)
+         VALUES (?, ?, 0, ?, ?, 1, 0, 'entered')`
+      )
+      .run(user.id, contest.id, now, now);
+    json(res, 200, { ok: true, contest: publicContest(getDb().prepare("SELECT * FROM contests WHERE id = ?").get(contest.id), user) });
+    return true;
+  }
+
+  if (method === "POST" && (path === "/api/practice/start" || path === "/api/contests/play")) {
+    const user = await optionalUser(req);
+    const body = await readBody(req);
+    rateLimit(user?.id || body.guest_id || req.socket.remoteAddress || "guest");
+    let mode = "practice";
+    let contest = null;
+    let lives = 1;
+    if (path === "/api/contests/play") {
+      if (!user) {
+        json(res, 401, { error: "Please login" });
+        return true;
+      }
+      tickContests();
+      contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(body.contest_id);
+      if (!contest) {
+        json(res, 404, { error: "Contest not found" });
+        return true;
+      }
+      const view = publicContest(contest, user);
+      if (!view.play_open) {
+        json(res, 409, { error: "This contest is not open for play" });
+        return true;
+      }
+      let entry = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
+      if (!entry) {
+        if (contest.max_participants && view.entered_count >= contest.max_participants) {
+          json(res, 409, { error: "This contest is full" });
+          return true;
+        }
+        const now = nowIso();
+        getDb()
+          .prepare(
+            `INSERT INTO contest_entries (user_id, contest_id, score, created_at, entered_at, level, lives_used, status)
+             VALUES (?, ?, 0, ?, ?, 1, 0, 'entered')`
+          )
+          .run(user.id, contest.id, now, now);
+        entry = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
+      }
+      if (entry.started_at || entry.status !== "entered") {
+        json(res, 409, { error: "You already played this contest" });
+        return true;
+      }
+      mode = "contest";
+      lives = isPremium(user) ? 2 : 1;
+      getDb()
+        .prepare("UPDATE contest_entries SET status = 'playing', started_at = ?, reached_at = ? WHERE contest_id = ? AND user_id = ?")
+        .run(nowIso(), nowIso(), contest.id, user.id);
+    } else if (!user && !body.guest_id) {
+      json(res, 400, { error: "Guest id required" });
+      return true;
+    }
+    const id = crypto.randomUUID();
+    const now = nowIso();
+    getDb()
+      .prepare(
+        `INSERT INTO game_sessions
+         (id, user_id, guest_id, mode, contest_id, level, question_index, score, lives_left, lives_total, status, used_ids, answered_current, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, 0, 0, ?, ?, 'playing', '[]', 1, ?, ?)`
+      )
+      .run(id, user?.id || null, user ? null : String(body.guest_id).slice(0, 80), mode, contest?.id || null, lives, lives, now, now);
+    const session = serveQuestion(loadSession(id), mixFor(loadSession(id)));
+    const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+    json(res, 200, { ...sessionState(session), question: publicQuestion(session, question) });
+    return true;
+  }
+
+  if (method === "POST" && (path === "/api/practice/answer" || path === "/api/game/answer" || path === "/api/practice/leave" || path === "/api/game/leave")) {
+    const user = await optionalUser(req);
+    const body = await readBody(req);
+    rateLimit(user?.id || body.guest_id || "guest");
+    const session = loadSession(body.session_id);
+    if (!ownsSession(session, user, body.guest_id)) {
+      json(res, 404, { error: "Game not found" });
+      return true;
+    }
+    if (path.endsWith("/leave")) {
+      const switches = (session.tab_switches || 0) + 1;
+      getDb().prepare("UPDATE game_sessions SET tab_switches = ? WHERE id = ?").run(switches, session.id);
+      if (switches >= 3) flagGame(session.user_id, session.id, "tab_switching", `${switches} times`);
+      if (session.answered_current || session.status !== "playing") {
+        json(res, 200, { ...sessionState(loadSession(session.id)), ignored: true });
+        return true;
+      }
+      json(res, 200, applyAnswer(loadSession(session.id), null, { left: true }));
+      return true;
+    }
+    try {
+      json(res, 200, applyAnswer(session, Number(body.option_index)));
+    } catch (error) {
+      if (error.late && session.status === "playing" && !session.answered_current) {
+        const result = applyAnswer(loadSession(session.id), null, { left: true });
+        json(res, 409, { error: "Time is up", timed_out: true, ...result });
+        return true;
+      }
+      throw error;
+    }
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/practice/merge") {
+    const user = await requireUser(req);
+    const body = await readBody(req);
+    const guestRuns = Math.max(0, Math.min(10000, Number(body.guest_runs) || 0));
+    if (guestRuns) getDb().prepare("UPDATE users SET practice_runs = practice_runs + ? WHERE id = ?").run(guestRuns, user.id);
+    const updated = getDb().prepare("SELECT practice_runs FROM users WHERE id = ?").get(user.id);
+    json(res, 200, { practice_runs: updated.practice_runs });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/practice/sponsor") {
+    const user = await optionalUser(req);
+    const guestRuns = Number(url.searchParams.get("runs") || 0);
+    const runs = user ? user.practice_runs : guestRuns;
+    if (!runs || runs % 20 !== 0) {
+      json(res, 200, { sponsor: null });
+      return true;
+    }
+    json(res, 200, { sponsor: practiceSponsor(user) });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/contests") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    const title = String(body.title || "").trim();
+    if (!title) {
+      json(res, 400, { error: "Title is required" });
+      return true;
+    }
+    const starts = body.starts_at ? new Date(body.starts_at) : null;
+    if (!starts || Number.isNaN(starts.getTime())) {
+      json(res, 400, { error: "Start date and time are required" });
+      return true;
+    }
+    const id = body.id || crypto.randomUUID();
+    const mix = JSON.stringify(parseMix(body.topic_mix || { bible: 100 }));
+    const max = body.max_participants === "" || body.max_participants == null ? null : Number(body.max_participants);
+    if (body.id) {
+      getDb()
+        .prepare(
+          `UPDATE contests SET title = ?, description = ?, starts_at = ?, max_participants = ?, prize_first = ?, prize_second = ?, prize_third = ?, status = ?, topic_mix = ?
+           WHERE id = ?`
+        )
+        .run(title, String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, id);
+      audit(user.id, "edit_contest", id);
+    } else {
+      getDb()
+        .prepare(
+          `INSERT INTO contests (id, title, created_at, description, starts_at, max_participants, prize_first, prize_second, prize_third, status, topic_mix)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(id, title, nowIso(), String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix);
+      audit(user.id, "create_contest", id);
+      notifyContest(getDb().prepare("SELECT * FROM contests WHERE id = ?").get(id), "new");
+    }
+    json(res, body.id ? 200 : 201, { id });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/admin/contests") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    json(res, 200, {
+      contests: getDb().prepare("SELECT * FROM contests ORDER BY created_at DESC").all(),
+      practice_mix: parseMix(getDb().prepare("SELECT practice_mix FROM game_settings WHERE id = 1").get()?.practice_mix),
+      flags: getDb().prepare("SELECT * FROM game_flags ORDER BY created_at DESC LIMIT 50").all(),
+      hall: getDb().prepare("SELECT * FROM hall_of_fame ORDER BY created_at DESC LIMIT 50").all(),
+    });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/contests/force-end") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    forceEndContest(body.id);
+    audit(user.id, "force_end_contest", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/contests/paid") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    getDb().prepare("UPDATE hall_of_fame SET paid = 1 WHERE contest_id = ? AND place = ?").run(body.contest_id, Number(body.place));
+    audit(user.id, "mark_prize_paid", `${body.contest_id}:${body.place}`);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/contests/disqualify") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    getDb().prepare("UPDATE contest_entries SET status = 'disqualified' WHERE contest_id = ? AND user_id = ?").run(body.contest_id, body.user_id);
+    const contest = getDb().prepare("SELECT status FROM contests WHERE id = ?").get(body.contest_id);
+    if (contest?.status === "ended") writeHall(body.contest_id);
+    audit(user.id, "disqualify_contest", `${body.contest_id}:${body.user_id}`);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/game-mix") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    getDb().prepare("UPDATE game_settings SET practice_mix = ? WHERE id = 1").run(JSON.stringify(parseMix(body.practice_mix)));
+    if (body.contest_id) {
+      getDb().prepare("UPDATE contests SET topic_mix = ? WHERE id = ?").run(JSON.stringify(parseMix(body.topic_mix)), body.contest_id);
+    }
+    audit(user.id, "set_topic_mix", body.contest_id || "practice");
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/admin/questions") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const clauses = [];
+    const values = [];
+    if (url.searchParams.get("topic")) {
+      clauses.push("topic = ?");
+      values.push(url.searchParams.get("topic"));
+    }
+    if (url.searchParams.get("status")) {
+      clauses.push("status = ?");
+      values.push(url.searchParams.get("status"));
+    }
+    if (url.searchParams.get("difficulty")) {
+      clauses.push("difficulty = ?");
+      values.push(Number(url.searchParams.get("difficulty")));
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const questions = getDb().prepare(`SELECT * FROM question_bank ${where} ORDER BY updated_at DESC LIMIT 500`).all(...values).map(questionAdmin);
+    json(res, 200, { questions });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    const topic = String(body.topic || "");
+    const correct = String(body.correct || "").toLowerCase();
+    const difficulty = Number(body.difficulty);
+    if (!TOPICS.has(topic) || !["a", "b", "c", "d"].includes(correct) || !Number.isInteger(difficulty) || difficulty < 1 || difficulty > 10) {
+      json(res, 400, { error: "Check topic, difficulty, and correct answer" });
+      return true;
+    }
+    const now = nowIso();
+    if (body.id) {
+      getDb()
+        .prepare(
+          `UPDATE question_bank SET question = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct = ?, difficulty = ?, topic = ?, active = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, body.active === false ? 0 : 1, now, body.id);
+      audit(user.id, "edit_question", body.id);
+      json(res, 200, { id: body.id });
+      return true;
+    }
+    const id = crypto.randomUUID();
+    getDb()
+      .prepare(
+        `INSERT INTO question_bank
+         (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?)`
+      )
+      .run(id, body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, now, now);
+    audit(user.id, "add_question", id);
+    json(res, 201, { id });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions/approve") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    const ids = Array.isArray(body.ids) ? body.ids : [body.id];
+    for (const id of ids.filter(Boolean)) {
+      getDb().prepare("UPDATE question_bank SET status = 'approved', updated_at = ? WHERE id = ?").run(nowIso(), id);
+    }
+    audit(user.id, "approve_questions", ids.join(","));
+    json(res, 200, { ok: true, count: ids.length });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions/deactivate") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    getDb().prepare("UPDATE question_bank SET active = 0, updated_at = ? WHERE id = ?").run(nowIso(), body.id);
+    audit(user.id, "deactivate_question", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && (path === "/api/admin/questions/preview" || path === "/api/admin/questions/import")) {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req, 4_000_000);
+    const parsed = parseImport(body.text || "");
+    if (path.endsWith("/preview") || parsed.errors.length) {
+      json(res, parsed.errors.length && path.endsWith("/import") ? 400 : 200, {
+        count: parsed.questions.length,
+        errors: parsed.errors,
+        preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty })),
+      });
+      return true;
+    }
+    const now = nowIso();
+    const insert = getDb().prepare(
+      `INSERT INTO question_bank
+       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?)`
+    );
+    for (const item of parsed.questions) {
+      insert.run(crypto.randomUUID(), item.question, item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, now, now);
+    }
+    audit(user.id, "import_questions", `${parsed.questions.length} drafts`);
+    json(res, 200, { imported: parsed.questions.length });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/admin/birthday-templates") {
+    const user = await requireUser(req);
+    requirePermission(user, "birthdays");
+    json(res, 200, { templates: getDb().prepare("SELECT * FROM birthday_templates ORDER BY verse_ref").all() });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/birthday-templates") {
+    const user = await requireUser(req);
+    requirePermission(user, "birthdays");
+    const body = await readBody(req);
+    if (body.id) {
+      getDb()
+        .prepare("UPDATE birthday_templates SET text = ?, verse_ref = ?, verse_text = ?, active = ? WHERE id = ?")
+        .run(body.text || "", body.verse_ref || "", body.verse_text || "", body.active === false ? 0 : 1, body.id);
+    } else {
+      getDb()
+        .prepare("INSERT INTO birthday_templates (id, text, verse_ref, verse_text, active, note) VALUES (?, ?, ?, ?, 1, '')")
+        .run(crypto.randomUUID(), body.text || "", body.verse_ref || "", body.verse_text || "");
+    }
+    audit(user.id, "save_birthday_template", body.id || "new");
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  json(res, 404, { error: "Not found" });
+  return true;
+}

@@ -76,6 +76,7 @@ export default function PostCard({ post, onChange }) {
           <p className="font-medium">
             {local.author_name}
             {local.premium && <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span>}
+            {local.winner_badge && <span className="ml-2 rounded-full px-2 py-0.5 text-xs" style={{ background: local.winner_badge.place === 1 ? "var(--gold)" : local.winner_badge.place === 2 ? "var(--silver)" : "#E7C7A1", color: "var(--blue-900)" }}>{local.winner_badge.label} medal</span>}
             {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
           </p>
           <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>

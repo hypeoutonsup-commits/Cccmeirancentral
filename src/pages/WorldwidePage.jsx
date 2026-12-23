@@ -1,0 +1,100 @@
+import React, { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api } from "../apiClient";
+
+function ShareRow({ path, title }) {
+  const url = `${window.location.origin}${path}`;
+  const encoded = encodeURIComponent(url);
+  const copy = async () => {
+    await navigator.clipboard.writeText(url);
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      <a className="btn-secondary" href={`https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}`}>WhatsApp</a>
+      <a className="btn-secondary" href={`https://www.facebook.com/sharer/sharer.php?u=${encoded}`}>Facebook</a>
+      <a className="btn-secondary" href={`https://pinterest.com/pin/create/button/?url=${encoded}&description=${encodeURIComponent(title)}`}>Pinterest</a>
+      <button type="button" className="btn-secondary" onClick={copy}>Copy link</button>
+    </div>
+  );
+}
+
+export function WorldwideHome() {
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial Worldwide</h1>
+      <Link to="/worldwide/documents" className="card block min-h-12 p-4">Documents</Link>
+      <Link to="/worldwide/facts" className="card block min-h-12 p-4">Facts You Should Know</Link>
+      <Link to="/worldwide/constitution" className="card block min-h-12 p-4">Constitution lessons</Link>
+    </div>
+  );
+}
+
+export function DocumentsPage() {
+  const [documents, setDocuments] = useState([]);
+  useEffect(() => {
+    api("/api/worldwide/documents").then((data) => setDocuments(data.documents || [])).catch(() => setDocuments([]));
+  }, []);
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Documents</h1>
+      <ShareRow path="/worldwide/documents" title="Celestial Worldwide documents" />
+      {documents.map((doc) => (
+        <article key={doc.id} className="card space-y-2 p-4">
+          <h2 className="font-semibold">{doc.title}</h2>
+          <p className="text-sm">{doc.summary}</p>
+          {doc.readable ? (
+            <div className="flex flex-wrap gap-2">
+              <Link to={`/worldwide/documents/${doc.id}`} className="btn-primary">Read</Link>
+              {doc.download_path && <a className="btn-secondary" href={doc.download_path}>Download</a>}
+            </div>
+          ) : (
+            <a className="btn-primary" href={doc.source_url}>Open on celestialchurch.com</a>
+          )}
+          <p className="text-sm">{doc.source_credit}</p>
+          <a href={doc.source_url}>Original page</a>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function DocumentReader() {
+  const { id } = useParams();
+  const [doc, setDoc] = useState(null);
+  useEffect(() => {
+    api(`/api/worldwide/documents/${id}`).then((data) => setDoc(data.document)).catch(() => setDoc(null));
+  }, [id]);
+  if (!doc) return <p className="p-6">Loading</p>;
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <Link to="/worldwide/documents" className="btn-secondary">Back</Link>
+      <h1 className="text-xl font-semibold">{doc.title}</h1>
+      {doc.kind === "pdf" && doc.download_path && (
+        <iframe title={doc.title} src={doc.download_path} className="h-[70vh] w-full rounded-xl border" />
+      )}
+      {doc.body_text && <div className="card whitespace-pre-wrap p-4 text-base leading-7">{doc.body_text}</div>}
+      <p className="text-sm">{doc.source_credit}</p>
+      <a href={doc.source_url}>Original page</a>
+    </div>
+  );
+}
+
+export function FactsPage() {
+  const [facts, setFacts] = useState(null);
+  useEffect(() => {
+    api("/api/worldwide/facts").then(setFacts).catch(() => setFacts({ body: "" }));
+  }, []);
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Facts You Should Know</h1>
+      <ShareRow path="/worldwide/facts" title="Facts You Should Know" />
+      <div className="card whitespace-pre-wrap p-4 leading-7">{facts?.body || "Loading"}</div>
+      {facts && (
+        <>
+          <p className="text-sm">{facts.source_credit}</p>
+          <a href={facts.source_url}>Original page</a>
+        </>
+      )}
+    </div>
+  );
+}

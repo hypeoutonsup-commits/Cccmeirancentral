@@ -1,170 +1,318 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import Leaderboard from "../components/Leaderboard";
+import LoginGate from "../components/LoginGate";
 import { api } from "../apiClient";
 
-const SAMPLE_QUESTIONS = [
-  { question: "Who built the ark?", options: ["Moses", "Noah", "Abraham", "David"], correct: 1 },
-  { question: "How many days and nights did Jesus fast in the wilderness?", options: ["30", "40", "50", "7"], correct: 1 },
-  { question: "What is the first book of the Bible?", options: ["Exodus", "Genesis", "Matthew", "Psalms"], correct: 1 },
-  { question: "Who was the first king of Israel?", options: ["David", "Solomon", "Saul", "Samuel"], correct: 2 },
-  { question: "In which city was Jesus born?", options: ["Nazareth", "Jerusalem", "Bethlehem", "Capernaum"], correct: 2 }
-];
+function guestId() {
+  let id = localStorage.getItem("ccc-guest-id");
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem("ccc-guest-id", id);
+  }
+  return id;
+}
+
+function formatLeft(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = String(Math.floor(total / 3600)).padStart(2, "0");
+  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${hours}:${minutes}:${seconds}`;
+}
 
 export default function GamePage() {
-  const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState("Practice");
-  const [contestNotice, setContestNotice] = useState("");
+  const { user, loading } = useAuth();
+  const [tab, setTab] = useState("Practice");
   const [contests, setContests] = useState([]);
-  const [joining, setJoining] = useState("");
-  const [currentQuestion, setCurrentQuestion] = useState(0);
-  const [score, setScore] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(10);
-  const [gameActive, setGameActive] = useState(false);
-  const [eliminated, setEliminated] = useState(false);
-  const [shuffledOptions, setShuffledOptions] = useState([]);
+  const [leaders, setLeaders] = useState([]);
+  const [board, setBoard] = useState([]);
+  const [activeContest, setActiveContest] = useState("");
+  const [notice, setNotice] = useState("");
+  const [session, setSession] = useState(null);
+  const [flash, setFlash] = useState("");
+  const [ended, setEnded] = useState(null);
+  const [sponsor, setSponsor] = useState(null);
+  const [skipIn, setSkipIn] = useState(5);
+  const [now, setNow] = useState(Date.now());
+  const answering = useRef(false);
 
-  useEffect(() => {
-    api("/api/contests").then((data) => setContests(data.contests)).catch(() => setContests([]));
-  }, []);
-
-  const startGame = () => {
-    setContestNotice("");
-    setGameActive(true);
-    setCurrentQuestion(0);
-    setScore(0);
-    setEliminated(false);
-    setTimeLeft(10);
-    shuffleCurrentQuestion(0);
-  };
-
-  const joinContest = async (contestId) => {
-    if (!user) {
-      setContestNotice("Only logged-in members can join a contest. Practice is open to everyone.");
-      return;
-    }
-    if (joining) return;
-    setJoining(contestId);
-    try {
-      await api("/api/contests/enter", { method: "POST", body: { contest_id: contestId } });
-      setContestNotice("You are entered in this contest.");
-    } catch (error) {
-      setContestNotice(error.message);
-    } finally {
-      setJoining("");
-    }
-  };
-
-  const shuffleCurrentQuestion = (index) => {
-    const q = SAMPLE_QUESTIONS[index];
-    const options = [...q.options];
-    for (let i = options.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [options[i], options[j]] = [options[j], options[i]];
-    }
-    setShuffledOptions(options);
+  const loadContests = () => {
+    api("/api/contests").then((data) => setContests(data.contests || [])).catch(() => setContests([]));
   };
 
   useEffect(() => {
-    if (!gameActive || eliminated) return;
-    if (timeLeft <= 0) {
-      handleAnswer(-1);
-      return;
+    if (tab === "Contests" && user) loadContests();
+    if (tab === "Leaderboard" && user) {
+      api("/api/leaderboard").then((data) => setLeaders(data.leaders || [])).catch(() => setLeaders([]));
     }
-    const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [timeLeft, gameActive, eliminated]);
+  }, [tab, user]);
 
-  const finishPractice = (finalScore) => {
-    if (user) api("/api/practice-score", { method: "POST", body: { score: finalScore } }).catch(() => {});
-  };
-
-  const handleAnswer = (selectedIndex) => {
-    if (eliminated) return;
-    const q = SAMPLE_QUESTIONS[currentQuestion];
-    const correctOption = q.options[q.correct];
-    const isCorrect = selectedIndex >= 0 && shuffledOptions[selectedIndex] === correctOption;
-
-    if (isCorrect) {
-      const nextScore = score + 1;
-      setScore(nextScore);
-      if (currentQuestion + 1 < SAMPLE_QUESTIONS.length) {
-        setCurrentQuestion(currentQuestion + 1);
-        const nextTime = currentQuestion >= 3 ? 5 : currentQuestion >= 1 ? 7 : 10;
-        setTimeLeft(nextTime);
-        shuffleCurrentQuestion(currentQuestion + 1);
-      } else {
-        setGameActive(false);
-        finishPractice(nextScore);
-        alert(`Game finished! Score: ${nextScore}`);
+  useEffect(() => {
+    if (tab !== "Contests" || !user) return undefined;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      loadContests();
+      if (activeContest) {
+        api(`/api/contests/${activeContest}/leaderboard`).then((data) => setBoard(data.leaders || [])).catch(() => {});
       }
-    } else {
-      setEliminated(true);
-      setGameActive(false);
-      finishPractice(score);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [tab, user, activeContest]);
+
+  useEffect(() => {
+    if (!session?.question) return undefined;
+    const tick = setInterval(() => setNow(Date.now()), 200);
+    return () => clearInterval(tick);
+  }, [session]);
+
+  useEffect(() => {
+    const block = (event) => event.preventDefault();
+    const onHide = () => {
+      if (!session?.question || answering.current) return;
+      answering.current = true;
+      api(session.mode === "contest" ? "/api/game/leave" : "/api/practice/leave", {
+        method: "POST",
+        body: { session_id: session.session_id, guest_id: user ? undefined : guestId() },
+      }).then(applyResult).catch(() => {}).finally(() => {
+        answering.current = false;
+      });
+    };
+    const onVisibility = () => {
+      if (document.hidden) onHide();
+    };
+    document.addEventListener("copy", block);
+    document.addEventListener("contextmenu", block);
+    document.addEventListener("selectstart", block);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("copy", block);
+      document.removeEventListener("contextmenu", block);
+      document.removeEventListener("selectstart", block);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [session, user]);
+
+  useEffect(() => {
+    if (!session?.question) return undefined;
+    const left = new Date(session.question.deadline_at).getTime() - Date.now();
+    const timer = setTimeout(() => {
+      if (!answering.current) answer(-1);
+    }, Math.max(0, left + 50));
+    return () => clearTimeout(timer);
+  }, [session?.question?.id]);
+
+  useEffect(() => {
+    if (!sponsor) return undefined;
+    setSkipIn(5);
+    const timer = setInterval(() => {
+      if (!document.hidden) setSkipIn((value) => Math.max(0, value - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sponsor]);
+
+  const applyResult = (result) => {
+    setFlash(result.correct ? "correct" : "wrong");
+    window.setTimeout(() => {
+      setFlash("");
+      if (result.finished) {
+        setSession(null);
+        const finish = () => setEnded(result);
+        if (result.show_sponsor && result.sponsor) {
+          setSponsor(result.sponsor);
+          setEnded({ ...result, waiting: true });
+        } else if (!user) {
+          const runs = Number(localStorage.getItem("ccc-practice-runs") || 0) + 1;
+          localStorage.setItem("ccc-practice-runs", String(runs));
+          if (runs % 20 === 0) {
+            api(`/api/practice/sponsor?runs=${runs}`).then((data) => {
+              if (data.sponsor) {
+                setSponsor(data.sponsor);
+                setEnded({ ...result, waiting: true });
+              } else finish();
+            }).catch(finish);
+          } else finish();
+        } else finish();
+      } else {
+        setSession((current) => ({ ...current, ...result, question: result.question }));
+      }
+    }, 600);
+  };
+
+  const answer = async (optionIndex) => {
+    if (!session || answering.current) return;
+    answering.current = true;
+    try {
+      const result = await api("/api/game/answer", {
+        method: "POST",
+        body: { session_id: session.session_id, option_index: optionIndex, guest_id: user ? undefined : guestId() },
+      });
+      applyResult(result);
+    } catch (error) {
+      if (error.data?.timed_out) applyResult(error.data);
+      else setNotice(error.message);
+    } finally {
+      answering.current = false;
     }
   };
+
+  const startPractice = async () => {
+    setNotice("");
+    setEnded(null);
+    const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId() } });
+    setSession({ ...started, mode: "practice" });
+  };
+
+  if (loading) return <p className="p-6 text-center">Loading</p>;
+
+  const question = session?.question;
+  const leftMs = question ? new Date(question.deadline_at).getTime() - now : 0;
+  const width = question ? Math.max(0, Math.min(100, (leftMs / (question.seconds * 1000)) * 100)) : 0;
 
   return (
-    <div className="mx-auto w-full max-w-[720px]">
-      <div className="flex gap-2 px-4 py-3">
-        {["Contests", "Practice", "Leaderboard"].map(tab => (
-          <button key={tab} type="button" onClick={() => { setActiveTab(tab); setGameActive(false); setEliminated(false); setContestNotice(""); }} className={`min-h-11 rounded-full px-4 text-sm ${activeTab === tab ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}>
-            {tab}
+    <div className="mx-auto w-full max-w-[720px] pb-8">
+      <div className="flex flex-wrap gap-2 px-4 py-3" role="tablist" aria-label="Game">
+        {["Practice", "Contests", "Leaderboard"].map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => { setTab(name); setSession(null); setEnded(null); setNotice(""); }} className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}>
+            {name}
           </button>
         ))}
       </div>
 
-      {activeTab === "Leaderboard" && <Leaderboard />}
+      {tab !== "Practice" && !user && <LoginGate />}
 
-      {activeTab === "Contests" && (
-        <div className="space-y-3 px-4 pb-8">
-          <p className="text-center text-sm text-[var(--muted)]">Only logged-in members can join a contest.</p>
-          {contestNotice && <p role="alert" className="text-center text-sm text-[var(--danger)]">{contestNotice}</p>}
-          {contests.map((contest) => (
-            <div key={contest.id} className="card flex items-center justify-between p-4">
-              <p className="font-medium">{contest.title}</p>
-              <button type="button" disabled={joining === contest.id} onClick={() => joinContest(contest.id)} className="btn-primary">
-                {joining === contest.id ? "Joining…" : "Join"}
-              </button>
-            </div>
-          ))}
-          {contests.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No contests yet</p>}
-        </div>
-      )}
-
-      {activeTab === "Practice" && !gameActive && !eliminated && (
-        <div className="p-6 text-center">
-          <p className="mb-4 text-[var(--muted)]">Anyone can play practice.</p>
-          <button type="button" onClick={startGame} className="btn-primary">Start Play</button>
-        </div>
-      )}
-
-      {gameActive && !eliminated && activeTab === "Practice" && (
-        <div className="p-4">
-          <div className="mb-4 flex justify-between text-sm">
-            <span>Question {currentQuestion + 1}</span>
-            <span className="font-bold text-[var(--blue-700)]">{timeLeft}s</span>
-            <span>Score: {score}</span>
-          </div>
-          <div className="card mb-4 p-5">
-            <p className="font-medium">{SAMPLE_QUESTIONS[currentQuestion].question}</p>
-          </div>
-          <div className="space-y-2">
-            {shuffledOptions.map((opt, idx) => (
-              <button key={idx} type="button" onClick={() => handleAnswer(idx)} className="card min-h-11 w-full p-3 text-left">{opt}</button>
+      {tab === "Leaderboard" && user && (
+        <section className="space-y-3 px-4">
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice leaderboard</h1>
+          <div className="grid grid-cols-3 gap-2">
+            {leaders.slice(0, 3).map((leader) => (
+              <div key={leader.rank} className="card p-3 text-center" style={{ background: leader.rank === 1 ? "#F8E8C0" : leader.rank === 2 ? "var(--silver)" : "#F3E0D0" }}>
+                <p className="text-sm font-medium">{leader.rank === 1 ? "Gold" : leader.rank === 2 ? "Silver" : "Bronze"}</p>
+                <p className="font-semibold">{leader.name}</p>
+                <p className="text-sm">Level {leader.level}</p>
+                <p className="text-sm">Score {leader.score}</p>
+              </div>
             ))}
           </div>
-        </div>
+          {leaders.map((leader) => (
+            <div key={`${leader.rank}-${leader.name}`} className="card flex justify-between p-3 text-sm">
+              <span>{leader.rank}. {leader.name}</span>
+              <span>Level {leader.level} · {leader.score}</span>
+            </div>
+          ))}
+          {leaders.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No practice scores yet. Play a round and your name can appear here.</p>}
+        </section>
       )}
 
-      {eliminated && (
-        <div className="p-8 text-center">
-          <p className="mb-2 text-lg font-medium text-[var(--blue-900)]">End of the journey for this round</p>
-          <p className="mb-4 text-[var(--muted)]">Try again next time</p>
-          <p className="text-sm">Your score: {score}</p>
-          <button type="button" onClick={() => { setEliminated(false); setGameActive(false); }} className="mt-4 text-[var(--blue-700)]">Back</button>
-        </div>
+      {tab === "Contests" && user && !session && (
+        <section className="space-y-3 px-4">
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Contests</h1>
+          {notice && <p role="alert" className="text-sm text-[var(--danger)]">{notice}</p>}
+          {contests.map((contest) => {
+            const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
+            return (
+              <article key={contest.id} className="card space-y-2 p-4">
+                <h2 className="font-semibold">{contest.title}</h2>
+                <p className="text-sm">{contest.description}</p>
+                <p className="text-sm">Starts {contest.starts_at_lagos} Africa/Lagos</p>
+                <p className="text-sm">{contest.entered_count} entered</p>
+                {start > now && <p className="text-sm">Starts in {formatLeft(start - now)}</p>}
+                <p className="text-sm">1st: {contest.prize_first || "Prize to be announced"}</p>
+                <p className="text-sm">2nd: {contest.prize_second || "Prize to be announced"}</p>
+                <p className="text-sm">3rd: {contest.prize_third || "Prize to be announced"}</p>
+                {contest.entry_open && contest.my_status !== "playing" && contest.my_status !== "finished" && (
+                  <button type="button" className="btn-primary" onClick={async () => {
+                    try {
+                      await api("/api/contests/enter", { method: "POST", body: { contest_id: contest.id } });
+                      setNotice("You are entered.");
+                      loadContests();
+                    } catch (error) {
+                      setNotice(error.message);
+                    }
+                  }}>Enter contest</button>
+                )}
+                {contest.play_open && contest.my_status !== "finished" && contest.my_status !== "playing" && (
+                  <button type="button" className="btn-secondary" onClick={async () => {
+                    try {
+                      const started = await api("/api/contests/play", { method: "POST", body: { contest_id: contest.id } });
+                      setSession({ ...started, mode: "contest" });
+                    } catch (error) {
+                      setNotice(error.message);
+                    }
+                  }}>Play</button>
+                )}
+                <button type="button" className="btn-secondary" onClick={() => {
+                  setActiveContest(contest.id);
+                  api(`/api/contests/${contest.id}/leaderboard`).then((data) => setBoard(data.leaders || [])).catch(() => setBoard([]));
+                }}>Show leaderboard</button>
+              </article>
+            );
+          })}
+          {contests.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No contests yet. When a contest is announced, it will appear here.</p>}
+          {activeContest && (
+            <div className="space-y-2">
+              <h2 className="font-semibold">Contest leaderboard</h2>
+              {board.map((row) => (
+                <p key={row.rank} className="card p-3 text-sm">{row.rank}. {row.name}{row.two_lives ? " · 2 lives" : ""} · Level {row.level} · {row.score}</p>
+              ))}
+            </div>
+          )}
+          <Link to="/hall-of-fame" className="btn-secondary">Hall of Fame</Link>
+        </section>
+      )}
+
+      {tab === "Practice" && !session && !ended && !sponsor && (
+        <section className="px-4 text-center">
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice</h1>
+          <p className="mt-2 text-sm text-[var(--muted)]">Anyone can play practice. Each question has 20 seconds.</p>
+          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
+          {notice && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{notice}</p>}
+          <button type="button" className="btn-primary mt-4" onClick={() => startPractice().catch((error) => setNotice(error.message))}>Start practice</button>
+        </section>
+      )}
+
+      {question && (
+        <section className={`no-select space-y-3 px-4 ${flash === "correct" ? "rounded-2xl bg-green-100" : ""} ${flash === "wrong" ? "rounded-2xl bg-red-100" : ""}`}>
+          <div className="flex items-center justify-between text-sm">
+            <span className="rounded-full bg-[var(--blue-100)] px-3 py-1 font-medium">Level {session.level}</span>
+            <span>Score {session.score}</span>
+            {session.lives_total > 1 && <span>Lives {session.lives_left}</span>}
+          </div>
+          <div className="timer-bar" aria-hidden="true"><span style={{ width: `${width}%` }} /></div>
+          <p className="text-sm">Time left {Math.max(0, Math.ceil(leftMs / 1000))} seconds</p>
+          <h2 className="card p-4 text-base font-medium">{question.question}</h2>
+          <div className="space-y-2">
+            {question.options.map((option) => (
+              <button key={option.index} type="button" className="card answer-btn" onClick={() => answer(option.index)}>{option.text}</button>
+            ))}
+          </div>
+          {flash && <p className="text-sm font-medium">{flash === "correct" ? "Correct" : "Not correct"}</p>}
+        </section>
+      )}
+
+      {sponsor && (
+        <section className="card mx-4 space-y-3 p-4">
+          <h2 className="font-semibold">Sponsor</h2>
+          {sponsor.media_url && <video src={sponsor.media_url} muted autoPlay playsInline className="w-full rounded-xl" />}
+          <button type="button" className="btn-primary" disabled={skipIn > 0} onClick={() => { setSponsor(null); setEnded((current) => ({ ...current, waiting: false })); }}>
+            {skipIn > 0 ? `Skip in ${skipIn}` : "Skip"}
+          </button>
+        </section>
+      )}
+
+      {ended && !ended.waiting && !sponsor && (
+        <section className="celebrate card mx-4 p-6 text-center">
+          <h1 className="text-xl font-semibold">Round finished</h1>
+          <p className="mt-2">Score {ended.score}</p>
+          <p className="text-sm">Level {ended.level}</p>
+          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
+          <div className="mt-4 flex flex-col gap-2">
+            <button type="button" className="btn-primary" onClick={() => { setEnded(null); if (tab === "Practice") startPractice().catch((error) => setNotice(error.message)); }}>Try again</button>
+            <button type="button" className="btn-secondary" onClick={() => setEnded(null)}>Back</button>
+          </div>
+        </section>
       )}
     </div>
   );

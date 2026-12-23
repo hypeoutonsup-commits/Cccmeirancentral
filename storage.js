@@ -250,6 +250,23 @@ export async function readObjectHead(publicUrl) {
   return Buffer.from(await response.arrayBuffer());
 }
 
+export async function putPublicObject(key, body, contentType) {
+  if (storageProvider() !== "r2") return null;
+  const signed = presignR2({ method: "PUT", key, contentType, expires: 120 });
+  const response = await fetch(signed.uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body,
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    const error = new Error("Storage upload failed");
+    error.status = 502;
+    throw error;
+  }
+  return signed.publicUrl;
+}
+
 export async function runStorageCheck() {
   const steps = [];
   if (storageProvider() !== "r2") {

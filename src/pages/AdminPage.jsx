@@ -1,13 +1,47 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
-import AdminExtras from "../components/AdminExtras";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"];
 
+function Field({ id, label, children, error }) {
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
+      {children}
+      {error && <p id={`${id}-error`} className="text-sm text-[var(--danger)]">{error}</p>}
+    </div>
+  );
+}
+
+function Confirm({ title, onCancel, onConfirm }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" className="card w-full max-w-md p-4">
+        <h2 id="confirm-title" className="text-lg font-semibold">{title}</h2>
+        <div className="mt-4 flex gap-2">
+          <button ref={ref} type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={onConfirm}>Delete</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function lagosToIso(value) {
+  if (!value) return "";
+  return new Date(`${value}:00+01:00`).toISOString();
+}
+
 export default function AdminPage() {
   const { user, isAdmin, isMaster, can } = useAuth();
+  const [open, setOpen] = useState("");
+  const [live, setLive] = useState("");
+  const [confirm, setConfirm] = useState(null);
+  const headingRef = useRef(null);
   const [reported, setReported] = useState([]);
   const [messages, setMessages] = useState([]);
   const [admins, setAdmins] = useState([]);
@@ -16,203 +50,488 @@ export default function AdminPage() {
   const [ticks, setTicks] = useState({});
   const [eventForm, setEventForm] = useState({ title: "", body: "", starts_at: "" });
   const [needForm, setNeedForm] = useState({ title: "", description: "", goal: "" });
-  const [contestTitle, setContestTitle] = useState("");
-  const [replyDrafts, setReplyDrafts] = useState({});
-  const [busy, setBusy] = useState(false);
+  const [needs, setNeeds] = useState([]);
+  const [sponsors, setSponsors] = useState([]);
+  const [sponsorForm, setSponsorForm] = useState({ title: "", kind: "video", image_url: "", media_url: "", youtube_id: "", link_url: "", duration: "" });
+  const [home, setHome] = useState({});
+  const [about, setAbout] = useState({ sections: [], leaders: [] });
+  const [aboutBody, setAboutBody] = useState({});
+  const [leader, setLeader] = useState({ leader_name: "", leader_role: "", leader_photo: "" });
+  const [birthdays, setBirthdays] = useState({ drafts: [], templates: [] });
+  const [editDraft, setEditDraft] = useState({});
+  const [templateForm, setTemplateForm] = useState({ text: "", verse_ref: "", verse_text: "" });
+  const [contests, setContests] = useState([]);
+  const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
+  const [practiceMix, setPracticeMix] = useState({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
+  const [questions, setQuestions] = useState([]);
+  const [filters, setFilters] = useState({ topic: "", status: "", difficulty: "" });
+  const [selected, setSelected] = useState([]);
+  const [questionForm, setQuestionForm] = useState({ question: "", option_a: "", option_b: "", option_c: "", option_d: "", correct: "a", difficulty: 1, topic: "bible" });
+  const [importText, setImportText] = useState("");
+  const [importPreview, setImportPreview] = useState(null);
+  const [flags, setFlags] = useState([]);
+  const [hall, setHall] = useState([]);
+  const [worldwide, setWorldwide] = useState({ documents: [], facts: { body: "" }, lessons: [] });
+  const [docForm, setDocForm] = useState({ title: "", summary: "", source_url: "", sort_order: 0 });
+  const [members, setMembers] = useState([]);
+  const [premiumEmail, setPremiumEmail] = useState("");
   const [storageCheck, setStorageCheck] = useState(null);
-  const [storageBusy, setStorageBusy] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [fieldError, setFieldError] = useState("");
+
+  const say = (text) => setLive(text);
+
+  const run = async (fn, ok = "Saved") => {
+    setFieldError("");
+    try {
+      await fn();
+      say(ok);
+      await load();
+    } catch (error) {
+      setFieldError(error.message);
+      say(`Could not save: ${error.message}`);
+    }
+  };
 
   const load = async () => {
     if (!isAdmin) return;
-    if (can("reports")) {
-      const reportedData = await api("/api/admin/reported");
-      setReported(reportedData.items);
+    if (can("reports")) setReported((await api("/api/admin/reported")).items || []);
+    if (can("needs")) setNeeds((await api("/api/needs")).needs || []);
+    if (can("sponsors")) setSponsors((await api("/api/admin/sponsors")).sponsors || []);
+    if (can("home_content")) {
+      const homeData = await api("/api/home");
+      setHome({ ...homeData.content, hymn_post_id: homeData.hymn?.id || "" });
     }
+    if (can("about")) {
+      setAbout(await api("/api/about"));
+      setWorldwide(await api("/api/admin/worldwide"));
+    }
+    if (can("birthdays")) {
+      const birthdayData = await api("/api/admin/birthdays");
+      const templates = await api("/api/admin/birthday-templates");
+      setBirthdays({ drafts: birthdayData.drafts || [], templates: templates.templates || [] });
+    }
+    if (can("contests")) {
+      const data = await api("/api/admin/contests");
+      setContests(data.contests || []);
+      setPracticeMix({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0, ...(data.practice_mix || {}) });
+      setFlags(data.flags || []);
+      setHall(data.hall || []);
+      const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+      setQuestions((await api(`/api/admin/questions?${query}`)).questions || []);
+    }
+    if (can("suspend")) setMembers((await api("/api/admin/members")).members || []);
     if (isMaster) {
-      const [contactData, adminData, auditData] = await Promise.all([
-        api("/api/admin/contact"),
-        api("/api/admin/admins"),
-        api("/api/admin/audit"),
-      ]);
-      setMessages(contactData.messages);
-      setAdmins(adminData.admins);
-      setAudit(auditData.items);
+      setMessages((await api("/api/admin/contact")).messages || []);
+      setAdmins((await api("/api/admin/admins")).admins || []);
+      setAudit((await api("/api/admin/audit")).items || []);
     }
   };
 
-  useEffect(() => {
-    load().catch(() => {});
-  }, [isAdmin, isMaster]);
+  useEffect(() => { load().catch(() => {}); }, [isAdmin, isMaster]);
+  useEffect(() => { if (open) headingRef.current?.focus(); }, [open]);
 
-  if (!user) return <div className="p-8 text-center">Please login to access Admin</div>;
-  if (!isAdmin) return <div className="p-8 text-center text-[var(--muted)]">Admin access only</div>;
+  if (!user) return <div className="p-8 text-center"><h1>Admin Panel</h1><p>Please login to access Admin</p></div>;
+  if (!isAdmin) return <div className="p-8 text-center"><h1>Admin Panel</h1><p>Admin access only</p></div>;
 
-  const run = async (fn) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await fn();
-      await load();
-    } catch (error) {
-      alert(error.message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const sections = [
+    can("events") && ["events", "Events"],
+    can("announcements") && ["announcements", "Announcements"],
+    can("videos") && ["videos", "Videos"],
+    can("hymns") && ["hymns", "Hymns"],
+    can("needs") && ["needs", "Needs"],
+    can("contests") && ["contests", "Contests"],
+    can("reports") && ["reports", "Reports"],
+    can("suspend") && !isMaster && ["members", "Members"],
+    can("home_content") && ["home", "Home content"],
+    can("about") && ["about", "About"],
+    can("about") && ["worldwide", "Celestial Worldwide"],
+    can("sponsors") && ["sponsors", "Sponsors"],
+    can("birthdays") && ["birthdays", "Birthdays"],
+    isMaster && ["admins", "Admins"],
+    isMaster && ["audit", "Audit log"],
+  ].filter(Boolean);
 
-  const editAdmin = (admin) => {
-    setAdminEmail(admin.email);
-    const next = {};
-    for (const key of PERMISSIONS) next[key] = admin.permissions.includes(key);
-    setTicks(next);
-  };
+  const toggle = (id) => setOpen((current) => (current === id ? "" : id));
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-4 px-4 pb-8">
-      {can("reports") && (
-        <section className="card p-4">
-          <h2 className="font-medium">Reported</h2>
-          {reported.length === 0 && <p className="mt-2 text-sm text-[var(--muted)]">No reported items</p>}
-          {reported.map((item) => (
-            <div key={`${item.target_type}-${item.target_id}`} className="mt-3 border-t border-[var(--blue-100)] pt-3">
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <div aria-live="polite" className="sr-only">{live}</div>
+      {live && <p className="text-sm">{live}</p>}
+      {!open && <h1 className="text-2xl font-semibold text-[var(--blue-900)]">Admin Panel</h1>}
+      {!open && (
+        <div className="space-y-2">
+          {sections.map(([id, label]) => (
+            <button key={id} type="button" className="admin-section-btn card" aria-expanded={open === id} aria-controls={`section-${id}`} onClick={() => toggle(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {open && (
+        <section id={`section-${open}`} className="space-y-3">
+          <button type="button" className="btn-secondary" onClick={() => setOpen("")}>Back to Admin Panel</button>
+          <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold text-[var(--blue-900)]">{sections.find(([id]) => id === open)?.[1]}</h1>
+          {fieldError && <p className="text-sm text-[var(--danger)]">{fieldError}</p>}
+
+          {open === "events" && (
+            <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/events", { method: "POST", body: eventForm })); }}>
+              <Field id="event-title" label="Event title"><input id="event-title" className="min-h-11 w-full rounded-xl border px-3" value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} /></Field>
+              <Field id="event-body" label="Details"><textarea id="event-body" className="w-full rounded-xl border p-3" value={eventForm.body} onChange={(e) => setEventForm({ ...eventForm, body: e.target.value })} /></Field>
+              <Field id="event-date" label="Date"><input id="event-date" className="min-h-11 w-full rounded-xl border px-3" value={eventForm.starts_at} onChange={(e) => setEventForm({ ...eventForm, starts_at: e.target.value })} /></Field>
+              <button type="submit" className="btn-primary">Save event</button>
+            </form>
+          )}
+
+          {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
+          {open === "videos" && <p className="card p-4">Add videos from the Community Videos tab.</p>}
+          {open === "hymns" && <p className="card p-4">Add hymns from the Community Hymns tab.</p>}
+
+          {open === "needs" && (
+            <div className="space-y-3">
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/needs", { method: "POST", body: needForm })); }}>
+                <Field id="need-title" label="Need title"><input id="need-title" className="min-h-11 w-full rounded-xl border px-3" value={needForm.title} onChange={(e) => setNeedForm({ ...needForm, title: e.target.value })} /></Field>
+                <Field id="need-description" label="Description"><textarea id="need-description" className="w-full rounded-xl border p-3" value={needForm.description} onChange={(e) => setNeedForm({ ...needForm, description: e.target.value })} /></Field>
+                <Field id="need-goal" label="Goal amount"><input id="need-goal" className="min-h-11 w-full rounded-xl border px-3" value={needForm.goal} onChange={(e) => setNeedForm({ ...needForm, goal: e.target.value })} /></Field>
+                <button type="submit" className="btn-primary">Save need</button>
+              </form>
+              {needs.map((need) => (
+                <article key={need.id} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{need.title}</h2>
+                  <p className="text-sm">{need.percent}% raised</p>
+                  <Field id={`raised-${need.id}`} label="Raised amount">
+                    <input id={`raised-${need.id}`} className="min-h-11 w-full rounded-xl border px-3" defaultValue={need.raised || 0} onBlur={(e) => run(() => api("/api/admin/needs", { method: "POST", body: { id: need.id, raised_amount: Number(e.target.value) } }))} />
+                  </Field>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/needs", { method: "POST", body: { id: need.id, pin: true } }))}>Pin as Hosting and Media Fund</button>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {open === "members" && members.filter((member) => !member.deleted).map((member) => (
+            <article key={member.id} className="card flex items-center justify-between gap-2 p-4">
+              <p>{member.display_name}{member.suspended ? " · suspended" : ""}</p>
+              <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+            </article>
+          ))}
+
+          {open === "reports" && reported.map((item) => (
+            <article key={`${item.target_type}-${item.target_id}`} className="card space-y-2 p-4">
+              <h2 className="font-medium">Reported item</h2>
               <p className="text-sm">{item.body || item.target_id}</p>
-              <p className="text-xs text-[var(--muted)]">{item.report_count} reports · {item.status}</p>
-              <p className="text-xs text-[var(--muted)]">{item.reasons}</p>
-              <div className="mt-2 flex gap-2">
-                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/restore", { method: "POST", body: { target_type: item.target_type, target_id: item.target_id } }))}>Restore</button>
-                {isMaster && (
-                  <button type="button" className="min-h-11 text-sm text-[var(--danger)]" onClick={() => {
-                    if (window.confirm("Permanently delete this item?")) {
-                      run(() => api("/api/admin/delete", { method: "POST", body: { target_type: item.target_type, target_id: item.target_id } }));
-                    }
-                  }}>Delete</button>
+              <p className="text-sm">{item.report_count} reports. Status: {item.status}</p>
+              <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/restore", { method: "POST", body: { target_type: item.target_type, target_id: item.target_id } }))}>Restore</button>
+              {isMaster && <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Delete this reported item?", action: () => run(() => api("/api/admin/delete", { method: "POST", body: { target_type: item.target_type, target_id: item.target_id } })) })}>Delete</button>}
+            </article>
+          ))}
+
+          {open === "home" && (
+            <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/home", { method: "POST", body: home })); }}>
+              {["hymn_post_id", "prayer_text", "memory_reference", "memory_text", "watchword", "address", "service_times", "directions_url"].map((key) => (
+                <Field key={key} id={key} label={key.replaceAll("_", " ")}>
+                  <input id={key} className="min-h-11 w-full rounded-xl border px-3" value={home[key] || ""} onChange={(e) => setHome({ ...home, [key]: e.target.value })} />
+                </Field>
+              ))}
+              <button type="submit" className="btn-primary">Save home content</button>
+            </form>
+          )}
+
+          {open === "about" && (
+            <div className="space-y-3">
+              {about.sections.map((section) => (
+                <div key={section.id} className="card space-y-2 p-4">
+                  <Field id={`about-${section.id}`} label={section.title}>
+                    <textarea id={`about-${section.id}`} className="w-full rounded-xl border p-3" value={aboutBody[section.id] ?? section.body ?? ""} onChange={(e) => setAboutBody({ ...aboutBody, [section.id]: e.target.value })} />
+                  </Field>
+                  <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/about", { method: "POST", body: { section_id: section.id, body: aboutBody[section.id] ?? section.body ?? "" } }))}>Save section</button>
+                </div>
+              ))}
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/about", { method: "POST", body: leader })); }}>
+                <Field id="leader-name" label="Leader name"><input id="leader-name" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_name} onChange={(e) => setLeader({ ...leader, leader_name: e.target.value })} /></Field>
+                <Field id="leader-role" label="Role"><input id="leader-role" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_role} onChange={(e) => setLeader({ ...leader, leader_role: e.target.value })} /></Field>
+                <Field id="leader-photo" label="Photo URL"><input id="leader-photo" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_photo} onChange={(e) => setLeader({ ...leader, leader_photo: e.target.value })} /></Field>
+                <button type="submit" className="btn-primary">Add leader</button>
+              </form>
+            </div>
+          )}
+
+          {open === "worldwide" && (
+            <div className="space-y-3">
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/document", { method: "POST", body: docForm })); }}>
+                <h2 className="font-medium">Add a document card</h2>
+                <Field id="doc-title" label="Title"><input id="doc-title" className="min-h-11 w-full rounded-xl border px-3" value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} /></Field>
+                <Field id="doc-summary" label="Summary"><textarea id="doc-summary" className="w-full rounded-xl border p-3" value={docForm.summary} onChange={(e) => setDocForm({ ...docForm, summary: e.target.value })} /></Field>
+                <Field id="doc-source" label="Original page"><input id="doc-source" className="min-h-11 w-full rounded-xl border px-3" value={docForm.source_url} onChange={(e) => setDocForm({ ...docForm, source_url: e.target.value })} /></Field>
+                <Field id="doc-order" label="Order"><input id="doc-order" className="min-h-11 w-full rounded-xl border px-3" value={docForm.sort_order} onChange={(e) => setDocForm({ ...docForm, sort_order: e.target.value })} /></Field>
+                <button type="submit" className="btn-primary">Save document</button>
+              </form>
+              {worldwide.documents.map((doc) => (
+                <article key={doc.id} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{doc.title}</h2>
+                  <p className="text-sm">{doc.summary}</p>
+                  <p className="text-sm">{doc.hidden ? "Hidden" : "Visible"} · order {doc.sort_order}</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/worldwide/document", { method: "POST", body: { ...doc, hidden: !doc.hidden } }))}>{doc.hidden ? "Show" : "Hide"}</button>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/worldwide/document", { method: "POST", body: { ...doc, sort_order: Number(doc.sort_order) - 1 } }))}>Move up</button>
+                </article>
+              ))}
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/facts", { method: "POST", body: { body: worldwide.facts?.body || "" } })); }}>
+                <Field id="facts-body" label="Facts You Should Know">
+                  <textarea id="facts-body" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.facts?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, facts: { ...worldwide.facts, body: e.target.value } })} />
+                </Field>
+                <button type="submit" className="btn-primary">Save facts</button>
+              </form>
+              {worldwide.lessons.map((lesson) => (
+                <form key={lesson.day} className="card space-y-2 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/lesson", { method: "POST", body: { day: lesson.day, key_points: lesson.key_points } })); }}>
+                  <Field id={`lesson-${lesson.day}`} label={`Day ${lesson.day} key points`}>
+                    <textarea id={`lesson-${lesson.day}`} className="w-full rounded-xl border p-3" value={lesson.key_points || ""} onChange={(e) => setWorldwide({ ...worldwide, lessons: worldwide.lessons.map((item) => item.day === lesson.day ? { ...item, key_points: e.target.value } : item) })} />
+                  </Field>
+                  <button type="submit" className="btn-primary">Save key points</button>
+                </form>
+              ))}
+            </div>
+          )}
+
+          {open === "sponsors" && (
+            <div className="space-y-3">
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/sponsors", { method: "POST", body: sponsorForm })); }}>
+                <Field id="sponsor-title" label="Title"><input id="sponsor-title" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.title} onChange={(e) => setSponsorForm({ ...sponsorForm, title: e.target.value })} /></Field>
+                <Field id="sponsor-kind" label="Kind">
+                  <select id="sponsor-kind" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.kind} onChange={(e) => setSponsorForm({ ...sponsorForm, kind: e.target.value })}>
+                    <option value="banner">Banner</option>
+                    <option value="video">Video</option>
+                  </select>
+                </Field>
+                <Field id="sponsor-image" label="Image URL"><input id="sponsor-image" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.image_url} onChange={(e) => setSponsorForm({ ...sponsorForm, image_url: e.target.value })} /></Field>
+                <Field id="sponsor-media" label="Video URL"><input id="sponsor-media" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.media_url} onChange={(e) => setSponsorForm({ ...sponsorForm, media_url: e.target.value })} /></Field>
+                <Field id="sponsor-link" label="Learn more link"><input id="sponsor-link" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.link_url} onChange={(e) => setSponsorForm({ ...sponsorForm, link_url: e.target.value })} /></Field>
+                <Field id="sponsor-duration" label="Video seconds"><input id="sponsor-duration" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.duration} onChange={(e) => setSponsorForm({ ...sponsorForm, duration: e.target.value })} /></Field>
+                <button type="submit" className="btn-primary">Save sponsor</button>
+              </form>
+              {sponsors.map((sponsor) => (
+                <article key={sponsor.id} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{sponsor.title}</h2>
+                  <p className="text-sm">{sponsor.kind}. {sponsor.impressions} views. {sponsor.clicks} clicks.</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/sponsors", { method: "POST", body: { ...sponsor, active: !sponsor.active } }))}>{sponsor.active ? "Pause" : "Resume"}</button>
+                  <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Delete this sponsor?", action: () => run(() => api(`/api/admin/sponsors/${sponsor.id}`, { method: "DELETE" })) })}>Delete</button>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {open === "birthdays" && (
+            <div className="space-y-3">
+              <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/birthdays/drafts", { method: "POST", body: {} }))}>Prepare today's drafts</button>
+              {birthdays.drafts.filter((draft) => draft.status === "draft").map((draft) => (
+                <article key={draft.id} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{draft.first_name}</h2>
+                  <p className="text-sm">Birthday greeting</p>
+                  <p>{draft.wish_text}</p>
+                  <p className="scripture">{draft.verse_reference}: {draft.verse_text}</p>
+                  <Field id={`draft-${draft.id}`} label="Edit greeting">
+                    <textarea id={`draft-${draft.id}`} className="w-full rounded-xl border p-3" value={editDraft[draft.id] ?? draft.wish_text} onChange={(e) => setEditDraft({ ...editDraft, [draft.id]: e.target.value })} />
+                  </Field>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/birthdays/edit", { method: "POST", body: { id: draft.id, text: editDraft[draft.id] ?? draft.wish_text } }))}>Save</button>
+                  <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/birthdays/publish", { method: "POST", body: { id: draft.id, text: editDraft[draft.id] ?? draft.wish_text } }))}>Approve</button>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/birthdays/reject", { method: "POST", body: { id: draft.id } }))}>Reject</button>
+                </article>
+              ))}
+              <h2 className="font-medium">Birthday templates</h2>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/birthday-templates", { method: "POST", body: templateForm })); }}>
+                <Field id="template-text" label="Template text with {name}"><textarea id="template-text" className="w-full rounded-xl border p-3" value={templateForm.text} onChange={(e) => setTemplateForm({ ...templateForm, text: e.target.value })} /></Field>
+                <Field id="template-ref" label="Verse reference"><input id="template-ref" className="min-h-11 w-full rounded-xl border px-3" value={templateForm.verse_ref} onChange={(e) => setTemplateForm({ ...templateForm, verse_ref: e.target.value })} /></Field>
+                <Field id="template-verse" label="Verse text"><textarea id="template-verse" className="w-full rounded-xl border p-3" value={templateForm.verse_text} onChange={(e) => setTemplateForm({ ...templateForm, verse_text: e.target.value })} /></Field>
+                <button type="submit" className="btn-primary">Add template</button>
+              </form>
+              {birthdays.templates.map((template) => (
+                <article key={template.id} className="card space-y-2 p-4">
+                  <p>{template.text}</p>
+                  <p className="text-sm">{template.verse_ref}: {template.verse_text}</p>
+                  <p className="text-sm">{template.note}{template.active ? "" : " · inactive"}</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/birthday-templates", { method: "POST", body: { ...template, active: !template.active } }))}>{template.active ? "Deactivate" : "Activate"}</button>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {open === "contests" && (
+            <div className="space-y-3">
+              <form className="card space-y-3 p-4" onSubmit={(event) => {
+                event.preventDefault();
+                run(() => api("/api/admin/contests", { method: "POST", body: { ...contestForm, starts_at: lagosToIso(contestForm.starts_at), topic_mix: { bible: Number(contestForm.bible), ccc_hymns: Number(contestForm.ccc_hymns), ccc_constitution: Number(contestForm.ccc_constitution), ccc_history: Number(contestForm.ccc_history) } } }));
+              }}>
+                <h2 className="font-medium">Create contest</h2>
+                <Field id="contest-title" label="Title"><input id="contest-title" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.title} onChange={(e) => setContestForm({ ...contestForm, title: e.target.value })} /></Field>
+                <Field id="contest-description" label="Description"><textarea id="contest-description" className="w-full rounded-xl border p-3" value={contestForm.description} onChange={(e) => setContestForm({ ...contestForm, description: e.target.value })} /></Field>
+                <Field id="contest-start" label="Start date and time, Africa/Lagos"><input id="contest-start" type="datetime-local" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.starts_at} onChange={(e) => setContestForm({ ...contestForm, starts_at: e.target.value })} /></Field>
+                <Field id="contest-max" label="Maximum participants, blank for unlimited"><input id="contest-max" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.max_participants} onChange={(e) => setContestForm({ ...contestForm, max_participants: e.target.value })} /></Field>
+                <Field id="prize-1" label="Prize for 1st"><input id="prize-1" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_first} onChange={(e) => setContestForm({ ...contestForm, prize_first: e.target.value })} /></Field>
+                <Field id="prize-2" label="Prize for 2nd"><input id="prize-2" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_second} onChange={(e) => setContestForm({ ...contestForm, prize_second: e.target.value })} /></Field>
+                <Field id="prize-3" label="Prize for 3rd"><input id="prize-3" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_third} onChange={(e) => setContestForm({ ...contestForm, prize_third: e.target.value })} /></Field>
+                {["bible", "ccc_hymns", "ccc_constitution", "ccc_history"].map((topic) => (
+                  <Field key={topic} id={`mix-${topic}`} label={`${topic} percent`}>
+                    <input id={`mix-${topic}`} className="min-h-11 w-full rounded-xl border px-3" value={contestForm[topic]} onChange={(e) => setContestForm({ ...contestForm, [topic]: e.target.value })} />
+                  </Field>
+                ))}
+                <button type="submit" className="btn-primary">Save contest</button>
+              </form>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { practice_mix: practiceMix } })); }}>
+                <h2 className="font-medium">Practice topic mix</h2>
+                {["bible", "ccc_hymns", "ccc_constitution", "ccc_history"].map((topic) => (
+                  <Field key={topic} id={`practice-${topic}`} label={`Practice ${topic} percent`}>
+                    <input id={`practice-${topic}`} className="min-h-11 w-full rounded-xl border px-3" value={practiceMix[topic] ?? 0} onChange={(e) => setPracticeMix({ ...practiceMix, [topic]: Number(e.target.value) })} />
+                  </Field>
+                ))}
+                <button type="submit" className="btn-primary">Save practice mix</button>
+              </form>
+              {contests.map((contest) => (
+                <article key={contest.id} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{contest.title}</h2>
+                  <p className="text-sm">Status: {contest.status}</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/contests/force-end", { method: "POST", body: { id: contest.id } }))}>Force end</button>
+                </article>
+              ))}
+              {hall.map((row) => (
+                <article key={`${row.contest_id}-${row.place}`} className="card space-y-2 p-4">
+                  <p>{row.place}. {row.name} · {row.prize_text}{row.paid ? " · paid" : ""}</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/contests/paid", { method: "POST", body: { contest_id: row.contest_id, place: row.place } }))}>Mark as paid</button>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/contests/disqualify", { method: "POST", body: { contest_id: row.contest_id, user_id: row.user_id } }))}>Disqualify</button>
+                </article>
+              ))}
+              <h2 className="font-medium">Question bank</h2>
+              <div className="card space-y-3 p-4">
+                <Field id="filter-topic" label="Topic">
+                  <select id="filter-topic" className="min-h-11 w-full rounded-xl border px-3" value={filters.topic} onChange={(e) => setFilters({ ...filters, topic: e.target.value })}>
+                    <option value="">All topics</option>
+                    <option value="bible">Bible</option>
+                    <option value="ccc_hymns">CCC hymns</option>
+                    <option value="ccc_constitution">CCC constitution</option>
+                    <option value="ccc_history">CCC history</option>
+                  </select>
+                </Field>
+                <Field id="filter-status" label="Status">
+                  <select id="filter-status" className="min-h-11 w-full rounded-xl border px-3" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+                    <option value="">All statuses</option>
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                  </select>
+                </Field>
+                <Field id="filter-difficulty" label="Difficulty"><input id="filter-difficulty" className="min-h-11 w-full rounded-xl border px-3" value={filters.difficulty} onChange={(e) => setFilters({ ...filters, difficulty: e.target.value })} /></Field>
+                <button type="button" className="btn-secondary" onClick={() => load()}>Apply filters</button>
+                <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/questions/approve", { method: "POST", body: { ids: selected } }))}>Approve selected</button>
+              </div>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/questions", { method: "POST", body: questionForm })); }}>
+                <h3 className="font-medium">Add question</h3>
+                {["question", "option_a", "option_b", "option_c", "option_d"].map((key) => (
+                  <Field key={key} id={key} label={key.replaceAll("_", " ")}><input id={key} className="min-h-11 w-full rounded-xl border px-3" value={questionForm[key]} onChange={(e) => setQuestionForm({ ...questionForm, [key]: e.target.value })} /></Field>
+                ))}
+                <Field id="correct" label="Correct answer">
+                  <select id="correct" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.correct} onChange={(e) => setQuestionForm({ ...questionForm, correct: e.target.value })}>
+                    <option value="a">A</option><option value="b">B</option><option value="c">C</option><option value="d">D</option>
+                  </select>
+                </Field>
+                <Field id="difficulty" label="Difficulty"><input id="difficulty" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.difficulty} onChange={(e) => setQuestionForm({ ...questionForm, difficulty: Number(e.target.value) })} /></Field>
+                <Field id="topic" label="Topic">
+                  <select id="topic" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.topic} onChange={(e) => setQuestionForm({ ...questionForm, topic: e.target.value })}>
+                    <option value="bible">Bible</option>
+                    <option value="ccc_hymns">CCC hymns</option>
+                    <option value="ccc_constitution">CCC constitution</option>
+                    <option value="ccc_history">CCC history</option>
+                  </select>
+                </Field>
+                <button type="submit" className="btn-primary">Save question as draft</button>
+              </form>
+              {questions.map((question) => (
+                <article key={question.id} className="card space-y-2 p-4">
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input type="checkbox" checked={selected.includes(question.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, question.id] : selected.filter((id) => id !== question.id))} />
+                    Select {question.question}
+                  </label>
+                  <p className="text-sm">{question.topic} · difficulty {question.difficulty} · {question.status}{question.active ? "" : " · inactive"}</p>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/questions/approve", { method: "POST", body: { id: question.id } }))}>Approve</button>
+                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/questions", { method: "POST", body: { ...question, active: false } }))}>Deactivate</button>
+                </article>
+              ))}
+              <form className="card space-y-3 p-4" onSubmit={(event) => event.preventDefault()}>
+                <h2 className="font-medium">Bulk import</h2>
+                <Field id="import-text" label="Paste questions">
+                  <textarea id="import-text" className="min-h-40 w-full rounded-xl border p-3" value={importText} onChange={(e) => setImportText(e.target.value)} />
+                </Field>
+                <button type="button" className="btn-secondary" onClick={() => api("/api/admin/questions/preview", { method: "POST", body: { text: importText } }).then(setImportPreview).catch((error) => say(`Could not save: ${error.message}`))}>Preview</button>
+                {importPreview && (
+                  <div>
+                    <p>{importPreview.count} questions</p>
+                    {(importPreview.errors || []).map((error) => <p key={`${error.line}-${error.error}`} className="text-sm text-[var(--danger)]">Line {error.line}: {error.error}</p>)}
+                    {(importPreview.preview || []).map((item) => <p key={item.line} className="text-sm">Line {item.line}: {item.question}</p>)}
+                  </div>
                 )}
+                <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/questions/import", { method: "POST", body: { text: importText } }), "Saved")}>Import as drafts</button>
+              </form>
+              <h2 className="font-medium">Game flags</h2>
+              {flags.map((flag) => <p key={flag.id} className="card p-3 text-sm">{flag.reason}: {flag.detail}</p>)}
+            </div>
+          )}
+
+          {open === "admins" && (
+            <div className="space-y-3">
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/admins", { method: "POST", body: { email: adminEmail, permissions: PERMISSIONS.filter((key) => ticks[key]) } })); }}>
+                <Field id="admin-email" label="Admin email"><input id="admin-email" className="min-h-11 w-full rounded-xl border px-3" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} /></Field>
+                {PERMISSIONS.map((key) => (
+                  <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
+                    <input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => setTicks({ ...ticks, [key]: e.target.checked })} />
+                    {key.replaceAll("_", " ")}
+                  </label>
+                ))}
+                <button type="submit" className="btn-primary">Save admin</button>
+              </form>
+              {admins.map((admin) => (
+                <article key={admin.email} className="card space-y-2 p-4">
+                  <h2 className="font-medium">{admin.email}</h2>
+                  <p className="text-sm">{admin.permissions.join(", ") || "No permissions yet"}</p>
+                  <button type="button" className="btn-secondary" onClick={() => { setAdminEmail(admin.email); const next = {}; for (const key of PERMISSIONS) next[key] = admin.permissions.includes(key); setTicks(next); }}>Edit</button>
+                  <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Remove this admin?", action: () => run(() => api("/api/admin/admins", { method: "DELETE", body: { email: admin.email } })) })}>Remove</button>
+                </article>
+              ))}
+              <form className="card space-y-3 p-4" onSubmit={(event) => event.preventDefault()}>
+                <h2 className="font-medium">Premium</h2>
+                <Field id="premium-email" label="Member email"><input id="premium-email" className="min-h-11 w-full rounded-xl border px-3" value={premiumEmail} onChange={(e) => setPremiumEmail(e.target.value)} /></Field>
+                <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/premium", { method: "POST", body: { email: premiumEmail } }))}>Grant Premium</button>
+                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/premium", { method: "POST", body: { email: premiumEmail, revoke: true } }))}>Revoke Premium</button>
+              </form>
+              <div className="card space-y-2 p-4">
+                <h2 className="font-medium">Storage check</h2>
+                <button type="button" className="btn-secondary" onClick={() => api("/api/admin/storage-check", { method: "POST", body: {} }).then(setStorageCheck).catch((error) => say(`Could not save: ${error.message}`))}>Storage check</button>
+                {storageCheck?.steps?.map((step) => <p key={step.step} className="text-sm">{step.step}: {step.ok ? "ok" : step.detail}</p>)}
+              </div>
+              <div className="card space-y-2 p-4">
+                <h2 className="font-medium">Members</h2>
+                {members.filter((member) => !member.deleted).map((member) => (
+                  <div key={member.id} className="flex items-center justify-between gap-2">
+                    <span>{member.display_name}{member.suspended ? " · suspended" : ""}</span>
+                    <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+                  </div>
+                ))}
+              </div>
+              <div className="card space-y-2 p-4">
+                <h2 className="font-medium">Contact messages</h2>
+                {messages.map((message) => (
+                  <div key={message.id} className="space-y-2 border-t pt-2">
+                    <p className="font-medium">{message.subject}</p>
+                    <p className="text-sm">{message.message}</p>
+                    <Field id={`reply-${message.id}`} label="Reply">
+                      <textarea id={`reply-${message.id}`} className="w-full rounded-xl border p-2" value={replyDrafts[message.id] || ""} onChange={(e) => setReplyDrafts({ ...replyDrafts, [message.id]: e.target.value })} />
+                    </Field>
+                    <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/contact/reply", { method: "POST", body: { message_id: message.id, body: replyDrafts[message.id] || "" } }))}>Send reply</button>
+                  </div>
+                ))}
               </div>
             </div>
-          ))}
+          )}
+
+          {open === "audit" && audit.map((item) => <p key={item.id} className="card p-3 text-sm">{item.action} · {item.target}</p>)}
         </section>
       )}
-
-      {can("events") && (
-        <section className="card space-y-2 p-4">
-          <h2 className="font-medium">Events</h2>
-          <input value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} placeholder="Event title" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <textarea value={eventForm.body} onChange={(e) => setEventForm({ ...eventForm, body: e.target.value })} placeholder="Details" className="w-full rounded-xl border p-3 text-sm" />
-          <input value={eventForm.starts_at} onChange={(e) => setEventForm({ ...eventForm, starts_at: e.target.value })} placeholder="Date" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <button type="button" disabled={busy} className="btn-primary" onClick={() => run(() => api("/api/events", { method: "POST", body: eventForm }))}>Save event</button>
-        </section>
-      )}
-
-      {can("needs") && (
-        <section className="card space-y-2 p-4">
-          <h2 className="font-medium">Needs</h2>
-          <input value={needForm.title} onChange={(e) => setNeedForm({ ...needForm, title: e.target.value })} placeholder="Title" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <textarea value={needForm.description} onChange={(e) => setNeedForm({ ...needForm, description: e.target.value })} placeholder="Description" className="w-full rounded-xl border p-3 text-sm" />
-          <input value={needForm.goal} onChange={(e) => setNeedForm({ ...needForm, goal: e.target.value })} placeholder="Goal amount" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <button type="button" disabled={busy} className="btn-primary" onClick={() => run(() => api("/api/needs", { method: "POST", body: needForm }))}>Save need</button>
-        </section>
-      )}
-
-      {can("announcements") && <AdminAnnouncements isMaster={isMaster} />}
-
-      {(can("videos") || can("hymns")) && (
-        <section className="card p-4">
-          <h2 className="font-medium">Videos and Hymns</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">Add videos and hymns from the Community Videos and Hymns tabs.</p>
-        </section>
-      )}
-
-      {can("contests") && (
-        <section className="card space-y-2 p-4">
-          <h2 className="font-medium">Contests</h2>
-          <input value={contestTitle} onChange={(e) => setContestTitle(e.target.value)} placeholder="Contest title" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <button type="button" disabled={busy} className="btn-primary" onClick={() => run(async () => {
-            await api("/api/admin/contests", { method: "POST", body: { title: contestTitle } });
-            setContestTitle("");
-          })}>Save contest</button>
-        </section>
-      )}
-
-      {isMaster && (
-        <section className="card space-y-2 p-4">
-          <h2 className="font-medium">Admins</h2>
-          <input value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="Admin email" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-          <div className="grid grid-cols-2 gap-2">
-            {PERMISSIONS.map((key) => (
-              <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => setTicks({ ...ticks, [key]: e.target.checked })} />
-                {key.replaceAll("_", " ")}
-              </label>
-            ))}
-          </div>
-          <button type="button" disabled={busy} className="btn-primary" onClick={() => run(() => api("/api/admin/admins", { method: "POST", body: { email: adminEmail, permissions: PERMISSIONS.filter((key) => ticks[key]) } }))}>Save admin</button>
-          {admins.map((admin) => (
-            <div key={admin.email} className="border-t border-[var(--blue-100)] pt-2 text-sm">
-              <p className="font-medium">{admin.email}</p>
-              <p className="text-xs text-[var(--muted)]">{admin.permissions.length ? admin.permissions.join(", ") : "No permissions yet"}{admin.user_id ? "" : " · waiting for first login"}</p>
-              <div className="mt-1 flex gap-2">
-                <button type="button" className="btn-secondary" onClick={() => editAdmin(admin)}>Edit</button>
-                <button type="button" className="text-[var(--danger)]" onClick={() => run(() => api("/api/admin/admins", { method: "DELETE", body: { email: admin.email } }))}>Remove</button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {isMaster && (
-        <section className="card space-y-2 p-4">
-          <h2 className="font-medium">Storage check</h2>
-          <p className="text-sm text-[var(--muted)]">Uploads a tiny test file, reads it back, then deletes it.</p>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={storageBusy}
-            onClick={async () => {
-              if (storageBusy) return;
-              setStorageBusy(true);
-              try {
-                const result = await api("/api/admin/storage-check", { method: "POST", body: {} });
-                setStorageCheck(result);
-              } catch (error) {
-                setStorageCheck({ ok: false, steps: [{ step: "check", ok: false, detail: error.message }] });
-              } finally {
-                setStorageBusy(false);
-              }
-            }}
-          >
-            {storageBusy ? "Checking…" : "Storage check"}
-          </button>
-          {storageCheck?.steps?.map((step) => (
-            <p key={step.step} className="text-sm">{step.step}: {step.ok ? "ok" : step.detail}</p>
-          ))}
-        </section>
-      )}
-
-      {isMaster && (
-        <section className="card p-4">
-          <h2 className="font-medium">Contact messages</h2>
-          {messages.length === 0 && <p className="mt-2 text-sm text-[var(--muted)]">No messages yet</p>}
-          {messages.map((message) => (
-            <div key={message.id} className="mt-3 border-t border-[var(--blue-100)] pt-3">
-              <p className="text-sm font-medium">{message.subject}</p>
-              <p className="text-sm">{message.message}</p>
-              <textarea value={replyDrafts[message.id] || ""} onChange={(e) => setReplyDrafts({ ...replyDrafts, [message.id]: e.target.value })} className="mt-2 w-full rounded-xl border p-2 text-sm" placeholder="Reply" />
-              <button type="button" className="btn-secondary mt-2" onClick={() => run(() => api("/api/admin/contact/reply", { method: "POST", body: { message_id: message.id, body: replyDrafts[message.id] || "" } }))}>Send reply</button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {isMaster && (
-        <section className="card p-4">
-          <h2 className="font-medium">Audit log</h2>
-          {audit.length === 0 && <p className="mt-2 text-sm text-[var(--muted)]">No audit entries yet</p>}
-          {audit.map((item) => (
-            <p key={item.id} className="border-t border-[var(--blue-100)] py-2 text-sm first:border-0">{item.action} · {item.target}</p>
-          ))}
-        </section>
-      )}
-      <AdminExtras />
+      {confirm && <Confirm title={confirm.title} onCancel={() => setConfirm(null)} onConfirm={() => { const action = confirm.action; setConfirm(null); action(); }} />}
     </div>
   );
 }

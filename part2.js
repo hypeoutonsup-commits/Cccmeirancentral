@@ -3,6 +3,7 @@ import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { storageProvider } from "./storage.js";
 import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
+import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
 
 export const FREE_MONTHLY_VIDEOS = 5;
@@ -24,6 +25,7 @@ export function flags() {
     push_enabled: flag("PUSH_ENABLED", false),
     auth_signup_flow_enabled: flag("AUTH_SIGNUP_FLOW_ENABLED", false),
     birthday_autopost: flag("BIRTHDAY_AUTOPOST", false),
+    contest_email_enabled: flag("CONTEST_EMAIL_ENABLED", false),
     is_store_app: flag("IS_STORE_APP", false),
     email_provider: String(process.env.EMAIL_PROVIDER || "none").trim().toLowerCase() || "none",
   };
@@ -309,9 +311,14 @@ function accountAgeDays(user) {
 export function createBirthdayDrafts(parts = lagosParts()) {
   seedPart2();
   const db = getDb();
+  if (!db.prepare("SELECT id FROM birthday_templates LIMIT 1").get()) {
+    const insertTemplate = db.prepare("INSERT INTO birthday_templates (id, text, verse_ref, verse_text, active, note) VALUES (?, ?, ?, ?, 1, ?)");
+    for (const row of BIRTHDAY_TEMPLATES) insertTemplate.run(crypto.randomUUID(), row[0], row[1], row[2], "starter, please review");
+  }
   const verses = db.prepare("SELECT * FROM verse_bank WHERE approved = 1").all();
   const wishes = db.prepare("SELECT * FROM wish_templates WHERE approved = 1").all();
-  if (!verses.length || !wishes.length) return [];
+  const templatesReady = db.prepare("SELECT id FROM birthday_templates WHERE active = 1 LIMIT 1").get();
+  if (!templatesReady && (!verses.length || !wishes.length)) return [];
   const celebrants = db
     .prepare("SELECT * FROM users WHERE birthday_share_consent = 1 AND deleted_at IS NULL AND birth_month IS NOT NULL AND birth_day IS NOT NULL")
     .all()
@@ -330,18 +337,34 @@ export function createBirthdayDrafts(parts = lagosParts()) {
       .all(user.id, parts.year - 3);
     const recentVerses = new Set(recent.map((row) => row.verse_id));
     const recentWishes = new Set(recent.map((row) => row.wish_id));
-    const verse = verses.find((item) => !usedVerses.has(item.id) && !recentVerses.has(item.id)) || verses.find((item) => !usedVerses.has(item.id));
-    const wish = wishes.find((item) => !usedWishes.has(item.id) && !recentWishes.has(item.id)) || wishes.find((item) => !usedWishes.has(item.id));
-    if (!verse || !wish) continue;
-    usedVerses.add(verse.id);
-    usedWishes.add(wish.id);
     const first = String(user.display_name || "Friend").trim().split(/\s+/)[0];
+    const templates = db.prepare("SELECT * FROM birthday_templates WHERE active = 1").all();
+    let verse;
+    let wish;
+    let wishText;
+    if (templates.length) {
+      const open = templates.filter((item) => !usedWishes.has(item.id));
+      const pool = open.length ? open : templates;
+      const template = pool[crypto.randomInt(pool.length)];
+      usedWishes.add(template.id);
+      usedVerses.add(template.id);
+      verse = { id: template.id, reference: template.verse_ref, text: template.verse_text };
+      wish = { id: template.id };
+      wishText = template.text.replaceAll("{name}", first);
+    } else {
+      verse = verses.find((item) => !usedVerses.has(item.id) && !recentVerses.has(item.id)) || verses.find((item) => !usedVerses.has(item.id));
+      wish = wishes.find((item) => !usedWishes.has(item.id) && !recentWishes.has(item.id)) || wishes.find((item) => !usedWishes.has(item.id));
+      if (!verse || !wish) continue;
+      usedVerses.add(verse.id);
+      usedWishes.add(wish.id);
+      wishText = wish.text.replaceAll("{name}", first);
+    }
     const id = crypto.randomUUID();
     db.prepare(
       `INSERT INTO birthday_drafts
        (id, user_id, year, first_name, verse_id, verse_reference, verse_text, wish_id, wish_text, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`
-    ).run(id, user.id, parts.year, first, verse.id, verse.reference, verse.text, wish.id, wish.text.replaceAll("{name}", first), nowIso());
+    ).run(id, user.id, parts.year, first, verse.id, verse.reference, verse.text, wish.id, wishText, nowIso());
     drafts.push(db.prepare("SELECT * FROM birthday_drafts WHERE id = ?").get(id));
   }
   return drafts;
@@ -831,6 +854,31 @@ export async function handlePart2(req, res) {
     return true;
   }
 
+  if (method === "POST" && path === "/api/admin/birthdays/reject") {
+    const user = await requireUser(req);
+    requirePermission(user, "birthdays");
+    const body = await readJson(req);
+    getDb().prepare("UPDATE birthday_drafts SET status = 'rejected' WHERE id = ? AND status != 'published'").run(body.id);
+    audit(user.id, "reject_birthday", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/birthdays/edit") {
+    const user = await requireUser(req);
+    requirePermission(user, "birthdays");
+    const body = await readJson(req);
+    const text = String(body.text || "").trim();
+    if (!text) {
+      json(res, 400, { error: "Write the greeting" });
+      return true;
+    }
+    getDb().prepare("UPDATE birthday_drafts SET wish_text = ? WHERE id = ? AND status = 'draft'").run(text, body.id);
+    audit(user.id, "edit_birthday", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
   if (method === "POST" && path === "/api/admin/birthdays/publish") {
     const user = await requireUser(req);
     requirePermission(user, "birthdays");
@@ -1069,7 +1117,7 @@ export async function handlePart2(req, res) {
       .prepare(
         `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
          FROM notifications
-         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied')
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution')
          ORDER BY created_at DESC LIMIT 50`
       )
       .all(user.id);

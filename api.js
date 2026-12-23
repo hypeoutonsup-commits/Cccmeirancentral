@@ -25,6 +25,8 @@ import {
   uploadAllowance,
 } from "./part2.js";
 import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
+import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
+import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -239,6 +241,7 @@ function serializePost(row, viewer) {
       const author = getDb().prepare("SELECT birth_month, birth_day, birthday_share_consent, birthday_decor_off, deleted_at FROM users WHERE id = ?").get(row.author_id);
       return Boolean(author && author.birthday_share_consent && !author.birthday_decor_off && !author.deleted_at && birthdayMatches(author));
     })(),
+    winner_badge: winnerBadge(row.author_id),
     can_download: Boolean(viewer) && Boolean(row.media_url) && !row.youtube_id && (isAdminRole(authorRole(row.author_id)) || viewer?.id === row.author_id),
   };
 }
@@ -487,6 +490,12 @@ export async function handleApi(req, res) {
       });
     }
 
+    seedGame();
+    if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide")) {
+      await seedWorldwide();
+    }
+    if (await handleGame(req, res)) return;
+    if (await handleWorldwide(req, res)) return;
     if (await handlePart2(req, res)) return;
 
     if (method === "GET" && path === "/api/me") {
@@ -569,19 +578,26 @@ export async function handleApi(req, res) {
         streak_longest: status.streak_longest,
         total_commits: status.total_commits,
         practice_best: user.practice_best,
-        rank: user.practice_best > 0 ? "Practice" : "Unranked",
-        achievements: user.practice_best > 0 ? [`Practice best: ${user.practice_best}`] : [],
+        practice_level: user.practice_level || 0,
+        practice_score: user.practice_score || 0,
+        rank: user.practice_level > 0 ? `Level ${user.practice_level}` : "Unranked",
+        achievements: user.practice_level > 0 ? [`Practice level ${user.practice_level}, score ${user.practice_score}`] : [],
+        email_contests: user.email_contests !== 0,
+        winner_badge: winnerBadge(user.id),
+        contest_wins: contestWins(user.id),
+        ...constitutionSummary(user.id),
       });
     }
 
     if (method === "POST" && path === "/api/practice-score") {
+      await requireUser(req);
+      return json(res, 410, { error: "Practice scores are saved by the game server" });
+    }
+
+    if (method === "POST" && path === "/api/account/contest-email") {
       const user = await requireUser(req);
       const body = await readBody(req);
-      const score = Number(body.score);
-      if (!Number.isInteger(score) || score < 0 || score > 50) return json(res, 400, { error: "Invalid score" });
-      if (score > user.practice_best) {
-        getDb().prepare("UPDATE users SET practice_best = ? WHERE id = ?").run(score, user.id);
-      }
+      getDb().prepare("UPDATE users SET email_contests = ? WHERE id = ?").run(body.email_contests ? 1 : 0, user.id);
       return json(res, 200, { ok: true });
     }
 
@@ -1118,26 +1134,6 @@ export async function handleApi(req, res) {
       return json(res, 201, { post: serializePost(getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id), user) });
     }
 
-    if (method === "GET" && path === "/api/contests") {
-      const contests = getDb().prepare("SELECT id, title, created_at FROM contests ORDER BY created_at DESC").all();
-      return json(res, 200, { contests });
-    }
-
-    if (method === "POST" && path === "/api/contests/enter") {
-      const user = await requireUser(req);
-      const body = await readBody(req);
-      const contest = getDb().prepare("SELECT id FROM contests WHERE id = ?").get(body.contest_id);
-      if (!contest) return json(res, 404, { error: "Contest not found" });
-      try {
-        getDb()
-          .prepare("INSERT INTO contest_entries (user_id, contest_id, score, created_at) VALUES (?, ?, 0, ?)")
-          .run(user.id, contest.id, nowIso());
-      } catch {
-        return json(res, 409, { error: "You already entered this contest" });
-      }
-      return json(res, 200, { ok: true });
-    }
-
     if (method === "GET" && path === "/api/admin/reported") {
       const user = await requireUser(req);
       requirePermission(user, "reports");
@@ -1243,18 +1239,6 @@ export async function handleApi(req, res) {
       return json(res, 200, result);
     }
 
-    if (method === "POST" && path === "/api/admin/contests") {
-      const user = await requireUser(req);
-      requirePermission(user, "contests");
-      const body = await readBody(req);
-      const title = String(body.title || "").trim();
-      if (!title) return json(res, 400, { error: "Title is required" });
-      const id = crypto.randomUUID();
-      getDb().prepare("INSERT INTO contests (id, title, created_at) VALUES (?, ?, ?)").run(id, title, nowIso());
-      audit(user.id, "create_contest", id);
-      return json(res, 201, { id });
-    }
-
     if (method === "GET" && path === "/api/admin/contact") {
       const user = await requireUser(req);
       requireMaster(user);
@@ -1277,14 +1261,6 @@ export async function handleApi(req, res) {
         .run(crypto.randomUUID(), message.id, message.user_id, text, nowIso());
       audit(user.id, "contact_reply", message.id);
       return json(res, 200, { ok: true });
-    }
-
-    if (method === "GET" && path === "/api/leaderboard") {
-      const leaders = getDb()
-        .prepare("SELECT display_name, practice_best, premium_until, photo_url FROM users WHERE practice_best > 0 AND deleted_at IS NULL ORDER BY practice_best DESC LIMIT 20")
-        .all()
-        .map((row) => ({ ...row, premium: isPremium(row) }));
-      return json(res, 200, { leaders });
     }
 
     return json(res, 404, { error: "Not found" });

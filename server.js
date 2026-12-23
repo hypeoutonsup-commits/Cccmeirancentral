@@ -7,6 +7,8 @@ import { FIREBASE_AUTH_DOMAIN } from "./src/firebase/domain.js";
 import { handleApi } from "./api.js";
 import { reviewInflatedStreaks } from "./db.js";
 import { seedPart2, startBirthdayScheduler } from "./part2.js";
+import { seedGame, startContestScheduler } from "./game.js";
+import { seedWorldwide } from "./worldwide.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -137,7 +139,10 @@ const server = http.createServer((req, res) => {
 server.listen(port, "0.0.0.0", () => {
   console.log(`CCC Meiran Central listening on ${port}`);
   seedPart2();
+  seedGame();
+  seedWorldwide().catch((error) => console.error("Worldwide seed failed", error.message));
   startBirthdayScheduler();
+  startContestScheduler();
   const flagged = reviewInflatedStreaks();
   if (!flagged.length) {
     console.log("Streak review: no users with streak_current > 1");

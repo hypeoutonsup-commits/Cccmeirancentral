@@ -58,6 +58,11 @@ export function AuthProvider({ children }) {
             }
           }
           await refreshMe();
+          const guestRuns = Number(localStorage.getItem("ccc-practice-runs") || 0);
+          if (guestRuns > 0) {
+            await api("/api/practice/merge", { method: "POST", body: { guest_runs: guestRuns } }).catch(() => {});
+            localStorage.removeItem("ccc-practice-runs");
+          }
         } catch (error) {
           console.error("Could not load account role:", error);
           if (!cancelled) {

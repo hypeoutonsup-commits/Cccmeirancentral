@@ -31,6 +31,7 @@ export default function ProfilePage() {
         premium_wall_opt_in: false,
         profile_banner: data.profile_banner || "blue-700",
         pinned_post_id: data.pinned_post_id || "",
+        email_contests: data.email_contests !== false,
       });
       if (data.pinned_post_id) api(`/api/posts/${data.pinned_post_id}`).then((post) => setPinned(post.post)).catch(() => setPinned(null));
     }).catch(() => setProfile(null));
@@ -47,6 +48,7 @@ export default function ProfilePage() {
   const save = async () => {
     try {
       await api("/api/account/profile", { method: "POST", body: form });
+      await api("/api/account/contest-email", { method: "POST", body: { email_contests: form.email_contests !== false } });
       load();
     } catch (error) {
       alert(error.message);
@@ -68,6 +70,7 @@ export default function ProfilePage() {
         <p className="font-medium">
           {profile?.display_name || user.displayName}
           {profile?.premium && <span className="ml-1 text-[var(--gold)]">♛</span>}
+          {profile?.winner_badge && <span className="ml-2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-xs text-[var(--blue-900)]">{profile.winner_badge.label} medal</span>}
         </p>
         {profile?.premium && <p className="text-sm">Premium Supporter</p>}
       </div>
@@ -92,6 +95,15 @@ export default function ProfilePage() {
           <p className="text-sm text-[var(--muted)]">Longest streak: {profile?.streak_longest ?? 0}</p>
           <p className="text-sm text-[var(--muted)]">Total days: {profile?.total_commits ?? 0}</p>
         </div>
+        <div className="card p-4">
+          <p className="font-medium">Constitution lessons</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">Current streak: {profile?.constitution_streak ?? 0}</p>
+          <p className="text-sm text-[var(--muted)]">Longest streak: {profile?.constitution_longest ?? 0}</p>
+        </div>
+        <div className="card p-4">
+          <p className="font-medium">Contest wins</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">{profile?.contest_wins?.length ? profile.contest_wins.map((win) => `${win.place === 1 ? "1st" : win.place === 2 ? "2nd" : "3rd"}`).join(", ") : "No contest wins yet"}</p>
+        </div>
         {form && (
           <div className="card space-y-2 p-4">
             <p className="font-medium">Profile settings</p>
@@ -114,6 +126,10 @@ export default function ProfilePage() {
                 <input value={form.pinned_post_id} onChange={(e) => setForm({ ...form, pinned_post_id: e.target.value })} placeholder="Pinned post id" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
               </>
             )}
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.email_contests !== false} onChange={(e) => setForm({ ...form, email_contests: e.target.checked })} />
+              Email me about contests
+            </label>
             <button type="button" className="btn-primary" onClick={save}>Save settings</button>
           </div>
         )}

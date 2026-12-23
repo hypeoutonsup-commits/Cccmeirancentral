@@ -23,6 +23,10 @@ import WelcomePage from "./pages/WelcomePage";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
+import LoginGate from "./components/LoginGate";
+import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage } from "./pages/WorldwidePage";
+import ConstitutionPage from "./pages/ConstitutionPage";
+import HallOfFamePage from "./pages/HallOfFamePage";
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -119,6 +123,8 @@ function Shell() {
     await api("/api/notifications/read", { method: "POST", body: { id: item.id } }).catch(() => {});
     loadNotes();
     if (item.post_id) navigate(`/post/${item.post_id}`);
+    else if (item.type === "contest") navigate("/game");
+    else if (item.type === "constitution") navigate("/worldwide/constitution");
   };
 
   if (loading) {
@@ -137,6 +143,7 @@ function Shell() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main">Skip to main content</a>
       <aside className="sidebar">
         <div className="mb-6 px-2">
           <Wordmark compact />
@@ -176,7 +183,10 @@ function Shell() {
             ))}
           </div>
         )}
-        <main className="app-content">
+        <main id="main" className="app-content">
+          {!user && !["/login", "/game", "/terms", "/guidelines", "/privacy", "/delete-account", "/welcome"].includes(location.pathname) ? (
+            <LoginGate />
+          ) : (
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/community" element={<CommunityPage />} />
@@ -193,6 +203,12 @@ function Shell() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/premium" element={<PremiumPage />} />
             <Route path="/about" element={<AboutPage />} />
+            <Route path="/worldwide" element={<WorldwideHome />} />
+            <Route path="/worldwide/documents" element={<DocumentsPage />} />
+            <Route path="/worldwide/documents/:id" element={<DocumentReader />} />
+            <Route path="/worldwide/facts" element={<FactsPage />} />
+            <Route path="/worldwide/constitution" element={<ConstitutionPage />} />
+            <Route path="/hall-of-fame" element={<HallOfFamePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/terms" element={<TermsPage />} />
             <Route path="/guidelines" element={<GuidelinesPage />} />
@@ -201,6 +217,7 @@ function Shell() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/welcome" element={<WelcomePage />} />
           </Routes>
+          )}
         </main>
       </div>
 

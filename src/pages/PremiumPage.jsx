@@ -35,6 +35,7 @@ export default function PremiumPage() {
           <li>Premium Supporter label and a place on the Supporters Wall</li>
           <li>A blue profile banner and one pinned post</li>
           <li>A bigger monthly photo and video allowance</li>
+          <li>2 lives in contests</li>
         </ul>
         {!storeApp && <p className="mt-3 text-sm">Premium is ₦3,000 per month. The amount charged is the Paystack plan price.</p>}
         {me?.premium && <p className="mt-2 text-sm font-medium text-[var(--blue-700)]">Your Premium is active.</p>}
