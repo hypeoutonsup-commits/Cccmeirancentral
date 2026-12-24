@@ -3,6 +3,7 @@ import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { flags, isPremium, notify } from "./part2.js";
 import { activatePermissions, isMasterUser, requirePermission } from "./permissions.js";
+import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history"]);
@@ -596,6 +597,18 @@ export function startContestScheduler() {
 
 export function seedGame() {
   const db = getDb();
+  const count = db.prepare("SELECT COUNT(*) AS count FROM question_bank").get().count;
+  if (!count) {
+    const now = nowIso();
+    const insert = db.prepare(
+      `INSERT INTO question_bank
+       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bible', 'approved', 1, ?, ?)`
+    );
+    for (const row of BIBLE_QUESTIONS) {
+      insert.run(crypto.randomUUID(), row[0], row[1], row[2], row[3], row[4], row[5], row[6], now, now);
+    }
+  }
   const templates = db.prepare("SELECT COUNT(*) AS count FROM birthday_templates").get().count;
   if (!templates) {
     const insert = db.prepare("INSERT INTO birthday_templates (id, text, verse_ref, verse_text, active, note) VALUES (?, ?, ?, ?, 1, ?)");
