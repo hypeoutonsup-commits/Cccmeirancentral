@@ -234,6 +234,7 @@ function serializePost(row, viewer) {
     body: row.body || "",
     media_type: row.media_type,
     content_type: row.content_type || "",
+    hymn_number: row.hymn_number || "",
     media_url: row.youtube_id ? "" : protectedMedia(row, "media_url"),
     thumb_url: protectedMedia(row, "thumb_url"),
     youtube_id: row.youtube_id || "",

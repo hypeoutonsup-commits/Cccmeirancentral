@@ -3,6 +3,7 @@ import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { storageProvider } from "./storage.js";
 import { serveStored } from "./media-serve.js";
+import { queryReady, searchHymns } from "./hymn-search.js";
 import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
@@ -567,6 +568,7 @@ export async function handlePart2(req, res) {
     path === "/api/admin/members" ||
     path.startsWith("/api/admin/needs") ||
     path === "/api/hymns" ||
+    path === "/api/hymns/search" ||
     path === "/api/needs" ||
     path === "/api/signup" ||
     path === "/api/allowance";
@@ -575,6 +577,32 @@ export async function handlePart2(req, res) {
   if (method === "GET" && path === "/api/allowance") {
     const user = await requireUser(req);
     json(res, 200, { photo: uploadAllowance(user, "photo"), video: uploadAllowance(user, "video") });
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/hymns/search") {
+    const user = await requireUser(req);
+    const query = String(url.searchParams.get("q") || "");
+    if (!queryReady(query)) {
+      json(res, 200, { ready: false, count: 0, hymns: [], message: "Type at least 3 letters" });
+      return true;
+    }
+    const blocked = blockedIds(user.id);
+    const rows = getDb()
+      .prepare("SELECT * FROM posts WHERE category = 'hymn' AND status = 'visible'")
+      .all()
+      .filter((row) => !blocked.has(row.author_id));
+    const hymns = searchHymns(rows, query).map((post) => ({
+      id: post.id,
+      title: post.title || post.body || "Hymn",
+      body: post.body || "",
+      hymn_number: post.hymn_number || "",
+      media_url: post.media_url ? `/media/${post.id}/view` : "",
+      thumb_url: post.thumb_url ? `/media/${post.id}/thumb` : "",
+      media_type: post.media_type,
+      created_at: post.created_at,
+    }));
+    json(res, 200, { ready: true, count: hymns.length, hymns });
     return true;
   }
 
@@ -618,8 +646,8 @@ export async function handlePart2(req, res) {
     const id = crypto.randomUUID();
     getDb()
       .prepare(
-        `INSERT INTO posts (id, author_id, author_name, author_photo, category, title, body, media_type, media_url, thumb_url, youtube_id, status, created_at, download_name, content_type)
-         VALUES (?, ?, ?, ?, 'hymn', ?, ?, ?, ?, '', '', 'visible', ?, ?, ?)`
+        `INSERT INTO posts (id, author_id, author_name, author_photo, category, title, body, media_type, media_url, thumb_url, youtube_id, status, created_at, download_name, content_type, hymn_number)
+         VALUES (?, ?, ?, ?, 'hymn', ?, ?, ?, ?, '', '', 'visible', ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -632,7 +660,8 @@ export async function handlePart2(req, res) {
         body.media_url || "",
         nowIso(),
         title.slice(0, 200),
-        String(body.content_type || "").slice(0, 120)
+        String(body.content_type || "").slice(0, 120),
+        String(body.hymn_number || "").replace(/[^\d]/g, "").slice(0, 12)
       );
     audit(user.id, "create_hymn", id);
     notifyMembers("admin_media", "A new hymn is available");

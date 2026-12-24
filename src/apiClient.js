@@ -1,6 +1,6 @@
 import { auth } from "./firebase/config";
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, signal } = {}) {
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const user = auth.currentUser;
@@ -9,6 +9,7 @@ export async function api(path, { method = "GET", body } = {}) {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

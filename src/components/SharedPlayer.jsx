@@ -1,7 +1,10 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Repeat, Repeat1 } from "lucide-react";
 import { useAuthUrl } from "./AuthMedia";
+import { afterEnded, cycleRepeat, repeatLabel } from "../../player-repeat.js";
 
 const PlayerContext = createContext(null);
+const REPEAT_KEY = "parish-repeat";
 
 function formatTime(value) {
   const total = Math.max(0, Math.floor(Number(value) || 0));
@@ -10,12 +13,24 @@ function formatTime(value) {
   return `${minutes}:${seconds}`;
 }
 
+function savedRepeat() {
+  try {
+    const value = sessionStorage.getItem(REPEAT_KEY);
+    return value === "once" || value === "all" ? value : "off";
+  } catch {
+    return "off";
+  }
+}
+
 export function PlayerProvider({ children }) {
   const lists = useRef({});
   const [current, setCurrent] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [repeat, setRepeat] = useState(savedRepeat);
+  const [repeatedOnce, setRepeatedOnce] = useState(false);
+  const [replayTick, setReplayTick] = useState(0);
   const mediaRef = useRef(null);
 
   const api = useMemo(() => ({
@@ -23,6 +38,8 @@ export function PlayerProvider({ children }) {
     playing,
     elapsed,
     duration,
+    repeat,
+    replayTick,
     mediaRef,
     register(listId, items) {
       lists.current[listId] = items;
@@ -32,6 +49,15 @@ export function PlayerProvider({ children }) {
       setPlaying(true);
       setElapsed(0);
       setDuration(0);
+      setRepeatedOnce(false);
+    },
+    cycleRepeat() {
+      setRepeat((value) => {
+        const next = cycleRepeat(value);
+        try { sessionStorage.setItem(REPEAT_KEY, next); } catch { /* session storage may be blocked */ }
+        return next;
+      });
+      setRepeatedOnce(false);
     },
     toggle() {
       const media = mediaRef.current;
@@ -52,19 +78,34 @@ export function PlayerProvider({ children }) {
     setElapsed,
     setDuration,
     ended() {
-      const list = lists.current[current?.listId] || [];
+      const registered = lists.current[current?.listId] || [];
+      const list = registered.length ? registered : (current ? [current] : []);
       const index = list.findIndex((item) => item.id === current?.id);
-      const next = index >= 0 ? list[index + 1] : null;
-      if (next) {
-        setCurrent(next);
+      const decision = afterEnded({ repeat, repeatedOnce, index: Math.max(0, index), length: list.length });
+      setRepeat(decision.repeat);
+      try { sessionStorage.setItem(REPEAT_KEY, decision.repeat); } catch { /* session storage may be blocked */ }
+      setRepeatedOnce(decision.repeatedOnce);
+      if (decision.action === "replay") {
+        setElapsed(0);
         setPlaying(true);
+        setReplayTick((value) => value + 1);
+        return;
+      }
+      if (decision.action === "next" && list[decision.index]) {
+        const next = list[decision.index];
         setElapsed(0);
         setDuration(0);
-      } else {
-        setPlaying(false);
+        setPlaying(true);
+        if (next.id === current?.id) {
+          setReplayTick((value) => value + 1);
+          return;
+        }
+        setCurrent(next);
+        return;
       }
+      setPlaying(false);
     },
-  }), [current, playing, elapsed, duration]);
+  }), [current, playing, elapsed, duration, repeat, repeatedOnce, replayTick]);
 
   return <PlayerContext.Provider value={api}>{children}</PlayerContext.Provider>;
 }
@@ -92,13 +133,15 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
     if (!active || !media || !mediaSrc) return undefined;
     media.src = mediaSrc;
     media.preload = "auto";
+    if (player.replayTick) media.currentTime = 0;
     if (player.playing) media.play().catch(() => player.setPlaying(false));
     return undefined;
-  }, [active, mediaSrc, player?.playing, id]);
+  }, [active, mediaSrc, player?.playing, player?.replayTick, id]);
 
   if (!src || (type !== "audio" && type !== "video")) return null;
 
   const start = () => player.play({ id, src, type, title, listId, poster });
+  const label = repeatLabel(player.repeat);
 
   return (
     <div className={`mt-3 space-y-2 ${className}`}>
@@ -143,6 +186,16 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
           }}
         >
           {active && player.playing ? "Pause" : "Play"}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary inline-flex min-h-11 items-center gap-2"
+          aria-label={label}
+          aria-pressed={player.repeat !== "off"}
+          onClick={() => player.cycleRepeat()}
+        >
+          {player.repeat === "once" ? <Repeat1 size={18} /> : <Repeat size={18} />}
+          <span>{label}</span>
         </button>
         <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm">
           <span className="sr-only">Progress</span>
