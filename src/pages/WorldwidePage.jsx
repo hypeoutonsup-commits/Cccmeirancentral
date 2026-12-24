@@ -26,6 +26,7 @@ export function WorldwideHome() {
       <Link to="/worldwide/documents" className="card block min-h-12 p-4">Documents</Link>
       <Link to="/worldwide/facts" className="card block min-h-12 p-4">Facts You Should Know</Link>
       <Link to="/worldwide/constitution" className="card block min-h-12 p-4">Constitution lessons</Link>
+      <Link to="/worldwide/about" className="card block min-h-12 p-4">About Us</Link>
     </div>
   );
 }
@@ -43,11 +44,12 @@ export function DocumentsPage() {
         <article key={doc.id} className="card space-y-2 p-4">
           <h2 className="font-semibold">{doc.title}</h2>
           <p className="text-sm">{doc.summary}</p>
-          {doc.readable ? (
+          {doc.readable && doc.kind !== "pdf" ? (
             <div className="flex flex-wrap gap-2">
               <Link to={`/worldwide/documents/${doc.id}`} className="btn-primary">Read</Link>
-              {doc.download_path && <button type="button" className="btn-secondary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>}
             </div>
+          ) : doc.readable && doc.download_path ? (
+            <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>
           ) : (
             <a className="btn-primary" href={doc.source_url}>Open on celestialchurch.com</a>
           )}
@@ -71,12 +73,33 @@ export function DocumentReader() {
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <Link to="/worldwide/documents" className="btn-secondary">Back</Link>
       <h1 className="text-xl font-semibold">{doc.title}</h1>
-      {doc.kind === "pdf" && fileUrl && (
-        <iframe title={doc.title} src={fileUrl} className="h-[70vh] w-full rounded-xl border" />
+      {doc.kind === "pdf" && doc.download_path && (
+        <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>
       )}
       {doc.body_text && <div className="card whitespace-pre-wrap p-4 text-base leading-7">{doc.body_text}</div>}
       <p className="text-sm">{doc.source_credit}</p>
       <a href={doc.source_url}>Original page</a>
+    </div>
+  );
+}
+
+export function CelestialAbout() {
+  const [about, setAbout] = useState(null);
+  useEffect(() => {
+    api("/api/worldwide/about").then(setAbout).catch(() => setAbout({ body: "" }));
+  }, []);
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">About Us</h1>
+      <p className="text-sm text-[var(--muted)]">Celestial Church of Christ Worldwide</p>
+      <ShareRow path="/worldwide/about" title="Celestial Church of Christ Worldwide" />
+      <div className="card whitespace-pre-wrap p-4 leading-7">{about?.body || "Celestial Church of Christ Worldwide information will appear here."}</div>
+      {about && (
+        <>
+          <p className="text-sm">{about.source_credit}</p>
+          <a href={about.source_url}>Original page</a>
+        </>
+      )}
     </div>
   );
 }

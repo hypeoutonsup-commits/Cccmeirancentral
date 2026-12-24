@@ -2,8 +2,7 @@ import crypto from "node:crypto";
 import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { flags, isPremium, notify } from "./part2.js";
-import { activatePermissions, requirePermission } from "./permissions.js";
-import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
+import { activatePermissions, isMasterUser, requirePermission } from "./permissions.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history"]);
@@ -116,7 +115,7 @@ function effectiveMix(raw) {
   const onlyBible = Object.keys(mix).length === 1 && mix.bible === 100;
   if (!onlyBible) return mix;
   const ccc = getDb()
-    .prepare(`SELECT COUNT(*) AS count FROM question_bank WHERE active = 1 AND status = 'approved' AND topic != 'bible'`)
+    .prepare(`SELECT COUNT(*) AS count FROM question_bank WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL AND topic != 'bible'`)
     .get().count;
   if (!ccc) return { bible: 100 };
   return { bible: 70, ccc_hymns: 10, ccc_constitution: 10, ccc_history: 10 };
@@ -148,7 +147,7 @@ function chooseQuestion(level, mix, usedIds) {
     const rows = db
       .prepare(
         `SELECT * FROM question_bank
-         WHERE active = 1 AND status = 'approved' AND topic IN (${topics.map(() => "?").join(",")})`
+         WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL AND topic IN (${topics.map(() => "?").join(",")})`
       )
       .all(...topics)
       .filter((row) => !used.has(row.id));
@@ -597,18 +596,6 @@ export function startContestScheduler() {
 
 export function seedGame() {
   const db = getDb();
-  const count = db.prepare("SELECT COUNT(*) AS count FROM question_bank").get().count;
-  if (!count) {
-    const now = nowIso();
-    const insert = db.prepare(
-      `INSERT INTO question_bank
-       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bible', 'approved', 1, ?, ?)`
-    );
-    for (const row of BIBLE_QUESTIONS) {
-      insert.run(crypto.randomUUID(), row[0], row[1], row[2], row[3], row[4], row[5], row[6], now, now);
-    }
-  }
   const templates = db.prepare("SELECT COUNT(*) AS count FROM birthday_templates").get().count;
   if (!templates) {
     const insert = db.prepare("INSERT INTO birthday_templates (id, text, verse_ref, verse_text, active, note) VALUES (?, ?, ?, ?, 1, ?)");
@@ -673,6 +660,8 @@ function parseImport(text) {
       errors.push({ line: block.start, error: "Difficulty must be 1 to 10" });
     }
     if (fields.correct && !["a", "b", "c", "d"].includes(correct)) errors.push({ line: block.start, error: "Correct must be a, b, c, or d" });
+    const english = [fields.question, fields.a, fields.b, fields.c, fields.d].filter(Boolean).join(" ");
+    if (english && !isEnglish(english)) errors.push({ line: block.start, error: "Questions must be in English" });
     questions.push({
       line: block.start,
       topic,
@@ -701,7 +690,12 @@ function questionAdmin(row) {
     topic: row.topic,
     status: row.status,
     active: Boolean(row.active),
+    hidden_at: row.hidden_at || "",
   };
+}
+
+function isEnglish(value) {
+  return /^[\t\n\r\x20-\x7E\u00A0-\u024F\u2010-\u2027\u2030-\u205E]*$/.test(String(value || ""));
 }
 
 export async function handleGame(req, res) {
@@ -1037,23 +1031,24 @@ export async function handleGame(req, res) {
   if (method === "GET" && path === "/api/admin/questions") {
     const user = await requireUser(req);
     requirePermission(user, "contests");
-    const clauses = [];
-    const values = [];
-    if (url.searchParams.get("topic")) {
-      clauses.push("topic = ?");
-      values.push(url.searchParams.get("topic"));
+    const totals = getDb()
+      .prepare("SELECT topic, COUNT(*) AS count FROM question_bank WHERE hidden_at IS NULL GROUP BY topic ORDER BY topic")
+      .all();
+    const phrase = String(url.searchParams.get("q") || "").trim();
+    if (!phrase) {
+      json(res, 200, { totals, questions: [] });
+      return true;
     }
-    if (url.searchParams.get("status")) {
-      clauses.push("status = ?");
-      values.push(url.searchParams.get("status"));
-    }
-    if (url.searchParams.get("difficulty")) {
-      clauses.push("difficulty = ?");
-      values.push(Number(url.searchParams.get("difficulty")));
-    }
-    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-    const questions = getDb().prepare(`SELECT * FROM question_bank ${where} ORDER BY updated_at DESC LIMIT 500`).all(...values).map(questionAdmin);
-    json(res, 200, { questions });
+    const like = `%${phrase.replace(/[%_]/g, "")}%`;
+    const questions = getDb()
+      .prepare(
+        `SELECT * FROM question_bank
+         WHERE question LIKE ? OR option_a LIKE ? OR option_b LIKE ? OR option_c LIKE ? OR option_d LIKE ?
+         ORDER BY updated_at DESC LIMIT 50`
+      )
+      .all(like, like, like, like, like)
+      .map(questionAdmin);
+    json(res, 200, { totals, questions });
     return true;
   }
 
@@ -1068,11 +1063,15 @@ export async function handleGame(req, res) {
       json(res, 400, { error: "Check topic, difficulty, and correct answer" });
       return true;
     }
+    if (![body.question, body.option_a, body.option_b, body.option_c, body.option_d].every(isEnglish)) {
+      json(res, 400, { error: "Questions must be in English" });
+      return true;
+    }
     const now = nowIso();
     if (body.id) {
       getDb()
         .prepare(
-          `UPDATE question_bank SET question = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct = ?, difficulty = ?, topic = ?, active = ?, updated_at = ?
+          `UPDATE question_bank SET question = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct = ?, difficulty = ?, topic = ?, status = 'approved', active = ?, updated_at = ?
            WHERE id = ?`
         )
         .run(body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, body.active === false ? 0 : 1, now, body.id);
@@ -1085,7 +1084,7 @@ export async function handleGame(req, res) {
       .prepare(
         `INSERT INTO question_bank
          (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
       )
       .run(id, body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, now, now);
     audit(user.id, "add_question", id);
@@ -1096,13 +1095,51 @@ export async function handleGame(req, res) {
   if (method === "POST" && path === "/api/admin/questions/approve") {
     const user = await requireUser(req);
     requirePermission(user, "contests");
+    json(res, 410, { error: "Questions go live when they are saved or imported" });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions/hide") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
     const body = await readBody(req);
-    const ids = Array.isArray(body.ids) ? body.ids : [body.id];
-    for (const id of ids.filter(Boolean)) {
-      getDb().prepare("UPDATE question_bank SET status = 'approved', updated_at = ? WHERE id = ?").run(nowIso(), id);
+    getDb().prepare("UPDATE question_bank SET active = 0, hidden_at = ?, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), body.id);
+    audit(user.id, "hide_question", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions/restore") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    const body = await readBody(req);
+    const row = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(body.id);
+    if (!row || !row.hidden_at) {
+      json(res, 404, { error: "Question not found" });
+      return true;
     }
-    audit(user.id, "approve_questions", ids.join(","));
-    json(res, 200, { ok: true, count: ids.length });
+    const age = Date.now() - new Date(row.hidden_at).getTime();
+    if (age > 30 * 864e5 && !isMasterUser(user)) {
+      json(res, 403, { error: "This question can no longer be restored" });
+      return true;
+    }
+    getDb().prepare("UPDATE question_bank SET active = 1, hidden_at = NULL, status = 'approved', updated_at = ? WHERE id = ?").run(nowIso(), body.id);
+    audit(user.id, "restore_question", body.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/questions/delete") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    if (!isMasterUser(user)) {
+      json(res, 403, { error: "Lead admin only" });
+      return true;
+    }
+    const body = await readBody(req);
+    getDb().prepare("DELETE FROM question_bank WHERE id = ?").run(body.id);
+    audit(user.id, "delete_question", body.id);
+    json(res, 200, { ok: true });
     return true;
   }
 
@@ -1133,12 +1170,12 @@ export async function handleGame(req, res) {
     const insert = getDb().prepare(
       `INSERT INTO question_bank
        (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', 1, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
     );
     for (const item of parsed.questions) {
       insert.run(crypto.randomUUID(), item.question, item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, now, now);
     }
-    audit(user.id, "import_questions", `${parsed.questions.length} drafts`);
+    audit(user.id, "import_questions", String(parsed.questions.length));
     json(res, 200, { imported: parsed.questions.length });
     return true;
   }

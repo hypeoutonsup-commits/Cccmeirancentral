@@ -1,8 +1,17 @@
 import { api } from "./apiClient";
 
-const PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
-const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mov", "video/x-quicktime"]);
-const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/aac", "audio/x-m4a", "audio/m4a"]);
+const PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"]);
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mov", "video/x-quicktime", "video/3gpp", "video/3gp"]);
+const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/aac", "audio/x-m4a", "audio/m4a", "audio/wav", "audio/wave", "audio/x-wav", "audio/ogg", "audio/opus"]);
+const DOCUMENT_TYPES = new Set([
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+const BLOCKED_EXT = new Set(["exe", "msi", "dll", "js", "html", "svg", "zip", "rar", "7z", "doc", "xls", "ppt", "docm", "xlsm", "apk", "bat", "sh"]);
 
 export async function loadUploadConfig() {
   return api("/api/config");
@@ -19,11 +28,14 @@ export function contentTypeFor(file, kind) {
   if (raw === "image/jpg") return "image/jpeg";
   if (raw === "image/heif") return "image/heic";
   if (raw === "video/mov" || raw === "video/x-quicktime") return "video/quicktime";
+  if (raw === "audio/opus") return "audio/ogg";
+  if (raw === "audio/wave" || raw === "audio/x-wav") return "audio/wav";
   if (raw) return raw;
   const ext = extensionOf(file);
   if (kind === "photo") {
     if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
     if (ext === "png") return "image/png";
+    if (ext === "gif") return "image/gif";
     if (ext === "webp") return "image/webp";
     if (ext === "heic" || ext === "heif") return "image/heic";
   }
@@ -31,12 +43,23 @@ export function contentTypeFor(file, kind) {
     if (ext === "mp4" || ext === "m4v") return "video/mp4";
     if (ext === "mov") return "video/quicktime";
     if (ext === "webm") return "video/webm";
+    if (ext === "3gp") return "video/3gpp";
   }
   if (kind === "audio") {
     if (ext === "mp3") return "audio/mpeg";
     if (ext === "m4a") return "audio/mp4";
     if (ext === "aac") return "audio/aac";
+    if (ext === "wav") return "audio/wav";
+    if (ext === "ogg" || ext === "opus") return "audio/ogg";
     return "audio/mpeg";
+  }
+  if (kind === "document") {
+    if (ext === "pdf") return "application/pdf";
+    if (ext === "txt") return "text/plain";
+    if (ext === "csv") return "text/csv";
+    if (ext === "docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (ext === "xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    if (ext === "pptx") return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   }
   return "";
 }
@@ -44,9 +67,11 @@ export function contentTypeFor(file, kind) {
 export function kindFromFile(file) {
   const type = String(file?.type || "").toLowerCase();
   const ext = extensionOf(file);
-  if (type.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "heic", "heif"].includes(ext)) return "photo";
-  if (type.startsWith("audio/") || ["mp3", "m4a", "aac"].includes(ext)) return "audio";
-  if (type.startsWith("video/") || ["mp4", "mov", "webm", "m4v"].includes(ext)) return "video";
+  if (BLOCKED_EXT.has(ext)) return "";
+  if (type.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif"].includes(ext)) return "photo";
+  if (type.startsWith("audio/") || ["mp3", "m4a", "aac", "wav", "ogg", "opus"].includes(ext)) return "audio";
+  if (type.startsWith("video/") || ["mp4", "mov", "webm", "m4v", "3gp"].includes(ext)) return "video";
+  if (["pdf", "txt", "csv", "docx", "xlsx", "pptx"].includes(ext) || DOCUMENT_TYPES.has(type)) return "document";
   return "";
 }
 
@@ -62,10 +87,13 @@ export function fileProblem(file, kind) {
   if (kind === "photo" && file.size > 5 * 1024 * 1024) return "Photos can be at most 5 MB";
   if (kind === "video" && file.size > 50 * 1024 * 1024) return "Videos can be at most 50 MB";
   if (kind === "audio" && file.size > 20 * 1024 * 1024) return "Audio can be at most 20 MB";
+  if (kind === "document" && file.size > 20 * 1024 * 1024) return "Documents can be at most 20 MB";
   const type = contentTypeFor(file, kind);
-  if (kind === "photo" && !PHOTO_TYPES.has(type)) return "Photos must be JPG, PNG, WEBP, or HEIC";
-  if (kind === "video" && !VIDEO_TYPES.has(type)) return "Videos must be MP4, MOV, or WEBM";
-  if (kind === "audio" && !AUDIO_TYPES.has(type)) return "Audio must be MP3, M4A, or AAC";
+  if (kind === "photo" && !PHOTO_TYPES.has(type)) return "This file type is not allowed for safety.";
+  if (kind === "video" && !VIDEO_TYPES.has(type)) return "This file type is not allowed for safety.";
+  if (kind === "audio" && !AUDIO_TYPES.has(type)) return "This file type is not allowed for safety.";
+  if (kind === "document" && !DOCUMENT_TYPES.has(type) && type !== "") return "This file type is not allowed for safety.";
+  if (!kind) return "This file type is not allowed for safety.";
   return "";
 }
 
@@ -237,10 +265,10 @@ export async function uploadFile(file, kind, onProgress) {
   const contentType = contentTypeFor(file, kind);
   const signed = await api("/api/media/presign", {
     method: "POST",
-    body: { kind, content_type: contentType, size: file.size, duration: duration ?? undefined },
+    body: { kind, content_type: contentType, size: file.size, duration: duration ?? undefined, filename: file.name },
   });
   const headers = { "Content-Type": signed.headers?.["Content-Type"] || contentType };
   await putFile(signed.uploadUrl, headers, file, onProgress);
-  await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: contentType } });
+  await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: contentType, filename: file.name } });
   return signed.publicUrl;
 }

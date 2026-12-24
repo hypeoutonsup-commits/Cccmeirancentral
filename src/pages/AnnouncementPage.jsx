@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, timeLabel } from "../apiClient";
 import AuthMedia from "../components/AuthMedia";
+import { MediaBlock } from "../components/SharedPlayer";
 
 export default function AnnouncementPage() {
   const { id } = useParams();
@@ -25,8 +26,8 @@ export default function AnnouncementPage() {
         <p className="mt-1 text-xs text-[var(--muted)]">{timeLabel(item.created_at)}</p>
         {item.body && <p className="mt-3 whitespace-pre-wrap text-sm">{item.body}</p>}
         {item.media_type === "photo" && item.media_url && <AuthMedia src={item.media_url} alt="" className="mt-3 w-full rounded-xl" />}
-        {item.media_type === "video" && item.media_url && (
-          <AuthMedia as="video" src={item.media_url} poster={item.thumb_url || "/poster-blue.svg"} controls className="mt-3 w-full rounded-xl" />
+        {(item.media_type === "video" || item.media_type === "audio") && item.media_url && (
+          <MediaBlock id={item.id} src={item.media_url} type={item.media_type} poster={item.thumb_url} title={item.title} listId="announcement" />
         )}
         {item.media_type === "youtube" && item.youtube_id && (
           <iframe

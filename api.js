@@ -7,12 +7,13 @@ import {
   deleteMedia,
   isPublicMediaUrl,
   normalizeContentType,
-  readObjectHead,
+  readObjectBytes,
   runStorageCheck,
-  sniffType,
   storageProvider,
+  typeFromFilename,
   uploadMedia,
 } from "./storage.js";
+import { SAFETY_MESSAGE, inspectName, inspectUpload } from "./file-safety.js";
 import {
   birthdayMatches,
   blockedIds,
@@ -229,8 +230,10 @@ function serializePost(row, viewer) {
     author_photo: row.author_photo || "",
     author_role: authorRole(row.author_id),
     category: row.category,
+    title: row.title || "",
     body: row.body || "",
     media_type: row.media_type,
+    content_type: row.content_type || "",
     media_url: row.youtube_id ? "" : protectedMedia(row, "media_url"),
     thumb_url: protectedMedia(row, "thumb_url"),
     youtube_id: row.youtube_id || "",
@@ -438,7 +441,7 @@ function newsFeedItems() {
     .map((row) => ({
       kind: row.category === "video" ? "message" : row.category === "hymn" ? "hymn" : "post",
       id: row.id,
-      title: row.body || (row.category === "video" ? "New Message" : row.category === "hymn" ? "New hymn" : "New community post"),
+      title: row.title || row.body || (row.category === "video" ? "New Message" : row.category === "hymn" ? "New hymn" : "New community post"),
       body: row.body || "",
       excerpt: excerptText(row.body || ""),
       media_type: row.media_type || "none",
@@ -462,6 +465,7 @@ function publicApi(method, path, url) {
   if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
   if (method === "GET" && path === "/api/practice/sponsor") return true;
   if (method === "GET" && path.startsWith("/media/") && path.includes("/file") && url.searchParams.get("token")) return true;
+  if ((method === "GET" || method === "HEAD") && path.startsWith("/media/") && path.endsWith("/stream") && url.searchParams.get("ticket")) return true;
   return false;
 }
 
@@ -722,9 +726,13 @@ export async function handleApi(req, res) {
           .get(user.id, since).count;
         if (recent >= POST_LIMIT_PER_HOUR) return json(res, 429, { error: "You can post 10 times per hour" });
       }
-      const mediaType = ["photo", "video", "youtube", "audio"].includes(body.media_type) ? body.media_type : "none";
+      const allowedPostTypes = category === "hymn" ? ["photo", "video", "audio", "document"] : ["photo", "video", "youtube", "audio"];
+      const mediaType = allowedPostTypes.includes(body.media_type) ? body.media_type : "none";
       if (category === "video" && mediaType !== "audio" && mediaType !== "video") {
         return json(res, 400, { error: "A Message can be audio or video only" });
+      }
+      if (category === "hymn" && mediaType === "none") {
+        return json(res, 400, { error: "Add a file to this hymn" });
       }
       if ((mediaType === "photo" || mediaType === "video" || mediaType === "audio") && !uploadAllowance(user, mediaType).allowed) {
         return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
@@ -736,8 +744,8 @@ export async function handleApi(req, res) {
       const created = nowIso();
       getDb()
         .prepare(
-          `INSERT INTO posts (id, author_id, author_name, author_photo, category, body, media_type, media_url, thumb_url, youtube_id, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?)`
+          `INSERT INTO posts (id, author_id, author_name, author_photo, category, title, body, media_type, media_url, thumb_url, youtube_id, status, created_at, content_type)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'visible', ?, ?)`
         )
         .run(
           id,
@@ -745,12 +753,14 @@ export async function handleApi(req, res) {
           user.display_name || "Member",
           user.photo_url || "",
           category,
+          String(body.title || "").slice(0, 200),
           text,
           mediaType,
           body.media_url || "",
           body.thumb_url || "",
           body.youtube_id || "",
-          created
+          created,
+          String(body.content_type || "").slice(0, 120)
         );
       getDb().prepare("INSERT INTO post_rate (id, user_id, created_at) VALUES (?, ?, ?)").run(crypto.randomUUID(), user.id, created);
       featuredCache = { at: 0, value: null };
@@ -873,22 +883,46 @@ export async function handleApi(req, res) {
     if (method === "POST" && path === "/api/media/presign") {
       const user = await requireUser(req);
       const body = await readBody(req);
-      const kind = body.kind;
-      if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
-      const contentType = normalizeContentType(body.content_type);
-      if (!allowedType(kind, contentType)) return json(res, 400, { error: "File type is not allowed" });
+      const filename = String(body.filename || "");
+      let kind = body.kind;
+      if (filename) {
+        try {
+          const named = inspectName(filename);
+          if (kind && kind !== named.kind) {
+            audit(user.id, "blocked_upload", user.id);
+            return json(res, 400, { error: SAFETY_MESSAGE });
+          }
+          kind = named.kind;
+        } catch (error) {
+          if (error.blocked) {
+            audit(user.id, "blocked_upload", user.id);
+            return json(res, 400, { error: SAFETY_MESSAGE });
+          }
+          throw error;
+        }
+      }
+      if (!["photo", "video", "audio", "document"].includes(kind)) return json(res, 400, { error: SAFETY_MESSAGE });
+      const contentType = normalizeContentType(body.content_type || (filename ? typeFromFilename(filename) : ""));
+      if (!allowedType(kind, contentType)) {
+        audit(user.id, "blocked_upload", user.id);
+        return json(res, 400, { error: SAFETY_MESSAGE });
+      }
       const duration = Number(body.duration);
       if (kind === "video" && Number.isFinite(duration) && duration > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
       if (kind === "audio" && Number.isFinite(duration) && duration > 600) return json(res, 400, { error: "Audio can be at most 10 minutes" });
       if (kind === "audio" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Audio can be at most 20 MB" });
       if (kind === "photo" && Number(body.size) > 5 * 1024 * 1024) return json(res, 400, { error: "Photos can be at most 5 MB" });
       if (kind === "video" && Number(body.size) > 50 * 1024 * 1024) return json(res, 400, { error: "Videos can be at most 50 MB" });
+      if (kind === "document" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Documents can be at most 20 MB" });
       if ((kind === "photo" || kind === "video" || kind === "audio") && !isAdminRole(roleOf(user))) {
         requireTerms(user);
         const allowance = uploadAllowance(user, kind);
         if (!allowance.allowed) {
           return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
         }
+      }
+      if (kind === "document" && !isAdminRole(roleOf(user))) {
+        return json(res, 403, { error: "Only an admin can upload this file" });
       }
       const signed = await uploadMedia({ kind, contentType, size: Number(body.size) });
       return json(res, 200, signed);
@@ -899,26 +933,32 @@ export async function handleApi(req, res) {
       const body = await readBody(req);
       const contentType = normalizeContentType(body.content_type);
       const publicUrl = String(body.url || "");
+      const filename = String(body.filename || publicUrl.split("/").pop() || "");
       if (!isPublicMediaUrl(publicUrl)) {
         console.error("media verify failed", "public URL is not from this storage");
         return json(res, 400, { error: "Uploaded file could not be confirmed" });
       }
-      let head = null;
+      let bytes = null;
       try {
-        head = await readObjectHead(publicUrl);
+        bytes = await readObjectBytes(publicUrl);
       } catch {
-        head = null;
+        bytes = null;
       }
-      if (!head) {
+      if (!bytes) {
         console.error("media verify failed", "public URL not reachable");
         return json(res, 400, { error: "Uploaded file could not be read back from storage" });
       }
-      const sniffed = normalizeContentType(sniffType(head));
-      if (!sniffed || sniffed !== contentType) {
-        console.error("media verify failed", "file type does not match", sniffed || "unknown");
-        return json(res, 400, { error: "File type does not match" });
+      try {
+        const checked = inspectUpload({ filename, bytes, declaredType: contentType });
+        return json(res, 200, { ok: true, content_type: checked.contentType, kind: checked.kind, user_id: user.id });
+      } catch (error) {
+        await deleteMedia(publicUrl).catch(() => {});
+        if (error.blocked || error.message === SAFETY_MESSAGE) {
+          audit(user.id, "blocked_upload", user.id);
+          return json(res, 400, { error: SAFETY_MESSAGE });
+        }
+        return json(res, error.status || 400, { error: error.message || SAFETY_MESSAGE });
       }
-      return json(res, 200, { ok: true, content_type: sniffed, user_id: user.id });
     }
 
     if (method === "POST" && path === "/api/media/upload-failure") {
@@ -1126,10 +1166,12 @@ export async function handleApi(req, res) {
       if (body.youtube_url || body.youtube_id || (body.media_type && !["audio", "video"].includes(body.media_type))) {
         return json(res, 400, { error: "A Message can be audio or video only" });
       }
-      const mediaType = body.media_type === "audio" ? "audio" : body.media_url ? "video" : "";
+      const mediaType = body.media_type === "audio" ? "audio" : body.media_type === "video" ? "video" : "";
       if (mediaType !== "audio" && mediaType !== "video") {
         return json(res, 400, { error: "A Message can be audio or video only" });
       }
+      const title = String(body.title || "").trim();
+      if (!title) return json(res, 400, { error: "Title is required" });
       if (!body.media_url) return json(res, 400, { error: "Add an audio or video file" });
       if (storageProvider() === "none") {
         return json(res, 503, { error: "Photo and video uploads will be available soon." });
@@ -1137,20 +1179,22 @@ export async function handleApi(req, res) {
       const id = crypto.randomUUID();
       getDb()
         .prepare(
-          `INSERT INTO posts (id, author_id, author_name, author_photo, category, body, media_type, media_url, thumb_url, youtube_id, status, created_at)
-           VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, 'visible', ?)`
+          `INSERT INTO posts (id, author_id, author_name, author_photo, category, title, body, media_type, media_url, thumb_url, youtube_id, status, created_at, content_type)
+           VALUES (?, ?, ?, ?, 'video', ?, ?, ?, ?, ?, ?, 'visible', ?, ?)`
         )
         .run(
           id,
           user.id,
           user.display_name || "Member",
           user.photo_url || "",
-          String(body.body || "").slice(0, 1000),
+          title.slice(0, 200),
+          String(body.body || body.description || "").slice(0, 1000),
           mediaType,
           body.media_url,
           body.thumb_url || "",
           "",
-          nowIso()
+          nowIso(),
+          String(body.content_type || "").slice(0, 120)
         );
       audit(user.id, "create_message", id);
       notifyMembers("admin_media", "A new Message is available");

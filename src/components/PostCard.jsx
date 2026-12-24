@@ -6,9 +6,10 @@ import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
 import AmenIcon from "./AmenIcon";
-import AuthMedia from "./AuthMedia";
+import AuthMedia, { openAuthFile } from "./AuthMedia";
+import { MediaBlock } from "./SharedPlayer";
 
-export default function PostCard({ post, onChange }) {
+export default function PostCard({ post, onChange, listId = "posts" }) {
   const { user, isMaster } = useAuth();
   const isAdmin = isMaster;
   const navigate = useNavigate();
@@ -97,15 +98,18 @@ export default function PostCard({ post, onChange }) {
           <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>
         </div>
       </button>
+      {local.title && <p className="mt-3 font-medium">{local.title}</p>}
       {local.body && <p className="mt-3 whitespace-pre-wrap text-sm">{local.body}</p>}
       {local.media_type === "photo" && local.media_url && (
         <AuthMedia src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
       )}
-      {local.media_type === "audio" && local.media_url && (
-        <AuthMedia as="audio" controls src={local.media_url} className="mt-3 w-full" />
+      {(local.media_type === "audio" || local.media_type === "video") && local.media_url && (
+        <MediaBlock id={local.id} src={local.media_url} type={local.media_type} poster={local.thumb_url} title={local.title || local.body} listId={listId} />
       )}
-      {local.media_type === "video" && local.media_url && (
-        <AuthMedia as="video" controls src={local.media_url} poster={local.thumb_url || "/poster-blue.svg"} className="mt-3 aspect-video w-full rounded-2xl" />
+      {local.media_type === "document" && local.media_url && (
+        <button type="button" className="btn-secondary mt-3" onClick={() => openAuthFile(local.media_url, local.title || "parish-file").catch((error) => alert(error.message))}>
+          Download file
+        </button>
       )}
       {local.media_type === "youtube" && local.youtube_id && (
         <iframe

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../apiClient";
 import AuthMedia from "./AuthMedia";
+import { MediaBlock } from "./SharedPlayer";
 
 export default function Featured() {
   const [featured, setFeatured] = useState({ video: null, photo: null });
@@ -15,12 +16,12 @@ export default function Featured() {
   return (
     <div className="space-y-3">
       {featured.video && (
-        <Link to={`/post/${featured.video.id}`} className="card block p-4">
+        <div className="card p-4">
           <p className="text-xs font-semibold text-[var(--blue-700)]">Featured Video</p>
-          {featured.video.media_url && <AuthMedia as="video" src={featured.video.media_url} poster={featured.video.thumb_url || "/poster-blue.svg"} controls className="mt-2 aspect-video w-full rounded-xl" />}
-          <p className="mt-1 font-medium">{featured.video.author_name}</p>
+          {featured.video.media_url && <MediaBlock id={featured.video.id} src={featured.video.media_url} type="video" poster={featured.video.thumb_url} title={featured.video.author_name} listId="featured" />}
+          <Link to={`/post/${featured.video.id}`} className="mt-1 block font-medium">{featured.video.author_name}</Link>
           <p className="text-sm text-[var(--muted)]">{featured.video.loves} Love</p>
-        </Link>
+        </div>
       )}
       {featured.photo && (
         <Link to={`/post/${featured.photo.id}`} className="card block overflow-hidden">

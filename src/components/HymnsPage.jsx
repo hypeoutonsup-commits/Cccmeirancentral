@@ -1,22 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Download } from "lucide-react";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
-import { loadUploadConfig, uploadFile } from "../media";
-import { downloadMedia } from "../download";
-import MiniPlayer from "./MiniPlayer";
-import AuthMedia from "./AuthMedia";
+import { contentTypeFor, fileProblem, kindFromFile, loadUploadConfig, uploadFile } from "../media";
+import PostCard from "./PostCard";
+import { usePlaylist } from "./SharedPlayer";
 
 export default function HymnsPage() {
-  const { can, user } = useAuth();
+  const { can } = useAuth();
   const isAdmin = can("hymns");
-  const [hymns, setHymns] = useState([]);
+  const [posts, setPosts] = useState([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
-  const [track, setTrack] = useState(null);
 
-  const load = () => api("/api/hymns").then((data) => setHymns(data.hymns)).catch(() => setHymns([]));
+  const load = () => api("/api/posts?category=hymn&limit=20").then((data) => setPosts(data.posts || [])).catch(() => setPosts([]));
+
+  usePlaylist(
+    "hymns",
+    posts.filter((post) => post.media_type === "audio" || post.media_type === "video").map((post) => ({
+      id: post.id,
+      src: post.media_url,
+      type: post.media_type,
+      title: post.title || post.body,
+      listId: "hymns",
+      poster: post.thumb_url,
+    }))
+  );
 
   useEffect(() => {
     load();
@@ -27,13 +37,26 @@ export default function HymnsPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !isAdmin || uploading) return;
-    const audio = file.type.startsWith("audio/");
-    if (audio && file.size > 20 * 1024 * 1024) return alert("Hymn audio can be at most 20 MB");
-    if (!audio && file.size > 50 * 1024 * 1024) return alert("Videos can be at most 50 MB");
+    if (!title.trim()) return alert("Title is required");
+    const kind = kindFromFile(file);
+    if (!kind) return alert("This file type is not allowed for safety.");
+    const problem = fileProblem(file, kind);
+    if (problem) return alert(problem);
     setUploading(true);
     try {
-      const url = await uploadFile(file, audio ? "audio" : "video");
-      await api("/api/hymns", { method: "POST", body: { title: file.name.replace(/\.[^/.]+$/, ""), media_url: url, media_type: audio ? "audio" : "video" } });
+      const url = await uploadFile(file, kind);
+      await api("/api/hymns", {
+        method: "POST",
+        body: {
+          title: title.trim(),
+          body: description.trim(),
+          media_url: url,
+          media_type: kind,
+          content_type: contentTypeFor(file, kind),
+        },
+      });
+      setTitle("");
+      setDescription("");
       await load();
     } catch (error) {
       alert(error.message);
@@ -46,33 +69,25 @@ export default function HymnsPage() {
     <div className="space-y-3 px-4 pb-24">
       <h2 className="font-bold text-[var(--blue-700)]">Hymns</h2>
       {isAdmin && (
-        uploadMessage ? (
-          <p className="text-sm text-[var(--muted)]">{uploadMessage}</p>
-        ) : (
-          <label className="btn-primary block w-full cursor-pointer text-center">
-            {uploading ? "Uploading..." : "Upload Hymn"}
-            <input type="file" accept="audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,.mp3,.m4a,.aac,video/mp4,video/webm,video/quicktime" onChange={uploadHymn} className="hidden" />
-          </label>
-        )
-      )}
-      {hymns.map((hymn) => (
-        <div key={hymn.id} className="card flex items-center justify-between gap-3 p-3">
-          <div className="min-w-0 flex-1">
-            <Link to={hymn.shared_post ? `/post/${hymn.id}` : "/community"} className="text-sm font-medium">{hymn.title}</Link>
-            {hymn.media_type === "video" && hymn.media_url && <AuthMedia as="video" controls src={hymn.media_url} className="mt-2 w-full rounded-xl" />}
-          </div>
-          {hymn.media_url && hymn.media_type !== "video" && (
-            <button type="button" className="btn-secondary" onClick={() => setTrack(hymn)}>Play</button>
-          )}
-          {user && hymn.can_download && hymn.shared_post && (
-            <button type="button" aria-label={`Download ${hymn.title}`} className="inline-flex min-h-11 min-w-11 items-center justify-center text-[var(--blue-700)]" onClick={() => downloadMedia(hymn.id).catch((error) => alert(error.message))}>
-              <Download size={18} />
-            </button>
+        <div className="card space-y-2 p-4">
+          <label htmlFor="hymn-title" className="block text-sm font-medium">Title</label>
+          <input id="hymn-title" value={title} onChange={(event) => setTitle(event.target.value)} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+          <label htmlFor="hymn-description" className="block text-sm font-medium">Description (optional)</label>
+          <textarea id="hymn-description" value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-20 w-full rounded-xl border p-3 text-sm" />
+          {uploadMessage ? (
+            <p className="text-sm text-[var(--muted)]">{uploadMessage}</p>
+          ) : (
+            <label className="btn-primary block w-full cursor-pointer text-center">
+              {uploading ? "Uploading..." : "Attach file"}
+              <input type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.heic,.mp3,.m4a,.aac,.wav,.ogg,.opus,.mp4,.mov,.webm,.3gp,.pdf,.txt,.csv,.docx,.xlsx,.pptx" onChange={uploadHymn} className="hidden" />
+            </label>
           )}
         </div>
+      )}
+      {posts.map((post) => (
+        <PostCard key={post.id} post={post} listId="hymns" onChange={() => load()} />
       ))}
-      {hymns.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
-      <MiniPlayer track={track} onClose={() => setTrack(null)} />
+      {posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
     </div>
   );
 }

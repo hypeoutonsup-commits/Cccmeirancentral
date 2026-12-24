@@ -20,6 +20,13 @@ export function useAuthUrl(src) {
       const headers = {};
       const user = auth.currentUser;
       if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+      if (src.startsWith("/media/") && (src.endsWith("/view") || src.endsWith("/thumb"))) {
+        const ticket = await fetch(`${src.replace(/\/(view|thumb)$/, "/play")}${src.endsWith("/thumb") ? "?field=thumb" : ""}`, { headers });
+        if (!ticket.ok) return;
+        const data = await ticket.json();
+        if (!cancelled) setUrl(data.url || "");
+        return;
+      }
       const response = await fetch(src, { headers });
       if (!response.ok) return;
       const blob = await response.blob();

@@ -24,7 +24,8 @@ import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pag
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
 import LoginGate from "./components/LoginGate";
-import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage } from "./pages/WorldwidePage";
+import { PlayerProvider } from "./components/SharedPlayer";
+import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout } from "./pages/WorldwidePage";
 import ConstitutionPage from "./pages/ConstitutionPage";
 import HallOfFamePage from "./pages/HallOfFamePage";
 
@@ -208,6 +209,7 @@ function Shell() {
             <Route path="/worldwide/documents/:id" element={<DocumentReader />} />
             <Route path="/worldwide/facts" element={<FactsPage />} />
             <Route path="/worldwide/constitution" element={<ConstitutionPage />} />
+            <Route path="/worldwide/about" element={<CelestialAbout />} />
             <Route path="/hall-of-fame" element={<HallOfFamePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/terms" element={<TermsPage />} />
@@ -235,9 +237,11 @@ function Shell() {
 export default function App() {
   return (
     <AuthProvider>
-      <Router>
-        <Shell />
-      </Router>
+      <PlayerProvider>
+        <Router>
+          <Shell />
+        </Router>
+      </PlayerProvider>
     </AuthProvider>
   );
 }

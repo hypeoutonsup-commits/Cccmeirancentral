@@ -1,0 +1,167 @@
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useAuthUrl } from "./AuthMedia";
+
+const PlayerContext = createContext(null);
+
+function formatTime(value) {
+  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const minutes = Math.floor(total / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+export function PlayerProvider({ children }) {
+  const lists = useRef({});
+  const [current, setCurrent] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const mediaRef = useRef(null);
+
+  const api = useMemo(() => ({
+    current,
+    playing,
+    elapsed,
+    duration,
+    mediaRef,
+    register(listId, items) {
+      lists.current[listId] = items;
+    },
+    play(item) {
+      setCurrent(item);
+      setPlaying(true);
+      setElapsed(0);
+      setDuration(0);
+    },
+    toggle() {
+      const media = mediaRef.current;
+      if (!media) {
+        setPlaying((value) => !value);
+        return;
+      }
+      if (media.paused) media.play().catch(() => setPlaying(false));
+      else media.pause();
+    },
+    seek(value) {
+      const media = mediaRef.current;
+      if (!media) return;
+      media.currentTime = value;
+      setElapsed(value);
+    },
+    setPlaying,
+    setElapsed,
+    setDuration,
+    ended() {
+      const list = lists.current[current?.listId] || [];
+      const index = list.findIndex((item) => item.id === current?.id);
+      const next = index >= 0 ? list[index + 1] : null;
+      if (next) {
+        setCurrent(next);
+        setPlaying(true);
+        setElapsed(0);
+        setDuration(0);
+      } else {
+        setPlaying(false);
+      }
+    },
+  }), [current, playing, elapsed, duration]);
+
+  return <PlayerContext.Provider value={api}>{children}</PlayerContext.Provider>;
+}
+
+export function usePlayer() {
+  return useContext(PlayerContext);
+}
+
+export function usePlaylist(listId, items) {
+  const player = usePlayer();
+  const signature = items.map((item) => item.id).join(",");
+  useEffect(() => {
+    player?.register(listId, items);
+  }, [player, listId, signature]);
+}
+
+export function MediaBlock({ id, src, type, poster, title, listId, className = "" }) {
+  const player = usePlayer();
+  const active = Boolean(player?.current && player.current.id === id && player.current.listId === listId);
+  const mediaSrc = useAuthUrl(active ? src : "");
+  const posterSrc = useAuthUrl(poster || "");
+
+  useEffect(() => {
+    const media = player?.mediaRef.current;
+    if (!active || !media || !mediaSrc) return undefined;
+    media.src = mediaSrc;
+    media.preload = "auto";
+    if (player.playing) media.play().catch(() => player.setPlaying(false));
+    return undefined;
+  }, [active, mediaSrc, player?.playing, id]);
+
+  if (!src || (type !== "audio" && type !== "video")) return null;
+
+  const start = () => player.play({ id, src, type, title, listId, poster });
+
+  return (
+    <div className={`mt-3 space-y-2 ${className}`}>
+      {type === "video" && (
+        active ? (
+          <video
+            ref={player.mediaRef}
+            className="aspect-video w-full rounded-2xl bg-black"
+            playsInline
+            preload="auto"
+            poster={posterSrc || "/poster-blue.svg"}
+            onPlay={() => player.setPlaying(true)}
+            onPause={() => player.setPlaying(false)}
+            onTimeUpdate={(event) => player.setElapsed(event.currentTarget.currentTime)}
+            onDurationChange={(event) => player.setDuration(event.currentTarget.duration || 0)}
+            onEnded={() => player.ended()}
+          />
+        ) : (
+          <button type="button" className="relative block w-full" onClick={start} aria-label={`Play ${title || "video"}`}>
+            <img src={posterSrc || "/poster-blue.svg"} alt="" className="aspect-video w-full rounded-2xl object-cover" />
+          </button>
+        )
+      )}
+      {type === "audio" && active && (
+        <audio
+          ref={player.mediaRef}
+          preload="auto"
+          onPlay={() => player.setPlaying(true)}
+          onPause={() => player.setPlaying(false)}
+          onTimeUpdate={(event) => player.setElapsed(event.currentTarget.currentTime)}
+          onDurationChange={(event) => player.setDuration(event.currentTarget.duration || 0)}
+          onEnded={() => player.ended()}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            if (!active) start();
+            else player.toggle();
+          }}
+        >
+          {active && player.playing ? "Pause" : "Play"}
+        </button>
+        <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-sm">
+          <span className="sr-only">Progress</span>
+          <input
+            type="range"
+            min="0"
+            max={active ? player.duration || 0 : 0}
+            step="0.1"
+            value={active ? player.elapsed : 0}
+            disabled={!active}
+            onChange={(event) => player.seek(Number(event.target.value))}
+            className="w-full"
+            aria-label="Progress"
+          />
+        </label>
+        <span className="text-xs text-[var(--muted)]" aria-live="polite">
+          {formatTime(active ? player.elapsed : 0)} / {formatTime(active ? player.duration : 0)}
+        </span>
+      </div>
+    </div>
+  );
+}

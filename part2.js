@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { storageProvider } from "./storage.js";
+import { serveStored } from "./media-serve.js";
 import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
@@ -445,35 +446,52 @@ export async function handlePart2(req, res) {
     return true;
   }
 
-  if (method === "GET" && path.startsWith("/media/") && (path.endsWith("/view") || path.endsWith("/thumb"))) {
+  if ((method === "GET" || method === "HEAD") && path.startsWith("/media/") && (path.endsWith("/view") || path.endsWith("/thumb") || path.endsWith("/play") || path.endsWith("/stream"))) {
+    const stream = path.endsWith("/stream");
+    const play = path.endsWith("/play");
     const thumb = path.endsWith("/thumb");
-    const id = path.slice("/media/".length, thumb ? -"/thumb".length : -"/view".length);
-    const user = await requireUser(req);
+    const suffix = stream ? "/stream" : play ? "/play" : thumb ? "/thumb" : "/view";
+    const id = path.slice("/media/".length, -suffix.length);
+    let user = null;
+    if (stream) {
+      const ticket = url.searchParams.get("ticket") || "";
+      const row = getDb().prepare("SELECT * FROM media_tickets WHERE ticket = ? AND media_id = ?").get(ticket, id);
+      if (!row || new Date(row.expires_at).getTime() < Date.now()) {
+        json(res, 403, { error: "Playback link expired" });
+        return true;
+      }
+      user = getDb().prepare("SELECT * FROM users WHERE id = ?").get(row.user_id);
+    } else {
+      user = await requireUser(req);
+    }
+    const field = thumb || url.searchParams.get("field") === "thumb" ? "thumb" : "view";
     const post = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id);
     const announcement = post ? null : getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
     const hymn = post || announcement ? null : getDb().prepare("SELECT * FROM hymns WHERE id = ?").get(id);
-    const hiddenPost = post && post.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user));
-    const hiddenAnnouncement = announcement && announcement.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user));
+    const hiddenPost = post && post.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user || {}));
+    const hiddenAnnouncement = announcement && announcement.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user || {}));
     const source = hiddenPost || hiddenAnnouncement
       ? ""
-      : thumb
+      : field === "thumb"
         ? (post?.thumb_url || announcement?.thumb_url || "")
         : (post?.media_url || announcement?.media_url || hymn?.media_url || "");
     if (!source || post?.youtube_id || announcement?.youtube_id) {
       json(res, 404, { error: "File not available" });
       return true;
     }
-    const upstream = await fetch(source);
-    if (!upstream.ok) {
-      json(res, 502, { error: "File unavailable" });
+    if (play) {
+      const ticket = crypto.randomBytes(16).toString("hex");
+      const expires = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      getDb().prepare("INSERT INTO media_tickets (ticket, media_id, field, user_id, expires_at) VALUES (?, ?, ?, ?, ?)").run(ticket, id, field, user.id, expires);
+      json(res, 200, { url: `/media/${id}/stream?ticket=${ticket}${field === "thumb" ? "&field=thumb" : ""}`, expires_at: expires });
       return true;
     }
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    res.writeHead(200, {
-      "content-type": upstream.headers.get("content-type") || "application/octet-stream",
-      "cache-control": "private, no-store",
+    const forceDownload = post?.media_type === "document";
+    await serveStored(req, res, source, {
+      storedType: field === "thumb" ? "image/jpeg" : post?.content_type || "",
+      fileName: post?.download_name || post?.title || "parish-file",
+      forceDownload,
     });
-    res.end(bytes);
     return true;
   }
 
@@ -516,19 +534,12 @@ export async function handlePart2(req, res) {
       json(res, 404, { error: "Download not available" });
       return true;
     }
-    const fileName = `${String(post.download_name || "parish-media").replace(/[^\w.-]+/g, "-")}`;
-    const upstream = await fetch(post.media_url);
-    if (!upstream.ok) {
-      json(res, 502, { error: "File unavailable" });
-      return true;
-    }
-    const bytes = Buffer.from(await upstream.arrayBuffer());
-    res.writeHead(200, {
-      "content-type": upstream.headers.get("content-type") || "application/octet-stream",
-      "content-disposition": `attachment; filename="${fileName}"`,
-      "cache-control": "no-store",
+    const fileName = `${String(post.download_name || post.title || "parish-media").replace(/[^\w.-]+/g, "-")}`;
+    await serveStored(req, res, post.media_url, {
+      storedType: post.content_type || "",
+      fileName,
+      forceDownload: post.media_type === "document" || !["photo", "audio", "video"].includes(post.media_type),
     });
-    res.end(bytes);
     return true;
   }
 
@@ -573,7 +584,7 @@ export async function handlePart2(req, res) {
       .all()
       .map((post) => ({
         id: post.id,
-        title: post.body || post.download_name || "Hymn",
+        title: post.title || post.body || post.download_name || "Hymn",
         media_url: post.media_url ? `/media/${post.id}/view` : "",
         media_type: post.media_type,
         created_at: post.created_at,
@@ -595,14 +606,34 @@ export async function handlePart2(req, res) {
       json(res, 400, { error: "Title is required" });
       return true;
     }
-    const mediaType = body.media_type === "video" ? "video" : "audio";
+    const mediaType = ["photo", "audio", "video", "document"].includes(body.media_type)
+      ? body.media_type
+      : body.media_url
+        ? "audio"
+        : "";
+    if (!mediaType || !body.media_url) {
+      json(res, 400, { error: "Add an allowed file" });
+      return true;
+    }
     const id = crypto.randomUUID();
     getDb()
       .prepare(
-        `INSERT INTO posts (id, author_id, author_name, author_photo, category, body, media_type, media_url, thumb_url, youtube_id, status, created_at, download_name)
-         VALUES (?, ?, ?, ?, 'hymn', ?, ?, ?, '', '', 'visible', ?, ?)`
+        `INSERT INTO posts (id, author_id, author_name, author_photo, category, title, body, media_type, media_url, thumb_url, youtube_id, status, created_at, download_name, content_type)
+         VALUES (?, ?, ?, ?, 'hymn', ?, ?, ?, ?, '', '', 'visible', ?, ?, ?)`
       )
-      .run(id, user.id, user.display_name || "Member", user.photo_url || "", title, mediaType, body.media_url || "", nowIso(), title);
+      .run(
+        id,
+        user.id,
+        user.display_name || "Member",
+        user.photo_url || "",
+        title.slice(0, 200),
+        String(body.body || body.description || "").slice(0, 1000),
+        mediaType,
+        body.media_url || "",
+        nowIso(),
+        title.slice(0, 200),
+        String(body.content_type || "").slice(0, 120)
+      );
     audit(user.id, "create_hymn", id);
     notifyMembers("admin_media", "A new hymn is available");
     json(res, 201, { id, post_id: id });
@@ -812,7 +843,7 @@ export async function handlePart2(req, res) {
         service_times: content.service_times || "",
         directions_url: content.directions_url || "",
       },
-      hymn: hymn ? { id: hymn.id, title: hymn.body, media_url: hymn.media_url ? `/media/${hymn.id}/view` : "", media_type: hymn.media_type } : null,
+      hymn: hymn ? { id: hymn.id, title: hymn.title || hymn.body, media_url: hymn.media_url ? `/media/${hymn.id}/view` : "", media_type: hymn.media_type } : null,
       events,
       fund: fundRow ? needView(fundRow) : null,
       celebrants,

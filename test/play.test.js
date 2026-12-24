@@ -68,8 +68,21 @@ function correctIndex(sessionId) {
   return order.indexOf(question.correct);
 }
 
+function ensureQuestions() {
+  const count = getDb().prepare("SELECT COUNT(*) AS count FROM question_bank WHERE topic = 'bible' AND active = 1").get().count;
+  if (count >= 12) return;
+  const now = new Date().toISOString();
+  const insert = getDb().prepare(
+    `INSERT INTO question_bank
+     (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+     VALUES (?, ?, 'A', 'B', 'C', 'D', 'a', 1, 'bible', 'approved', 1, ?, ?)`
+  );
+  for (let i = 0; i < 12; i += 1) insert.run(`bible-fixture-${i}`, `Fixture bible question ${i}`, now, now);
+}
+
 async function ready() {
   seedGame();
+  ensureQuestions();
   await request("GET", "/api/me", { token: "member" });
   await request("GET", "/api/me", { token: "other" });
   await request("GET", "/api/me", { token: "third" });
@@ -79,10 +92,10 @@ async function ready() {
 
 test("only approved active questions are served and a run does not repeat", async () => {
   await ready();
-  getDb().prepare("UPDATE question_bank SET status = 'draft' WHERE topic = 'bible'").run();
+  getDb().prepare("UPDATE question_bank SET active = 0, hidden_at = ? WHERE topic = 'bible'").run(new Date().toISOString());
   const blocked = await request("POST", "/api/practice/start", { body: { guest_id: "guest-a" } });
   assert.equal(blocked.status, 409);
-  getDb().prepare("UPDATE question_bank SET status = 'approved', active = 1 WHERE topic = 'bible'").run();
+  getDb().prepare("UPDATE question_bank SET status = 'approved', active = 1, hidden_at = NULL WHERE topic = 'bible'").run();
   const started = await request("POST", "/api/practice/start", { body: { guest_id: "guest-b" } });
   assert.equal(started.status, 200);
   assert.equal(started.data.question.correct, undefined);
@@ -222,10 +235,15 @@ test("bulk import reports line errors and accepts 500 questions", async () => {
   const imported = await request("POST", "/api/admin/questions/import", { token: "master", body: { text: blocks.join("\n\n") } });
   assert.equal(imported.status, 200);
   assert.equal(imported.data.imported, 500);
-  const drafts = getDb().prepare("SELECT COUNT(*) AS count FROM question_bank WHERE status = 'draft' AND question LIKE 'Imported question %'").get();
-  assert.equal(drafts.count, 500);
-  const served = getDb().prepare("SELECT COUNT(*) AS count FROM question_bank WHERE status = 'draft' AND question LIKE 'Imported question %' AND active = 1").get();
-  assert.equal(served.count, 500);
+  const live = getDb().prepare("SELECT COUNT(*) AS count FROM question_bank WHERE status = 'approved' AND question LIKE 'Imported question %' AND active = 1").get();
+  assert.equal(live.count, 500);
+  const audit = getDb().prepare("SELECT target FROM audit_log WHERE action = 'import_questions' ORDER BY created_at DESC").get();
+  assert.equal(audit.target, "500");
+  const listed = await request("GET", "/api/admin/questions", { token: "master" });
+  assert.equal(listed.status, 200);
+  assert.equal((listed.data.questions || []).length, 0);
+  const found = await request("GET", "/api/admin/questions?q=Imported%20question%2012", { token: "master" });
+  assert.ok(found.data.questions.length >= 1);
 });
 
 test("constitution lessons unlock after 24 hours and keep a streak", async () => {

@@ -6,7 +6,8 @@ import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
-import { putPublicObject, storageProvider } from "./storage.js";
+import { isPublicMediaUrl, putPublicObject, readObjectBytes, storageProvider } from "./storage.js";
+import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const storeDir = path.join(root, "data", "worldwide");
@@ -303,6 +304,10 @@ export async function seedWorldwide() {
     });
   }
 
+  if (!getDb().prepare("SELECT id FROM worldwide_about WHERE id = 1").get()) {
+    getDb().prepare("INSERT INTO worldwide_about (id, body, source_url, updated_at) VALUES (1, '', ?, ?)").run(SOURCE, nowIso());
+  }
+
   if (!getDb().prepare("SELECT id FROM worldwide_facts WHERE id = 1").get()) {
     const body = fs.readFileSync(path.join(root, "seed", "facts.txt"), "utf8").trim();
     getDb().prepare("INSERT INTO worldwide_facts (id, body, source_url, updated_at) VALUES (1, ?, ?, ?)").run(body, FACTS_URL, nowIso());
@@ -414,8 +419,9 @@ export async function handleWorldwide(req, res) {
     if (fs.existsSync(local)) {
       const bytes = fs.readFileSync(local);
       res.writeHead(200, {
-        "content-type": "application/pdf",
-        "content-disposition": `inline; filename="${localName}"`,
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename="${localName}"`,
+        "x-content-type-options": "nosniff",
         "cache-control": "private, no-store",
       });
       res.end(bytes);
@@ -429,14 +435,25 @@ export async function handleWorldwide(req, res) {
       }
       const bytes = Buffer.from(await upstream.arrayBuffer());
       res.writeHead(200, {
-        "content-type": upstream.headers.get("content-type") || "application/pdf",
-        "content-disposition": `inline; filename="${id}.pdf"`,
+        "content-type": "application/octet-stream",
+        "content-disposition": `attachment; filename="${id}.pdf"`,
+        "x-content-type-options": "nosniff",
         "cache-control": "private, no-store",
       });
       res.end(bytes);
       return true;
     }
     json(res, 404, { error: "File is not stored yet" });
+    return true;
+  }
+
+  if (method === "GET" && pathName === "/api/worldwide/about") {
+    const about = getDb().prepare("SELECT body, source_url, updated_at FROM worldwide_about WHERE id = 1").get();
+    json(res, 200, {
+      body: about?.body || "",
+      source_url: about?.source_url || SOURCE,
+      source_credit: "Source: Celestial Church of Christ Worldwide (celestialchurch.com)",
+    });
     return true;
   }
 
@@ -545,6 +562,7 @@ export async function handleWorldwide(req, res) {
     json(res, 200, {
       documents: getDb().prepare("SELECT * FROM worldwide_documents ORDER BY sort_order, title").all(),
       facts: getDb().prepare("SELECT body, source_url FROM worldwide_facts WHERE id = 1").get(),
+      about: getDb().prepare("SELECT body, source_url FROM worldwide_about WHERE id = 1").get(),
       lessons: getDb().prepare("SELECT day, title, key_points FROM constitution_lessons ORDER BY day").all(),
     });
     return true;
@@ -575,6 +593,60 @@ export async function handleWorldwide(req, res) {
     }
     audit(user.id, "save_worldwide_document", id);
     json(res, 200, { id });
+    return true;
+  }
+
+  if (method === "POST" && pathName === "/api/admin/worldwide/document-file") {
+    const user = await requireUser(req);
+    requirePermission(user, "about");
+    const body = await readBody(req);
+    const id = String(body.id || "");
+    const row = getDb().prepare("SELECT * FROM worldwide_documents WHERE id = ?").get(id);
+    if (!row) {
+      json(res, 404, { error: "Document not found" });
+      return true;
+    }
+    const fileUrl = String(body.file_url || "");
+    if (!isPublicMediaUrl(fileUrl)) {
+      json(res, 400, { error: "Upload the file first" });
+      return true;
+    }
+    const bytes = await readObjectBytes(fileUrl, 20 * 1024 * 1024);
+    if (!bytes) {
+      json(res, 400, { error: "Uploaded file could not be read back from storage" });
+      return true;
+    }
+    try {
+      const checked = inspectUpload({ filename: body.filename || "document.pdf", bytes, declaredType: body.content_type || "application/pdf" });
+      if (checked.ext !== "pdf") {
+        json(res, 400, { error: SAFETY_MESSAGE });
+        return true;
+      }
+    } catch (error) {
+      getDb().prepare("INSERT INTO audit_log (id, actor_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)").run(
+        crypto.randomUUID(),
+        user.id,
+        "blocked_upload",
+        user.id,
+        nowIso()
+      );
+      json(res, 400, { error: error.blocked ? SAFETY_MESSAGE : error.message || SAFETY_MESSAGE });
+      return true;
+    }
+    const stored = await storeFile(`${id}.pdf`, bytes, "application/pdf");
+    getDb()
+      .prepare("UPDATE worldwide_documents SET file_url = ?, kind = 'pdf', fetch_status = 'stored', updated_at = ? WHERE id = ?")
+      .run(stored, nowIso(), id);
+    json(res, 200, { id, file_url: stored });
+    return true;
+  }
+
+  if (method === "POST" && pathName === "/api/admin/worldwide/about") {
+    const user = await requireUser(req);
+    requirePermission(user, "about");
+    const body = await readBody(req);
+    getDb().prepare("UPDATE worldwide_about SET body = ?, updated_at = ? WHERE id = 1").run(String(body.body || ""), nowIso());
+    json(res, 200, { ok: true });
     return true;
   }
 

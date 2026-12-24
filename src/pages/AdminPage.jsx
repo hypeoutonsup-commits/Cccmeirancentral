@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
+import { uploadFile } from "../media";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"];
 
@@ -64,9 +65,9 @@ export default function AdminPage() {
   const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
   const [practiceMix, setPracticeMix] = useState({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
   const [questions, setQuestions] = useState([]);
-  const [filters, setFilters] = useState({ topic: "", status: "", difficulty: "" });
-  const [selected, setSelected] = useState([]);
-  const [questionForm, setQuestionForm] = useState({ question: "", option_a: "", option_b: "", option_c: "", option_d: "", correct: "a", difficulty: 1, topic: "bible" });
+  const [questionTotals, setQuestionTotals] = useState([]);
+  const [questionSearch, setQuestionSearch] = useState("");
+  const [editingQuestion, setEditingQuestion] = useState(null);
   const [importText, setImportText] = useState("");
   const [importPreview, setImportPreview] = useState(null);
   const [flags, setFlags] = useState([]);
@@ -117,8 +118,9 @@ export default function AdminPage() {
       setPracticeMix({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0, ...(data.practice_mix || {}) });
       setFlags(data.flags || []);
       setHall(data.hall || []);
-      const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
-      setQuestions((await api(`/api/admin/questions?${query}`)).questions || []);
+      const bank = await api("/api/admin/questions");
+      setQuestionTotals(bank.totals || []);
+      setQuestions([]);
     }
     if (can("suspend")) setMembers((await api("/api/admin/members")).members || []);
     if (isMaster) {
@@ -273,8 +275,31 @@ export default function AdminPage() {
                   <p className="text-sm">{doc.hidden ? "Hidden" : "Visible"} · order {doc.sort_order}</p>
                   <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/worldwide/document", { method: "POST", body: { ...doc, hidden: !doc.hidden } }))}>{doc.hidden ? "Show" : "Hide"}</button>
                   <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/worldwide/document", { method: "POST", body: { ...doc, sort_order: Number(doc.sort_order) - 1 } }))}>Move up</button>
+                  <label className="btn-secondary inline-flex cursor-pointer">
+                    Replace file
+                    <input
+                      type="file"
+                      accept=".pdf,application/pdf"
+                      className="hidden"
+                      onChange={async (event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        await run(async () => {
+                          const fileUrl = await uploadFile(file, "document");
+                          await api("/api/admin/worldwide/document-file", { method: "POST", body: { id: doc.id, file_url: fileUrl, filename: file.name, content_type: "application/pdf" } });
+                        }, "File replaced");
+                      }}
+                    />
+                  </label>
                 </article>
               ))}
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/about", { method: "POST", body: { body: worldwide.about?.body || "" } })); }}>
+                <Field id="celestial-about" label="Celestial About Us">
+                  <textarea id="celestial-about" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.about?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, about: { ...worldwide.about, body: e.target.value } })} />
+                </Field>
+                <button type="submit" className="btn-primary">Save About Us</button>
+              </form>
               <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/facts", { method: "POST", body: { body: worldwide.facts?.body || "" } })); }}>
                 <Field id="facts-body" label="Facts You Should Know">
                   <textarea id="facts-body" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.facts?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, facts: { ...worldwide.facts, body: e.target.value } })} />
@@ -399,59 +424,12 @@ export default function AdminPage() {
                 </article>
               ))}
               <h2 className="font-medium">Question bank</h2>
-              <div className="card space-y-3 p-4">
-                <Field id="filter-topic" label="Topic">
-                  <select id="filter-topic" className="min-h-11 w-full rounded-xl border px-3" value={filters.topic} onChange={(e) => setFilters({ ...filters, topic: e.target.value })}>
-                    <option value="">All topics</option>
-                    <option value="bible">Bible</option>
-                    <option value="ccc_hymns">CCC hymns</option>
-                    <option value="ccc_constitution">CCC constitution</option>
-                    <option value="ccc_history">CCC history</option>
-                  </select>
-                </Field>
-                <Field id="filter-status" label="Status">
-                  <select id="filter-status" className="min-h-11 w-full rounded-xl border px-3" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-                    <option value="">All statuses</option>
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                  </select>
-                </Field>
-                <Field id="filter-difficulty" label="Difficulty"><input id="filter-difficulty" className="min-h-11 w-full rounded-xl border px-3" value={filters.difficulty} onChange={(e) => setFilters({ ...filters, difficulty: e.target.value })} /></Field>
-                <button type="button" className="btn-secondary" onClick={() => load()}>Apply filters</button>
-                <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/questions/approve", { method: "POST", body: { ids: selected } }))}>Approve selected</button>
-              </div>
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/questions", { method: "POST", body: questionForm })); }}>
-                <h3 className="font-medium">Add question</h3>
-                {["question", "option_a", "option_b", "option_c", "option_d"].map((key) => (
-                  <Field key={key} id={key} label={key.replaceAll("_", " ")}><input id={key} className="min-h-11 w-full rounded-xl border px-3" value={questionForm[key]} onChange={(e) => setQuestionForm({ ...questionForm, [key]: e.target.value })} /></Field>
+              <div className="card space-y-2 p-4">
+                {questionTotals.length === 0 && <p className="text-sm text-[var(--muted)]">No questions yet.</p>}
+                {questionTotals.map((row) => (
+                  <p key={row.topic} className="text-sm">{row.topic}: {row.count}</p>
                 ))}
-                <Field id="correct" label="Correct answer">
-                  <select id="correct" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.correct} onChange={(e) => setQuestionForm({ ...questionForm, correct: e.target.value })}>
-                    <option value="a">A</option><option value="b">B</option><option value="c">C</option><option value="d">D</option>
-                  </select>
-                </Field>
-                <Field id="difficulty" label="Difficulty"><input id="difficulty" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.difficulty} onChange={(e) => setQuestionForm({ ...questionForm, difficulty: Number(e.target.value) })} /></Field>
-                <Field id="topic" label="Topic">
-                  <select id="topic" className="min-h-11 w-full rounded-xl border px-3" value={questionForm.topic} onChange={(e) => setQuestionForm({ ...questionForm, topic: e.target.value })}>
-                    <option value="bible">Bible</option>
-                    <option value="ccc_hymns">CCC hymns</option>
-                    <option value="ccc_constitution">CCC constitution</option>
-                    <option value="ccc_history">CCC history</option>
-                  </select>
-                </Field>
-                <button type="submit" className="btn-primary">Save question as draft</button>
-              </form>
-              {questions.map((question) => (
-                <article key={question.id} className="card space-y-2 p-4">
-                  <label className="flex min-h-11 items-center gap-2">
-                    <input type="checkbox" checked={selected.includes(question.id)} onChange={(e) => setSelected(e.target.checked ? [...selected, question.id] : selected.filter((id) => id !== question.id))} />
-                    Select {question.question}
-                  </label>
-                  <p className="text-sm">{question.topic} · difficulty {question.difficulty} · {question.status}{question.active ? "" : " · inactive"}</p>
-                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/questions/approve", { method: "POST", body: { id: question.id } }))}>Approve</button>
-                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/questions", { method: "POST", body: { ...question, active: false } }))}>Deactivate</button>
-                </article>
-              ))}
+              </div>
               <form className="card space-y-3 p-4" onSubmit={(event) => event.preventDefault()}>
                 <h2 className="font-medium">Bulk import</h2>
                 <Field id="import-text" label="Paste questions">
@@ -462,11 +440,65 @@ export default function AdminPage() {
                   <div>
                     <p>{importPreview.count} questions</p>
                     {(importPreview.errors || []).map((error) => <p key={`${error.line}-${error.error}`} className="text-sm text-[var(--danger)]">Line {error.line}: {error.error}</p>)}
-                    {(importPreview.preview || []).map((item) => <p key={item.line} className="text-sm">Line {item.line}: {item.question}</p>)}
                   </div>
                 )}
-                <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/questions/import", { method: "POST", body: { text: importText } }), "Saved")}>Import as drafts</button>
+                <button type="button" className="btn-primary" disabled={!importPreview || (importPreview.errors || []).length > 0} onClick={() => run(() => api("/api/admin/questions/import", { method: "POST", body: { text: importText } }), "Imported")}>Import</button>
               </form>
+              <form className="card space-y-3 p-4" onSubmit={async (event) => {
+                event.preventDefault();
+                const phrase = questionSearch.trim();
+                if (!phrase) {
+                  setQuestions([]);
+                  return;
+                }
+                try {
+                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}`);
+                  setQuestions(bank.questions || []);
+                  setQuestionTotals(bank.totals || questionTotals);
+                } catch (error) {
+                  say(`Could not save: ${error.message}`);
+                }
+              }}>
+                <Field id="question-search" label="Search">
+                  <input id="question-search" className="min-h-11 w-full rounded-xl border px-3" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
+                </Field>
+                <button type="submit" className="btn-secondary">Search</button>
+              </form>
+              {questions.map((question) => (
+                <article key={question.id} className="card space-y-2 p-4">
+                  {editingQuestion?.id === question.id ? (
+                    <form className="space-y-2" onSubmit={(event) => {
+                      event.preventDefault();
+                      run(() => api("/api/admin/questions", { method: "POST", body: editingQuestion })).then(() => setEditingQuestion(null));
+                    }}>
+                      {["question", "option_a", "option_b", "option_c", "option_d"].map((key) => (
+                        <Field key={key} id={`edit-${key}`} label={key.replaceAll("_", " ")}>
+                          <input id={`edit-${key}`} className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion[key]} onChange={(e) => setEditingQuestion({ ...editingQuestion, [key]: e.target.value })} />
+                        </Field>
+                      ))}
+                      <button type="submit" className="btn-primary">Save</button>
+                    </form>
+                  ) : (
+                    <>
+                      <p className="font-medium">{question.question}</p>
+                      <p className="text-sm">{question.topic} · difficulty {question.difficulty}{question.hidden_at ? " · hidden" : ""}</p>
+                      <p className="text-sm">A. {question.option_a}</p>
+                      <p className="text-sm">B. {question.option_b}</p>
+                      <p className="text-sm">C. {question.option_c}</p>
+                      <p className="text-sm">D. {question.option_d}</p>
+                      <button type="button" className="btn-secondary" onClick={() => setEditingQuestion(question)}>Edit</button>
+                      {question.hidden_at ? (
+                        <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/questions/restore", { method: "POST", body: { id: question.id } }))}>Restore</button>
+                      ) : (
+                        <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Hide this question? You can restore it for 30 days.", action: () => run(() => api("/api/admin/questions/hide", { method: "POST", body: { id: question.id } })) })}>Delete</button>
+                      )}
+                      {isMaster && (
+                        <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Permanently delete this question?", action: () => run(() => api("/api/admin/questions/delete", { method: "POST", body: { id: question.id } })) })}>Delete permanently</button>
+                      )}
+                    </>
+                  )}
+                </article>
+              ))}
               <h2 className="font-medium">Game flags</h2>
               {flags.map((flag) => <p key={flag.id} className="card p-3 text-sm">{flag.reason}: {flag.detail}</p>)}
             </div>

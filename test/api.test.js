@@ -286,7 +286,7 @@ test("events-only admin cannot use other admin endpoints", async () => {
   assert.equal(event.status, 201);
   const announcement = await request("POST", "/api/announcements", { token: "admin", body: { title: "Nope", body: "No" } });
   assert.equal(announcement.status, 403);
-  const video = await request("POST", "/api/videos", { token: "admin", body: { media_type: "video", media_url: "https://example.com/clip.mp4" } });
+  const video = await request("POST", "/api/videos", { token: "admin", body: { title: "Sunday Message", media_type: "video", media_url: "https://example.com/clip.mp4" } });
   assert.equal(video.status, 403);
   grantAdmin("admin-1", "admin@example.com");
 });
@@ -401,6 +401,12 @@ test("logged out visitors cannot read parish content or media", async () => {
   }
   const upload = await request("POST", "/api/posts", { body: { body: "Nope" } });
   assert.equal(upload.status, 401);
+  const now = new Date().toISOString();
+  getDb().prepare(
+    `INSERT OR IGNORE INTO question_bank
+     (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
+     VALUES ('guest-bible-1', 'Who created the heavens?', 'God', 'Man', 'Angel', 'King', 'a', 1, 'bible', 'approved', 1, ?, ?)`
+  ).run(now, now);
   const practice = await request("POST", "/api/practice/start", { body: { guest_id: "guest-open" } });
   assert.equal(practice.status, 200);
 });

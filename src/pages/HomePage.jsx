@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import LoginButton from "../components/LoginButton";
 import Featured from "../components/Featured";
-import MiniPlayer from "../components/MiniPlayer";
 import NewsCard from "../components/NewsCard";
+import { MediaBlock, usePlaylist } from "../components/SharedPlayer";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import useLivePoll from "../hooks/useLivePoll";
@@ -37,8 +37,19 @@ export default function HomePage() {
   const [daily, setDaily] = useState(null);
   const [banner, setBanner] = useState(null);
   const [birthday, setBirthday] = useState(null);
-  const [track, setTrack] = useState(null);
   const [confetti, setConfetti] = useState(false);
+
+  usePlaylist(
+    "news",
+    news.filter((item) => item.media_type === "audio" || item.media_type === "video").map((item) => ({
+      id: `${item.kind}-${item.id}`,
+      src: item.media_url,
+      type: item.media_type,
+      title: item.title,
+      listId: "news",
+      poster: item.thumb_url,
+    }))
+  );
 
   useEffect(() => {
     api("/api/home").then(setHome).catch(() => setHome(null));
@@ -128,12 +139,12 @@ export default function HomePage() {
       </section>
 
       {home?.hymn && (
-        <section className="card flex items-center justify-between gap-3 p-4">
-          <div>
-            <p className="text-xs font-semibold text-[var(--blue-700)]">Hymn of the Day</p>
-            <p className="font-medium">{home.hymn.title}</p>
-          </div>
-          <button type="button" className="btn-primary" onClick={() => setTrack(home.hymn)}>Play</button>
+        <section className="card p-4">
+          <p className="text-xs font-semibold text-[var(--blue-700)]">Hymn of the Day</p>
+          <p className="font-medium">{home.hymn.title}</p>
+          {(home.hymn.media_type === "audio" || home.hymn.media_type === "video") && home.hymn.media_url && (
+            <MediaBlock id={home.hymn.id} src={home.hymn.media_url} type={home.hymn.media_type} title={home.hymn.title} listId="home-hymn" />
+          )}
         </section>
       )}
 
@@ -190,7 +201,6 @@ export default function HomePage() {
           </div>
         </section>
       )}
-      <MiniPlayer track={track} onClose={() => setTrack(null)} />
     </div>
   );
 }

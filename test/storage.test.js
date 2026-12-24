@@ -52,7 +52,9 @@ test("photo and video limits and types are enforced", async () => {
   process.env.R2_BUCKET = "parish-media";
   process.env.R2_PUBLIC_BASE_URL = "https://media.example.test";
   try {
-    await assert.rejects(() => uploadMedia({ kind: "photo", contentType: "image/gif", size: 100 }), /File type is not allowed/);
+    await assert.rejects(() => uploadMedia({ kind: "photo", contentType: "image/svg+xml", size: 100 }), /not allowed for safety/);
+    const gif = await uploadMedia({ kind: "photo", contentType: "image/gif", size: 100 });
+    assert.match(gif.key, /\.gif$/);
     await assert.rejects(() => uploadMedia({ kind: "photo", contentType: "image/jpeg", size: 6 * 1024 * 1024 }), /5 MB/);
     await assert.rejects(() => uploadMedia({ kind: "video", contentType: "video/mp4", size: 51 * 1024 * 1024 }), /50 MB/);
     const heic = await uploadMedia({ kind: "photo", contentType: "image/heif", size: 1200 });
