@@ -11,7 +11,7 @@
     "build": "vite build && cp dist/index.html dist/404.html",
     "start": "node server.js",
     "preview": "vite preview",
-    "test": "node --experimental-sqlite --test test/api.test.js test/part2.test.js test/storage.test.js test/play.test.js test/files.test.js test/hymns.test.js test/prayer.test.js test/lesson-quiz.test.js"
+    "test": "node --experimental-sqlite --test test/api.test.js test/part2.test.js test/storage.test.js test/play.test.js test/files.test.js test/hymns.test.js test/prayer.test.js test/lesson-quiz.test.js test/continuation-e.test.js"
   },
   "dependencies": {
     "firebase": "^11.0.2",

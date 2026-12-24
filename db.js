@@ -49,6 +49,7 @@ function migrate(database) {
   applyMigration(database, "006_continuation_b", "006_continuation_b.sql");
   applyMigration(database, "007_hymn_search", "007_hymn_search.sql");
   applyMigration(database, "008_continuation_d", "008_continuation_d.sql");
+  applyMigration(database, "009_continuation_e", "009_continuation_e.sql");
 }
 
 export function withTransaction(fn) {

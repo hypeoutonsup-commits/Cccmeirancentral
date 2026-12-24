@@ -73,7 +73,7 @@ export default function GamePage() {
       answering.current = true;
       api(session.mode === "contest" ? "/api/game/leave" : "/api/practice/leave", {
         method: "POST",
-        body: { session_id: session.session_id, guest_id: user ? undefined : guestId() },
+        body: { session_id: session.session_id, guest_id: user ? undefined : guestId(), guest_key: user ? undefined : guestId() },
       }).then(applyResult).catch(() => {}).finally(() => {
         answering.current = false;
       });
@@ -147,7 +147,7 @@ export default function GamePage() {
     try {
       const result = await api("/api/game/answer", {
         method: "POST",
-        body: { session_id: session.session_id, option_index: optionIndex, guest_id: user ? undefined : guestId() },
+        body: { session_id: session.session_id, option_index: optionIndex, guest_id: user ? undefined : guestId(), guest_key: user ? undefined : guestId() },
       });
       applyResult(result);
     } catch (error) {
@@ -161,7 +161,7 @@ export default function GamePage() {
   const startPractice = async () => {
     setNotice("");
     setEnded(null);
-    const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId() } });
+    const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId(), guest_key: guestId() } });
     setSession({ ...started, mode: "practice" });
   };
 

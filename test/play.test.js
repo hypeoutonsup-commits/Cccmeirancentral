@@ -261,6 +261,8 @@ test("constitution lessons unlock after 24 hours and keep a streak", async () =>
   const past = new Date(Date.now() - 25 * 36e5).toISOString();
   getDb().prepare("UPDATE constitution_progress SET read_at = ? WHERE user_id = 'member-1' AND day = 1").run(past);
   getDb().prepare("UPDATE constitution_state SET last_read_at = ? WHERE user_id = 'member-1'").run(past);
+  getDb().prepare("UPDATE course_progress SET read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1' AND day = 1").run(past);
+  getDb().prepare("UPDATE course_state SET last_read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1'").run(past);
   const open = await request("GET", "/api/constitution/2", { token: "member" });
   assert.equal(open.status, 200);
   const second = await request("POST", "/api/constitution/read", { token: "member", body: { day: 2 } });

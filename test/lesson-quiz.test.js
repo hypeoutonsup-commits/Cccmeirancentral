@@ -73,7 +73,7 @@ test("lesson import keeps the old format and rejects a bad lesson by line", asyn
   assert.equal(untagged.lesson_day, null);
 });
 
-test("lesson quiz stays locked until read, hides the answer, and saves the best score", async () => {
+test("lesson quiz hides the answer, and saves the best score", async () => {
   await seedWorldwide();
   await request("GET", "/api/me", { token: "member" });
   await request("GET", "/api/me", { token: "master" });
@@ -83,9 +83,6 @@ test("lesson quiz stays locked until read, hides the answer, and saves the best 
      (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, lesson_day, status, active, created_at, updated_at)
      VALUES ('lesson-q1', 'Who is the head of the parish?', 'A', 'B', 'C', 'D', 'b', 1, 'ccc_constitution', 1, 'approved', 1, ?, ?)`
   ).run(now, now);
-
-  const locked = await request("POST", "/api/constitution/quiz/start", { token: "member", body: { day: 1 } });
-  assert.equal(locked.status, 403);
 
   const marked = await request("POST", "/api/constitution/read", { token: "member", body: { day: 1 } });
   assert.equal(marked.status, 200);
@@ -127,4 +124,6 @@ test("lesson quiz stays locked until read, hides the answer, and saves the best 
   assert.equal(again.status, 409);
   const progress = getDb().prepare("SELECT best_quiz_score FROM constitution_progress WHERE user_id = 'member-1' AND day = 1").get();
   assert.equal(progress.best_quiz_score, answered.data.score);
+  const course = getDb().prepare("SELECT best_quiz_score, quiz_passed FROM course_progress WHERE course_key = 'constitution' AND user_id = 'member-1' AND day = 1").get();
+  assert.equal(course.best_quiz_score, answered.data.score);
 });

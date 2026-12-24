@@ -8,6 +8,7 @@ import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
 import { isPublicMediaUrl, putPublicObject, readObjectBytes, storageProvider } from "./storage.js";
 import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
+import { answerQuiz, constitutionSummary as courseSummary, courseOverview, lessonDetail, readLesson, startQuiz, syncConstitutionCourse } from "./courses.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const storeDir = path.join(root, "data", "worldwide");
@@ -321,6 +322,7 @@ export async function seedWorldwide() {
       insert.run(lesson.day, lesson.title, lesson.clause_from, lesson.clause_to, lesson.body);
     }
   }
+  syncConstitutionCourse();
 }
 
 function publicDoc(row) {
@@ -356,12 +358,7 @@ function hoursBetween(later, earlier) {
 }
 
 export function constitutionSummary(userId) {
-  const state = constitutionState(userId);
-  return {
-    constitution_streak: state.streak || 0,
-    constitution_longest: state.longest_streak || 0,
-    constitution_day: state.last_day || 0,
-  };
+  return courseSummary(userId);
 }
 
 function quizCount(day) {
@@ -521,154 +518,39 @@ export async function handleWorldwide(req, res) {
 
   if (method === "GET" && pathName === "/api/constitution") {
     const user = await requireUser(req);
-    const lessons = lessonAccess(user.id);
-    const state = constitutionState(user.id);
-    const open = [...lessons].reverse().find((lesson) => lesson.read) || lessons[0];
-    const next = lessons.find((lesson) => !lesson.read);
-    if (next?.unlocked && state.last_day && next.day === state.last_day + 1) {
-      const already = getDb()
-        .prepare("SELECT id FROM notifications WHERE user_id = ? AND type = 'constitution' AND body = ?")
-        .get(user.id, `Constitution lesson ${next.day} is ready`);
-      if (!already) notify(user.id, "constitution", `Constitution lesson ${next.day} is ready`);
-    }
-    json(res, 200, {
-      lessons,
-      open_day: open?.day || 1,
-      streak: state.streak || 0,
-      longest_streak: state.longest_streak || 0,
-      last_day: state.last_day || 0,
-      finished: (state.last_day || 0) >= 30,
-    });
+    json(res, 200, courseOverview("constitution", user.id));
     return true;
   }
 
   if (method === "POST" && pathName === "/api/constitution/quiz/start") {
     const user = await requireUser(req);
     const body = await readBody(req);
-    const day = Number(body.day);
-    const access = lessonAccess(user.id).find((lesson) => lesson.day === day);
-    if (!access?.unlocked) {
-      json(res, 403, { error: "Unlocks tomorrow" });
-      return true;
-    }
-    if (!access.read) {
-      json(res, 403, { error: "Mark this lesson as read before the quiz" });
-      return true;
-    }
-    const rows = getDb()
-      .prepare("SELECT id FROM question_bank WHERE lesson_day = ? AND active = 1 AND status = 'approved' AND hidden_at IS NULL")
-      .all(day)
-      .map((row) => row.id);
-    if (!rows.length) {
-      json(res, 200, { empty: true, message: "Quiz for this lesson is coming soon", day });
-      return true;
-    }
-    const picked = shuffle(rows).slice(0, 10);
-    const id = crypto.randomUUID();
-    getDb()
-      .prepare(
-        `INSERT INTO lesson_quiz_sessions
-         (id, user_id, day, question_ids, question_index, score, status, created_at)
-         VALUES (?, ?, ?, ?, 0, 0, 'playing', ?)`
-      )
-      .run(id, user.id, day, JSON.stringify(picked), nowIso());
-    const session = serveQuizQuestion(getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(id));
-    const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
-    json(res, 200, { session_id: session.id, day, question: publicQuizQuestion(session, question) });
+    const result = startQuiz("constitution", user, Number(body.day));
+    json(res, result.status, result.body);
     return true;
   }
 
   if (method === "POST" && pathName === "/api/constitution/quiz/answer") {
     const user = await requireUser(req);
     const body = await readBody(req);
-    const session = getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(body.session_id);
-    if (!session || session.user_id !== user.id) {
-      json(res, 404, { error: "Quiz not found" });
-      return true;
-    }
-    if (session.status !== "playing" || session.answered) {
-      json(res, 409, { error: "This question is already closed" });
-      return true;
-    }
-    if (!body.token || body.token !== session.question_token) {
-      json(res, 409, { error: "This question is already closed" });
-      return true;
-    }
-    const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
-    const order = JSON.parse(session.option_order || "[]");
-    const optionIndex = Number(body.option);
-    const chosen = Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < order.length ? order[optionIndex] : null;
-    const correct = Boolean(chosen && question && chosen === question.correct);
-    const score = session.score + (correct ? 1 : 0);
-    const nextIndex = session.question_index + 1;
-    const total = JSON.parse(session.question_ids || "[]").length;
-    getDb()
-      .prepare("UPDATE lesson_quiz_sessions SET answered = 1, score = ?, question_index = ?, question_token = NULL WHERE id = ?")
-      .run(score, nextIndex, session.id);
-    if (nextIndex >= total) {
-      getDb().prepare("UPDATE lesson_quiz_sessions SET status = 'finished', current_question_id = NULL WHERE id = ?").run(session.id);
-      const progress = getDb().prepare("SELECT best_quiz_score FROM constitution_progress WHERE user_id = ? AND day = ?").get(user.id, session.day);
-      const best = Math.max(progress?.best_quiz_score || 0, score);
-      getDb().prepare("UPDATE constitution_progress SET best_quiz_score = ? WHERE user_id = ? AND day = ?").run(best, user.id, session.day);
-      json(res, 200, { finished: true, correct, score, total, best_quiz_score: best, day: session.day });
-      return true;
-    }
-    const next = serveQuizQuestion(getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id));
-    const nextQuestion = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
-    json(res, 200, { finished: false, correct, score, question: publicQuizQuestion(next, nextQuestion) });
+    const result = answerQuiz("constitution", user, body);
+    json(res, result.status, result.body);
     return true;
   }
 
   if (method === "GET" && pathName.startsWith("/api/constitution/")) {
     const user = await requireUser(req);
     const day = Number(pathName.slice("/api/constitution/".length));
-    const access = lessonAccess(user.id).find((lesson) => lesson.day === day);
-    if (!access) {
-      json(res, 404, { error: "Lesson not found" });
-      return true;
-    }
-    if (!access.unlocked) {
-      json(res, 403, { error: "Unlocks tomorrow", locked: true });
-      return true;
-    }
-    const lesson = getDb().prepare("SELECT * FROM constitution_lessons WHERE day = ?").get(day);
-    json(res, 200, { lesson: { ...lesson, read: access.read, quiz_count: access.quiz_count, best_quiz_score: access.best_quiz_score } });
+    const result = lessonDetail("constitution", user.id, day);
+    json(res, result.status, result.body);
     return true;
   }
 
   if (method === "POST" && pathName === "/api/constitution/read") {
     const user = await requireUser(req);
     const body = await readBody(req);
-    const day = Number(body.day);
-    const access = lessonAccess(user.id).find((lesson) => lesson.day === day);
-    if (!access?.unlocked) {
-      json(res, 403, { error: "Unlocks tomorrow" });
-      return true;
-    }
-    const state = constitutionState(user.id);
-    if (access.read) {
-      json(res, 200, { ok: true, streak: state.streak, already: true });
-      return true;
-    }
-    if (state.last_read_at && hoursBetween(nowIso(), state.last_read_at) < 24) {
-      json(res, 409, { error: "Please wait 24 hours before marking the next lesson", next_available_at: new Date(new Date(state.last_read_at).getTime() + 24 * 36e5).toISOString() });
-      return true;
-    }
-    let streak = 1;
-    if (state.last_read_at && hoursBetween(nowIso(), state.last_read_at) <= 48) streak = (state.streak || 0) + 1;
-    const longest = Math.max(state.longest_streak || 0, streak);
-    const readAt = nowIso();
-    getDb()
-      .prepare("INSERT INTO constitution_progress (user_id, day, read_at, streak, longest_streak) VALUES (?, ?, ?, ?, ?)")
-      .run(user.id, day, readAt, streak, longest);
-    getDb()
-      .prepare(
-        `INSERT INTO constitution_state (user_id, last_read_at, streak, longest_streak, last_day)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET last_read_at = excluded.last_read_at, streak = excluded.streak, longest_streak = excluded.longest_streak, last_day = excluded.last_day`
-      )
-      .run(user.id, readAt, streak, longest, day);
-    json(res, 200, { ok: true, streak, longest_streak: longest, day });
+    const result = readLesson("constitution", user, Number(body.day));
+    json(res, result.status, result.body);
     return true;
   }
 
@@ -681,6 +563,8 @@ export async function handleWorldwide(req, res) {
     }
     getDb().prepare("DELETE FROM constitution_progress WHERE user_id = ?").run(user.id);
     getDb().prepare("UPDATE constitution_state SET last_day = 0, last_read_at = NULL WHERE user_id = ?").run(user.id);
+    getDb().prepare("UPDATE course_progress SET read_at = NULL, quiz_passed = 0 WHERE course_key = 'constitution' AND user_id = ?").run(user.id);
+    getDb().prepare("UPDATE course_state SET last_day = 0, last_read_at = NULL WHERE course_key = 'constitution' AND user_id = ?").run(user.id);
     json(res, 200, { ok: true });
     return true;
   }
@@ -794,6 +678,7 @@ export async function handleWorldwide(req, res) {
     requirePermission(user, "about");
     const body = await readBody(req);
     getDb().prepare("UPDATE constitution_lessons SET key_points = ? WHERE day = ?").run(String(body.key_points || ""), Number(body.day));
+    getDb().prepare("UPDATE course_lessons SET key_points = ? WHERE course_key = 'constitution' AND day = ?").run(String(body.key_points || ""), Number(body.day));
     audit(user.id, "edit_constitution_lesson", String(body.day));
     json(res, 200, { ok: true });
     return true;

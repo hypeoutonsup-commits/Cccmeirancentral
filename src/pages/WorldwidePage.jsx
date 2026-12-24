@@ -20,12 +20,17 @@ function ShareRow({ path, title }) {
 }
 
 export function WorldwideHome() {
+  const [orderReady, setOrderReady] = useState(false);
+  useEffect(() => {
+    api("/api/courses").then((data) => setOrderReady(Boolean(data.order_of_service))).catch(() => setOrderReady(false));
+  }, []);
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial</h1>
       <Link to="/worldwide/documents" className="card block min-h-12 p-4">Documents</Link>
       <Link to="/worldwide/facts" className="card block min-h-12 p-4">Facts You Should Know</Link>
       <Link to="/worldwide/constitution" className="card block min-h-12 p-4">Constitution lessons</Link>
+      {orderReady && <Link to="/worldwide/order-of-service" className="card block min-h-12 p-4">Order of Service lessons</Link>}
       <Link to="/worldwide/about" className="card block min-h-12 p-4">About Us</Link>
     </div>
   );

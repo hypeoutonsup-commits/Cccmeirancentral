@@ -210,6 +210,7 @@ function Shell() {
             <Route path="/worldwide/documents/:id" element={<DocumentReader />} />
             <Route path="/worldwide/facts" element={<FactsPage />} />
             <Route path="/worldwide/constitution" element={<ConstitutionPage />} />
+            <Route path="/worldwide/order-of-service" element={<ConstitutionPage course="order_of_service" />} />
             <Route path="/worldwide/about" element={<CelestialAbout />} />
             <Route path="/hall-of-fame" element={<HallOfFamePage />} />
             <Route path="/settings" element={<SettingsPage />} />

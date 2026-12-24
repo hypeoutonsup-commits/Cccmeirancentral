@@ -65,6 +65,11 @@ export default function AdminPage() {
   const [contests, setContests] = useState([]);
   const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
   const [practiceMix, setPracticeMix] = useState({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
+  const [biblePercent, setBiblePercent] = useState(70);
+  const [questionClause, setQuestionClause] = useState("");
+  const [orderLessons, setOrderLessons] = useState([]);
+  const [orderForm, setOrderForm] = useState({ title: "", body: "", clause_from: "", clause_to: "" });
+  const [attachForm, setAttachForm] = useState({ question_id: "", day: "" });
   const [questions, setQuestions] = useState([]);
   const [questionTotals, setQuestionTotals] = useState([]);
   const [questionSearch, setQuestionSearch] = useState("");
@@ -108,6 +113,7 @@ export default function AdminPage() {
     if (can("about")) {
       setAbout(await api("/api/about"));
       setWorldwide(await api("/api/admin/worldwide"));
+      setOrderLessons((await api("/api/admin/courses/order_of_service")).lessons || []);
     }
     if (can("birthdays")) {
       const birthdayData = await api("/api/admin/birthdays");
@@ -118,6 +124,7 @@ export default function AdminPage() {
       const data = await api("/api/admin/contests");
       setContests(data.contests || []);
       setPracticeMix({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0, ...(data.practice_mix || {}) });
+      setBiblePercent(data.bible_percent ?? 70);
       setFlags(data.flags || []);
       setHall(data.hall || []);
       const bank = await api("/api/admin/questions");
@@ -318,6 +325,36 @@ export default function AdminPage() {
                   <button type="submit" className="btn-primary">Save key points</button>
                 </form>
               ))}
+              <h2 className="font-medium">Order of Service lessons</h2>
+              <form className="card space-y-2 p-4" onSubmit={(event) => {
+                event.preventDefault();
+                run(() => api("/api/admin/courses/order_of_service/lesson", { method: "POST", body: orderForm }), "Saved").then(() => api("/api/admin/courses/order_of_service").then((data) => setOrderLessons(data.lessons || [])));
+              }}>
+                <Field id="order-title" label="Title"><input id="order-title" className="min-h-11 w-full rounded-xl border px-3" value={orderForm.title} onChange={(e) => setOrderForm({ ...orderForm, title: e.target.value })} /></Field>
+                <Field id="order-body" label="Text"><textarea id="order-body" className="min-h-28 w-full rounded-xl border p-3" value={orderForm.body} onChange={(e) => setOrderForm({ ...orderForm, body: e.target.value })} /></Field>
+                <Field id="order-from" label="First section number, optional"><input id="order-from" className="min-h-11 w-full rounded-xl border px-3" value={orderForm.clause_from} onChange={(e) => setOrderForm({ ...orderForm, clause_from: e.target.value })} inputMode="numeric" /></Field>
+                <Field id="order-to" label="Last section number, optional"><input id="order-to" className="min-h-11 w-full rounded-xl border px-3" value={orderForm.clause_to} onChange={(e) => setOrderForm({ ...orderForm, clause_to: e.target.value })} inputMode="numeric" /></Field>
+                <button type="submit" className="btn-primary">Add lesson</button>
+              </form>
+              {orderLessons.map((lesson, index) => (
+                <article key={lesson.day} className="card space-y-2 p-4">
+                  <p className="font-medium">Day {lesson.day}: {lesson.title}</p>
+                  <button type="button" className="btn-secondary" disabled={index === 0} onClick={() => {
+                    const order = orderLessons.map((item) => item.day);
+                    [order[index - 1], order[index]] = [order[index], order[index - 1]];
+                    run(() => api("/api/admin/courses/order_of_service/reorder", { method: "POST", body: { order } })).then(() => api("/api/admin/courses/order_of_service").then((data) => setOrderLessons(data.lessons || [])));
+                  }}>Move up</button>
+                  <button type="button" className="btn-secondary" onClick={() => setOrderForm({ day: lesson.day, title: lesson.title, body: lesson.body, clause_from: lesson.clause_from || "", clause_to: lesson.clause_to || "" })}>Edit</button>
+                </article>
+              ))}
+              <form className="card space-y-2 p-4" onSubmit={(event) => {
+                event.preventDefault();
+                run(() => api("/api/admin/courses/order_of_service/attach", { method: "POST", body: attachForm }), "Question attached");
+              }}>
+                <Field id="attach-question" label="Question id"><input id="attach-question" className="min-h-11 w-full rounded-xl border px-3" value={attachForm.question_id} onChange={(e) => setAttachForm({ ...attachForm, question_id: e.target.value })} /></Field>
+                <Field id="attach-day" label="Lesson day"><input id="attach-day" className="min-h-11 w-full rounded-xl border px-3" value={attachForm.day} onChange={(e) => setAttachForm({ ...attachForm, day: e.target.value })} inputMode="numeric" /></Field>
+                <button type="submit" className="btn-primary">Attach question</button>
+              </form>
             </div>
           )}
 
@@ -404,14 +441,13 @@ export default function AdminPage() {
                 ))}
                 <button type="submit" className="btn-primary">Save contest</button>
               </form>
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { practice_mix: practiceMix } })); }}>
-                <h2 className="font-medium">Practice topic mix</h2>
-                {["bible", "ccc_hymns", "ccc_constitution", "ccc_history"].map((topic) => (
-                  <Field key={topic} id={`practice-${topic}`} label={`Practice ${topic} percent`}>
-                    <input id={`practice-${topic}`} className="min-h-11 w-full rounded-xl border px-3" value={practiceMix[topic] ?? 0} onChange={(e) => setPracticeMix({ ...practiceMix, [topic]: Number(e.target.value) })} />
-                  </Field>
-                ))}
-                <button type="submit" className="btn-primary">Save practice mix</button>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { bible_percent: biblePercent } })); }}>
+                <h2 className="font-medium">Settings</h2>
+                <Field id="bible-percent" label="Bible percent">
+                  <input id="bible-percent" className="min-h-11 w-full rounded-xl border px-3" value={biblePercent} onChange={(e) => setBiblePercent(e.target.value)} inputMode="numeric" />
+                </Field>
+                <p className="text-sm">The rest is split equally among the other topics that have approved questions. Default is 70.</p>
+                <button type="submit" className="btn-primary">Save settings</button>
               </form>
               {contests.map((contest) => (
                 <article key={contest.id} className="card space-y-2 p-4">
@@ -442,7 +478,7 @@ export default function AdminPage() {
                 <button type="button" className="btn-secondary" onClick={() => api("/api/admin/questions/preview", { method: "POST", body: { text: importText } }).then(setImportPreview).catch((error) => say(`Could not save: ${error.message}`))}>Preview</button>
                 {importPreview && (
                   <div>
-                    <p>{importPreview.count} questions</p>
+                    <p>{importPreview.summary || `${importPreview.count} questions`}</p>
                     {(importPreview.errors || []).map((error) => <p key={`${error.line}-${error.error}`} className="text-sm text-[var(--danger)]">Line {error.line}: {error.error}</p>)}
                   </div>
                 )}
@@ -452,12 +488,13 @@ export default function AdminPage() {
                 event.preventDefault();
                 const phrase = questionSearch.trim();
                 const lesson = questionLesson.trim();
-                if (!phrase && !lesson) {
+                const clause = questionClause.trim();
+                if (!phrase && !lesson && !clause) {
                   setQuestions([]);
                   return;
                 }
                 try {
-                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ""}`);
+                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ""}${clause ? `&clause=${encodeURIComponent(clause)}` : ""}`);
                   setQuestions(bank.questions || []);
                   setQuestionTotals(bank.totals || questionTotals);
                 } catch (error) {
@@ -469,6 +506,9 @@ export default function AdminPage() {
                 </Field>
                 <Field id="question-lesson" label="Lesson number">
                   <input id="question-lesson" className="min-h-11 w-full rounded-xl border px-3" value={questionLesson} onChange={(e) => setQuestionLesson(e.target.value)} inputMode="numeric" />
+                </Field>
+                <Field id="question-clause" label="Clause number">
+                  <input id="question-clause" className="min-h-11 w-full rounded-xl border px-3" value={questionClause} onChange={(e) => setQuestionClause(e.target.value)} inputMode="numeric" />
                 </Field>
                 <button type="submit" className="btn-secondary">Search</button>
               </form>
@@ -487,12 +527,15 @@ export default function AdminPage() {
                       <Field id="edit-lesson" label="Lesson number">
                         <input id="edit-lesson" className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion.lesson_day || ""} onChange={(e) => setEditingQuestion({ ...editingQuestion, lesson_day: e.target.value })} inputMode="numeric" />
                       </Field>
+                      <Field id="edit-clause" label="Clause number">
+                        <input id="edit-clause" className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion.clause_number || ""} onChange={(e) => setEditingQuestion({ ...editingQuestion, clause_number: e.target.value })} inputMode="numeric" />
+                      </Field>
                       <button type="submit" className="btn-primary">Save</button>
                     </form>
                   ) : (
                     <>
                       <p className="font-medium">{question.question}</p>
-                      <p className="text-sm">{question.topic} · difficulty {question.difficulty}{question.lesson_day ? ` · lesson ${question.lesson_day}` : ""}{question.hidden_at ? " · hidden" : ""}</p>
+                      <p className="text-sm">{question.topic} · difficulty {question.difficulty}{question.lesson_day ? ` · lesson ${question.lesson_day}` : ""}{question.clause_number ? ` · clause ${question.clause_number}` : ""}{question.hidden_at ? " · hidden" : ""}</p>
                       <p className="text-sm">A. {question.option_a}</p>
                       <p className="text-sm">B. {question.option_b}</p>
                       <p className="text-sm">C. {question.option_c}</p>

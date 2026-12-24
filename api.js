@@ -29,6 +29,8 @@ import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsF
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
+import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
+import { handleCourses, syncConstitutionCourse } from "./courses.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -269,14 +271,13 @@ function dailyStatus(user) {
       server_now: serverNow,
     };
   }
-  const next = new Date(new Date(user.last_commit_at).getTime() + COOLDOWN_HOURS * 36e5).toISOString();
-  const can = hoursBetween(serverNow, user.last_commit_at) >= COOLDOWN_HOURS;
+  const can = canStartNewDay(user.last_commit_at, new Date(serverNow));
   return {
     streak_current: user.streak_current,
     streak_longest: user.streak_longest,
     total_commits: user.total_commits,
     can_commit: can,
-    next_available_at: can ? null : next,
+    next_available_at: can ? null : nextMidnightIso(new Date(serverNow)),
     server_now: serverNow,
   };
 }
@@ -285,17 +286,14 @@ function commitDaily(userId) {
   return withTransaction((db) => {
     const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
     const serverNow = nowIso();
-    if (user.last_commit_at && hoursBetween(serverNow, user.last_commit_at) < COOLDOWN_HOURS) {
-      const next = new Date(new Date(user.last_commit_at).getTime() + COOLDOWN_HOURS * 36e5).toISOString();
+    if (user.last_commit_at && !canStartNewDay(user.last_commit_at, new Date(serverNow))) {
+      const next = nextMidnightIso(new Date(serverNow));
       const error = new Error("Daily Commit is locked");
       error.status = 409;
       error.body = { next_available_at: next, server_now: serverNow, ...dailyStatus(user) };
       throw error;
     }
-    let streak = 1;
-    if (user.last_commit_at && hoursBetween(serverNow, user.last_commit_at) <= STREAK_GRACE_HOURS) {
-      streak = user.streak_current + 1;
-    }
+    const streak = nextStreak(user.streak_current, user.last_commit_at, new Date(serverNow));
     const longest = Math.max(user.streak_longest, streak);
     const total = user.total_commits + 1;
     db.prepare(
@@ -516,11 +514,13 @@ export async function handleApi(req, res) {
     if (!publicApi(method, path, url)) await requireUser(req);
 
     seedGame();
-    if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide")) {
+    if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide") || path.startsWith("/api/courses") || path.startsWith("/api/admin/courses")) {
       await seedWorldwide();
+      syncConstitutionCourse();
     }
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;
+    if (await handleCourses(req, res, { requireUser, readBody })) return;
     if (await handlePart2(req, res)) return;
     if (await handlePrayer(req, res, { requireUser, readBody })) return;
 
