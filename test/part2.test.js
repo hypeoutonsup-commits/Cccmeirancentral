@@ -83,8 +83,8 @@ test("admin hymn is one shared post and download rules hold", async () => {
     body: { title: "Great is Thy faithfulness", media_url: "https://example.com/hymn.mp3", media_type: "audio" },
   });
   assert.equal(created.status, 201);
-  const hymns = await request("GET", "/api/hymns");
-  const posts = await request("GET", "/api/posts");
+  const hymns = await request("GET", "/api/hymns", { token: "member" });
+  const posts = await request("GET", "/api/posts", { token: "member" });
   assert.equal(hymns.data.hymns[0].id, created.data.id);
   assert.ok(posts.data.posts.some((post) => post.id === created.data.id && post.category === "hymn"));
 
@@ -175,7 +175,7 @@ test("fund progress uses raised amount and target", async () => {
     `INSERT INTO needs (id, title, description, goal, raised, created_by, created_at, target_amount, raised_amount, pinned)
      VALUES ('need-1', 'Hosting and Media Fund', 'Keep the site running', '10000', 0, 'admin-1', ?, 10000, 2500, 1)`
   ).run(new Date().toISOString());
-  const needs = await request("GET", "/api/needs");
+  const needs = await request("GET", "/api/needs", { token: "member" });
   assert.equal(needs.data.fund.percent, 25);
   assert.equal(needs.data.fund.raised, 2500);
   assert.equal(needs.data.fund.goal_reached, false);
@@ -192,7 +192,7 @@ test("birthday drafts use different approved verses and stay unpublished", async
   assert.equal(drafts.length, 2);
   assert.notEqual(drafts[0].verse_id, drafts[1].verse_id);
   assert.notEqual(drafts[0].wish_id, drafts[1].wish_id);
-  const posts = await request("GET", "/api/posts");
+  const posts = await request("GET", "/api/posts", { token: "member" });
   assert.equal(posts.data.posts.some((post) => String(post.body).includes("Happy birthday")), false);
 });
 
@@ -214,6 +214,24 @@ test("terms, block, and account deletion", async () => {
   assert.equal(after.display_name, "Deleted member");
   assert.equal(after.email, "");
   assert.equal(after.birth_month, null);
+});
+
+test("audio uploads count toward the monthly video allowance", async () => {
+  await request("GET", "/api/me", { token: "other" });
+  await request("POST", "/api/terms", { token: "other" });
+  const stamp = new Date().toISOString();
+  for (let i = 0; i < 5; i += 1) {
+    getDb().prepare(
+      `INSERT INTO posts (id, author_id, author_name, category, body, media_type, media_url, status, created_at)
+       VALUES (?, 'other-1', 'Other One', 'general', 'clip', 'audio', 'https://example.com/a.mp3', 'visible', ?)`
+    ).run(`audio-${i}`, stamp);
+  }
+  const blocked = await request("POST", "/api/posts", {
+    token: "other",
+    body: { body: "one more audio", media_type: "audio", media_url: "https://example.com/a.mp3" },
+  });
+  assert.equal(blocked.status, 403);
+  assert.match(blocked.data.error, /Premium/);
 });
 
 test("signup flag stays off and config does not enable payments", async () => {

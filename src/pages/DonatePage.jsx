@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 
@@ -9,7 +10,8 @@ function naira(value) {
 export default function DonatePage() {
   const { can } = useAuth();
   const isAdmin = can("needs");
-  const [activeTab, setActiveTab] = useState("Offering");
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get("tab") === "Needs" ? "Needs" : "Offering");
   const [needs, setNeeds] = useState([]);
   const [newNeed, setNewNeed] = useState({ title: "", description: "", goal: "", end_date: "" });
   const [saving, setSaving] = useState(false);

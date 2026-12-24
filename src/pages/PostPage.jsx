@@ -82,18 +82,6 @@ export default function PostPage() {
     <div className="post-page mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <button type="button" onClick={() => navigate(-1)} className="min-h-11 text-sm text-[var(--blue-700)]">Back</button>
       <PostCard post={post} onChange={load} />
-      {post.media_type === "youtube" && post.youtube_id && (
-        <iframe
-          title="YouTube video"
-          className="aspect-video w-full rounded-2xl"
-          src={`https://www.youtube.com/embed/${post.youtube_id}`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-        />
-      )}
-      {post.media_type === "video" && post.media_url && (
-        <video src={post.media_url} poster={post.thumb_url || "/poster-blue.svg"} controls className="w-full rounded-2xl" />
-      )}
       <div className="space-y-3">
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">

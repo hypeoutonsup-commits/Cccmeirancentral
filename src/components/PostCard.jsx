@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
 import { api, timeLabel } from "../apiClient";
@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
 import AmenIcon from "./AmenIcon";
+import AuthMedia from "./AuthMedia";
 
 export default function PostCard({ post, onChange }) {
   const { user, isMaster } = useAuth();
@@ -13,6 +14,20 @@ export default function PostCard({ post, onChange }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(post);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replies, setReplies] = useState([]);
+  const [replyBody, setReplyBody] = useState("");
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    setLocal(post);
+  }, [post]);
+
+  const loadReplies = async () => {
+    const data = await api(`/api/posts/${local.id}`);
+    setReplies(data.replies || []);
+    setLocal((current) => ({ ...current, replies: (data.replies || []).length }));
+  };
 
   const react = async (kind) => {
     if (!user) return alert("Please login");
@@ -84,21 +99,22 @@ export default function PostCard({ post, onChange }) {
       </button>
       {local.body && <p className="mt-3 whitespace-pre-wrap text-sm">{local.body}</p>}
       {local.media_type === "photo" && local.media_url && (
-        <Link to={`/post/${local.id}`}>
-          <img src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
-        </Link>
+        <AuthMedia src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
       )}
       {local.media_type === "audio" && local.media_url && (
-        <audio controls src={local.media_url} className="mt-3 w-full" />
+        <AuthMedia as="audio" controls src={local.media_url} className="mt-3 w-full" />
       )}
-      {(local.media_type === "video" || local.media_type === "youtube") && (
-        <Link to={`/post/${local.id}`} className="mt-3 block overflow-hidden rounded-2xl bg-[var(--blue-900)]">
-          {local.youtube_id ? (
-            <img src={`https://i.ytimg.com/vi/${local.youtube_id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover" />
-          ) : (
-            <video src={local.media_url} poster={local.thumb_url || "/poster-blue.svg"} className="aspect-video w-full" muted preload="metadata" />
-          )}
-        </Link>
+      {local.media_type === "video" && local.media_url && (
+        <AuthMedia as="video" controls src={local.media_url} poster={local.thumb_url || "/poster-blue.svg"} className="mt-3 aspect-video w-full rounded-2xl" />
+      )}
+      {local.media_type === "youtube" && local.youtube_id && (
+        <iframe
+          title={local.body || "Video"}
+          className="mt-3 aspect-video w-full rounded-2xl"
+          src={`https://www.youtube.com/embed/${local.youtube_id}`}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
       )}
       <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
         <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
@@ -107,9 +123,18 @@ export default function PostCard({ post, onChange }) {
         <button type="button" aria-label="Amen" aria-pressed={Boolean(local.liked)} onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
           <AmenIcon size={18} filled={Boolean(local.liked)} /> Amen {local.likes}
         </button>
-        <Link to={`/post/${local.id}`} className="inline-flex min-h-11 items-center gap-1 px-2">
-          <MessageCircle size={18} /> {local.replies}
-        </Link>
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center gap-1 px-2"
+          aria-expanded={replyOpen}
+          onClick={async () => {
+            const next = !replyOpen;
+            setReplyOpen(next);
+            if (next) await loadReplies().catch((error) => alert(error.message));
+          }}
+        >
+          <MessageCircle size={18} /> Reply {local.replies}
+        </button>
         <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-1 px-2">
           <Share2 size={18} /> Share
         </button>
@@ -143,6 +168,50 @@ export default function PostCard({ post, onChange }) {
         )}
       </div>
       {local.status === "hidden" && <p className="mt-2 text-xs text-[var(--muted)]">Hidden from members</p>}
+      {replyOpen && (
+        <div className="mt-3 space-y-2 border-t border-[var(--blue-100)] pt-3">
+          {replies.map((reply) => (
+            <article key={reply.id} className="rounded-2xl bg-[var(--blue-50)] p-3">
+              <p className="text-sm font-medium">{reply.author_name}</p>
+              <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
+              <p className="mt-1 text-sm">{reply.body}</p>
+            </article>
+          ))}
+          {replies.length === 0 && <p className="text-sm text-[var(--muted)]">No replies yet.</p>}
+          {user && (
+            <div>
+              <label className="sr-only" htmlFor={`reply-${local.id}`}>Write a reply</label>
+              <textarea id={`reply-${local.id}`} value={replyBody} onChange={(event) => setReplyBody(event.target.value)} placeholder="Write a reply" className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
+              <button
+                type="button"
+                disabled={sending}
+                className="btn-primary mt-2 w-full"
+                onClick={async () => {
+                  if (!replyBody.trim() || sending) return;
+                  setSending(true);
+                  try {
+                    const me = await api("/api/me");
+                    if (!me.terms_accepted) {
+                      if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                      await api("/api/terms", { method: "POST", body: {} });
+                    }
+                    await api("/api/replies", { method: "POST", body: { post_id: local.id, body: replyBody.trim() } });
+                    setReplyBody("");
+                    await loadReplies();
+                    onChange?.();
+                  } catch (error) {
+                    alert(error.message);
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                {sending ? "Sending…" : "Reply"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }

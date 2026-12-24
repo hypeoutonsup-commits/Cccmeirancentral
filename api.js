@@ -210,6 +210,12 @@ function authorRole(authorId) {
   return roleOf(author || {});
 }
 
+function protectedMedia(row, field) {
+  if (!row?.[field]) return "";
+  if (field === "thumb_url") return `/media/${row.id}/thumb`;
+  return `/media/${row.id}/view`;
+}
+
 function serializePost(row, viewer) {
   const counts = reactionCounts("post", row.id);
   const mine = viewerReactions(viewer?.id, "post", row.id);
@@ -225,8 +231,8 @@ function serializePost(row, viewer) {
     category: row.category,
     body: row.body || "",
     media_type: row.media_type,
-    media_url: row.media_url || "",
-    thumb_url: row.thumb_url || "",
+    media_url: row.youtube_id ? "" : protectedMedia(row, "media_url"),
+    thumb_url: protectedMedia(row, "thumb_url"),
     youtube_id: row.youtube_id || "",
     status: row.status,
     created_at: row.created_at,
@@ -306,7 +312,7 @@ function featuredPayload() {
         `SELECT p.*, COUNT(r.id) AS love_count
          FROM posts p
          JOIN reactions r ON r.target_type = 'post' AND r.target_id = p.id AND r.kind = 'love' AND r.created_at >= ?
-         WHERE p.status = 'visible' AND p.media_type IN (${placeholders})
+         WHERE p.status = 'visible' AND p.category = 'general' AND p.media_type IN (${placeholders})
          GROUP BY p.id
          HAVING love_count >= 1
          ORDER BY love_count DESC, p.created_at DESC
@@ -349,8 +355,8 @@ function announcementView(row) {
     body: row.body || "",
     excerpt: excerptText(row.body),
     media_type: row.media_type || "none",
-    media_url: row.media_url || "",
-    thumb_url: row.thumb_url || "",
+    media_url: row.youtube_id || !row.media_url ? "" : `/media/${row.id}/view`,
+    thumb_url: row.thumb_url ? `/media/${row.id}/thumb` : "",
     youtube_id: row.youtube_id || "",
     status: row.status || "visible",
     pinned: Boolean(row.pinned),
@@ -426,18 +432,18 @@ function newsFeedItems() {
       event_date: row.starts_at || "",
       sort_at: row.created_at,
     }));
-  const videos = getDb()
-    .prepare("SELECT * FROM posts WHERE category = 'video' AND status = 'visible'")
+  const posts = getDb()
+    .prepare("SELECT * FROM posts WHERE status = 'visible'")
     .all()
     .map((row) => ({
-      kind: "video",
+      kind: row.category === "video" ? "message" : row.category === "hymn" ? "hymn" : "post",
       id: row.id,
-      title: "The church just posted a new video",
+      title: row.body || (row.category === "video" ? "New Message" : row.category === "hymn" ? "New hymn" : "New community post"),
       body: row.body || "",
-      excerpt: row.body || "",
-      media_type: row.media_type || "video",
-      media_url: row.media_url || "",
-      thumb_url: row.thumb_url || "",
+      excerpt: excerptText(row.body || ""),
+      media_type: row.media_type || "none",
+      media_url: row.youtube_id ? "" : protectedMedia(row, "media_url"),
+      thumb_url: protectedMedia(row, "thumb_url"),
       youtube_id: row.youtube_id || "",
       pinned: false,
       created_at: row.created_at,
@@ -445,7 +451,18 @@ function newsFeedItems() {
       event_date: "",
       sort_at: row.created_at,
     }));
-  return [...announcements, ...events, ...videos].sort((a, b) => Number(b.pinned) - Number(a.pinned) || String(b.sort_at).localeCompare(String(a.sort_at)));
+  return [...announcements, ...events, ...posts].sort((a, b) => String(b.sort_at).localeCompare(String(a.sort_at)));
+}
+
+function publicApi(method, path, url) {
+  if (method === "GET" && path === "/api/config") return true;
+  if (method === "GET" && path === "/.well-known/assetlinks.json") return true;
+  if (method === "POST" && path === "/api/paystack/webhook") return true;
+  if (method === "GET" && path === "/api/contests/unsubscribe") return true;
+  if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
+  if (method === "GET" && path === "/api/practice/sponsor") return true;
+  if (method === "GET" && path.startsWith("/media/") && path.includes("/file") && url.searchParams.get("token")) return true;
+  return false;
 }
 
 function youtubeIdFrom(link) {
@@ -489,6 +506,8 @@ export async function handleApi(req, res) {
         ...flags(),
       });
     }
+
+    if (!publicApi(method, path, url)) await requireUser(req);
 
     seedGame();
     if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide")) {
@@ -704,7 +723,10 @@ export async function handleApi(req, res) {
         if (recent >= POST_LIMIT_PER_HOUR) return json(res, 429, { error: "You can post 10 times per hour" });
       }
       const mediaType = ["photo", "video", "youtube", "audio"].includes(body.media_type) ? body.media_type : "none";
-      if ((mediaType === "photo" || mediaType === "video") && !uploadAllowance(user, mediaType).allowed) {
+      if (category === "video" && mediaType !== "audio" && mediaType !== "video") {
+        return json(res, 400, { error: "A Message can be audio or video only" });
+      }
+      if ((mediaType === "photo" || mediaType === "video" || mediaType === "audio") && !uploadAllowance(user, mediaType).allowed) {
         return json(res, 403, { error: "You have reached this month's upload limit. Premium members receive a bigger allowance." });
       }
       if (mediaType !== "none" && mediaType !== "youtube" && storageProvider() === "none") {
@@ -852,22 +874,16 @@ export async function handleApi(req, res) {
       const user = await requireUser(req);
       const body = await readBody(req);
       const kind = body.kind;
-      if (kind === "audio") requirePermission(user, "hymns");
-      if (kind === "video" && !hasPermission(user, "videos") && !hasPermission(user, "hymns")) {
-        const error = new Error("Admin permission required");
-        error.status = 403;
-        throw error;
-      }
-      if (kind === "photo" && !user) return json(res, 401, { error: "Please login" });
       if (!["photo", "video", "audio"].includes(kind)) return json(res, 400, { error: "Unknown media kind" });
       const contentType = normalizeContentType(body.content_type);
       if (!allowedType(kind, contentType)) return json(res, 400, { error: "File type is not allowed" });
       const duration = Number(body.duration);
       if (kind === "video" && Number.isFinite(duration) && duration > 60) return json(res, 400, { error: "Videos can be at most 60 seconds" });
-      if (kind === "audio" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Hymn audio can be at most 20 MB" });
+      if (kind === "audio" && Number.isFinite(duration) && duration > 600) return json(res, 400, { error: "Audio can be at most 10 minutes" });
+      if (kind === "audio" && Number(body.size) > 20 * 1024 * 1024) return json(res, 400, { error: "Audio can be at most 20 MB" });
       if (kind === "photo" && Number(body.size) > 5 * 1024 * 1024) return json(res, 400, { error: "Photos can be at most 5 MB" });
       if (kind === "video" && Number(body.size) > 50 * 1024 * 1024) return json(res, 400, { error: "Videos can be at most 50 MB" });
-      if ((kind === "photo" || kind === "video") && !isAdminRole(roleOf(user))) {
+      if ((kind === "photo" || kind === "video" || kind === "audio") && !isAdminRole(roleOf(user))) {
         requireTerms(user);
         const allowance = uploadAllowance(user, kind);
         if (!allowance.allowed) {
@@ -1059,6 +1075,8 @@ export async function handleApi(req, res) {
       const row = getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
       if (!row) return json(res, 404, { error: "Announcement not found" });
       const body = await readBody(req);
+      if (String(body.media_url || "").startsWith("/media/")) body.media_url = row.media_url;
+      if (String(body.thumb_url || "").startsWith("/media/")) body.thumb_url = row.thumb_url;
       const next = {
         title: body.title === undefined ? row.title : body.title,
         body: body.body === undefined ? row.body : body.body,
@@ -1105,10 +1123,15 @@ export async function handleApi(req, res) {
       const user = await requireUser(req);
       requirePermission(user, "videos");
       const body = await readBody(req);
-      const youtubeId = body.youtube_url ? youtubeIdFrom(body.youtube_url) : null;
-      if (body.youtube_url && !youtubeId) return json(res, 400, { error: "Paste a valid YouTube link" });
-      if (!youtubeId && !body.media_url) return json(res, 400, { error: "Add a video file or a YouTube link" });
-      if (!youtubeId && storageProvider() === "none") {
+      if (body.youtube_url || body.youtube_id || (body.media_type && !["audio", "video"].includes(body.media_type))) {
+        return json(res, 400, { error: "A Message can be audio or video only" });
+      }
+      const mediaType = body.media_type === "audio" ? "audio" : body.media_url ? "video" : "";
+      if (mediaType !== "audio" && mediaType !== "video") {
+        return json(res, 400, { error: "A Message can be audio or video only" });
+      }
+      if (!body.media_url) return json(res, 400, { error: "Add an audio or video file" });
+      if (storageProvider() === "none") {
         return json(res, 503, { error: "Photo and video uploads will be available soon." });
       }
       const id = crypto.randomUUID();
@@ -1123,14 +1146,14 @@ export async function handleApi(req, res) {
           user.display_name || "Member",
           user.photo_url || "",
           String(body.body || "").slice(0, 1000),
-          youtubeId ? "youtube" : "video",
-          youtubeId ? "" : body.media_url,
+          mediaType,
+          body.media_url,
           body.thumb_url || "",
-          youtubeId || "",
+          "",
           nowIso()
         );
-      audit(user.id, "create_video", id);
-      notifyMembers("admin_media", "A new parish video is available");
+      audit(user.id, "create_message", id);
+      notifyMembers("admin_media", "A new Message is available");
       return json(res, 201, { post: serializePost(getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id), user) });
     }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, timeLabel } from "../apiClient";
+import AuthMedia from "../components/AuthMedia";
 
 export default function AnnouncementPage() {
   const { id } = useParams();
@@ -23,9 +24,9 @@ export default function AnnouncementPage() {
         <h1 className="text-lg font-semibold text-[var(--blue-700)]">{item.title}</h1>
         <p className="mt-1 text-xs text-[var(--muted)]">{timeLabel(item.created_at)}</p>
         {item.body && <p className="mt-3 whitespace-pre-wrap text-sm">{item.body}</p>}
-        {item.media_type === "photo" && item.media_url && <img src={item.media_url} alt="" className="mt-3 w-full rounded-xl" />}
+        {item.media_type === "photo" && item.media_url && <AuthMedia src={item.media_url} alt="" className="mt-3 w-full rounded-xl" />}
         {item.media_type === "video" && item.media_url && (
-          <video src={item.media_url} poster={item.thumb_url || "/poster-blue.svg"} controls className="mt-3 w-full rounded-xl" />
+          <AuthMedia as="video" src={item.media_url} poster={item.thumb_url || "/poster-blue.svg"} controls className="mt-3 w-full rounded-xl" />
         )}
         {item.media_type === "youtube" && item.youtube_id && (
           <iframe

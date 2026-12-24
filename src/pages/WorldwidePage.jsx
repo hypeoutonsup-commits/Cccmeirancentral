@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../apiClient";
+import { openAuthFile, useAuthUrl } from "../components/AuthMedia";
 
 function ShareRow({ path, title }) {
   const url = `${window.location.origin}${path}`;
@@ -21,7 +22,7 @@ function ShareRow({ path, title }) {
 export function WorldwideHome() {
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial Worldwide</h1>
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial</h1>
       <Link to="/worldwide/documents" className="card block min-h-12 p-4">Documents</Link>
       <Link to="/worldwide/facts" className="card block min-h-12 p-4">Facts You Should Know</Link>
       <Link to="/worldwide/constitution" className="card block min-h-12 p-4">Constitution lessons</Link>
@@ -37,7 +38,7 @@ export function DocumentsPage() {
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">Documents</h1>
-      <ShareRow path="/worldwide/documents" title="Celestial Worldwide documents" />
+      <ShareRow path="/worldwide/documents" title="Celestial documents" />
       {documents.map((doc) => (
         <article key={doc.id} className="card space-y-2 p-4">
           <h2 className="font-semibold">{doc.title}</h2>
@@ -45,7 +46,7 @@ export function DocumentsPage() {
           {doc.readable ? (
             <div className="flex flex-wrap gap-2">
               <Link to={`/worldwide/documents/${doc.id}`} className="btn-primary">Read</Link>
-              {doc.download_path && <a className="btn-secondary" href={doc.download_path}>Download</a>}
+              {doc.download_path && <button type="button" className="btn-secondary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>}
             </div>
           ) : (
             <a className="btn-primary" href={doc.source_url}>Open on celestialchurch.com</a>
@@ -61,6 +62,7 @@ export function DocumentsPage() {
 export function DocumentReader() {
   const { id } = useParams();
   const [doc, setDoc] = useState(null);
+  const fileUrl = useAuthUrl(doc?.kind === "pdf" ? doc.download_path || "" : "");
   useEffect(() => {
     api(`/api/worldwide/documents/${id}`).then((data) => setDoc(data.document)).catch(() => setDoc(null));
   }, [id]);
@@ -69,8 +71,8 @@ export function DocumentReader() {
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <Link to="/worldwide/documents" className="btn-secondary">Back</Link>
       <h1 className="text-xl font-semibold">{doc.title}</h1>
-      {doc.kind === "pdf" && doc.download_path && (
-        <iframe title={doc.title} src={doc.download_path} className="h-[70vh] w-full rounded-xl border" />
+      {doc.kind === "pdf" && fileUrl && (
+        <iframe title={doc.title} src={fileUrl} className="h-[70vh] w-full rounded-xl border" />
       )}
       {doc.body_text && <div className="card whitespace-pre-wrap p-4 text-base leading-7">{doc.body_text}</div>}
       <p className="text-sm">{doc.source_credit}</p>

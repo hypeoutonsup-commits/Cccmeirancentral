@@ -92,21 +92,31 @@ test("members cannot post admin videos or hymns", async () => {
   assert.equal(event.status, 403);
 });
 
-test("admin youtube video is one shared post", async () => {
+test("admin message is one shared post and rejects other file types", async () => {
   await request("GET", "/api/me", { token: "admin" });
   grantAdmin("admin-1", "admin@example.com");
-  const created = await request("POST", "/api/videos", {
+  const rejected = await request("POST", "/api/videos", {
     token: "admin",
     body: { youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", body: "Sunday clip" },
   });
-  assert.equal(created.status, 201);
-  const videos = await request("GET", "/api/posts?category=video");
-  const posts = await request("GET", "/api/posts");
-  assert.equal(videos.data.posts[0].id, created.data.post.id);
-  assert.ok(posts.data.posts.some((post) => post.id === created.data.post.id));
+  assert.equal(rejected.status, 400);
+  const photo = await request("POST", "/api/videos", {
+    token: "admin",
+    body: { media_type: "photo", media_url: "https://example.com/clip.jpg", body: "Not a message" },
+  });
+  assert.equal(photo.status, 400);
+  getDb().prepare(
+    `INSERT INTO posts (id, author_id, author_name, category, body, media_type, media_url, status, created_at)
+     VALUES ('message-1', 'admin-1', 'Admin One', 'video', 'Sunday clip', 'video', 'https://example.com/clip.mp4', 'visible', ?)`
+  ).run(new Date().toISOString());
+  const videos = await request("GET", "/api/posts?category=video", { token: "member" });
+  const posts = await request("GET", "/api/posts", { token: "member" });
+  assert.equal(videos.data.posts[0].id, "message-1");
+  assert.ok(posts.data.posts.some((post) => post.id === "message-1"));
+  assert.equal(videos.data.posts[0].media_url, "/media/message-1/view");
   const report = await request("POST", "/api/reports", {
     token: "member",
-    body: { target_type: "post", target_id: created.data.post.id, reason: "spam" },
+    body: { target_type: "post", target_id: "message-1", reason: "spam" },
   });
   assert.equal(report.status, 403);
 });
@@ -130,7 +140,9 @@ test("ten reports hide a member post and only master can delete", async () => {
     assert.equal(report.status, 200);
   }
 
-  const hidden = await request("GET", `/api/posts/${postId}`);
+  const loggedOut = await request("GET", `/api/posts/${postId}`);
+  assert.equal(loggedOut.status, 401);
+  const hidden = await request("GET", `/api/posts/${postId}`, { token: "member" });
   assert.equal(hidden.status, 404);
   const adminView = await request("GET", `/api/posts/${postId}`, { token: "admin" });
   assert.equal(adminView.status, 200);
@@ -141,7 +153,7 @@ test("ten reports hide a member post and only master can delete", async () => {
     body: { target_type: "post", target_id: postId },
   });
   assert.equal(restored.status, 200);
-  const visible = await request("GET", `/api/posts/${postId}`);
+  const visible = await request("GET", `/api/posts/${postId}`, { token: "member" });
   assert.equal(visible.status, 200);
 
   const adminDelete = await request("POST", "/api/admin/delete", {
@@ -156,17 +168,23 @@ test("ten reports hide a member post and only master can delete", async () => {
   assert.equal(masterDelete.status, 200);
 });
 
-test("love on a video can feature it", async () => {
-  const videos = await request("GET", "/api/posts?category=video");
-  const videoId = videos.data.posts[0].id;
+test("love on a community video can feature it and message posts are never featured", async () => {
+  getDb().prepare(
+    `INSERT INTO posts (id, author_id, author_name, category, body, media_type, media_url, status, created_at)
+     VALUES ('community-video', 'member-1', 'Member One', 'general', 'Hall clip', 'video', 'https://example.com/hall.mp4', 'visible', ?)`
+  ).run(new Date().toISOString());
   const love = await request("POST", "/api/reactions", {
     token: "member",
-    body: { target_type: "post", target_id: videoId, kind: "love" },
+    body: { target_type: "post", target_id: "community-video", kind: "love" },
   });
   assert.equal(love.status, 200);
   assert.equal(love.data.loves, 1);
-  const featured = await request("GET", "/api/featured");
-  assert.equal(featured.data.video.id, videoId);
+  await request("POST", "/api/reactions", {
+    token: "member",
+    body: { target_type: "post", target_id: "message-1", kind: "love" },
+  });
+  const featured = await request("GET", "/api/featured", { token: "member" });
+  assert.equal(featured.data.video.id, "community-video");
   assert.equal(featured.data.photo, null);
 });
 
@@ -195,7 +213,7 @@ test("uploads stay unavailable when storage provider is none", async () => {
   assert.equal(presign.status, 503);
 });
 
-test("home news feed shows admin announcements and events only", async () => {
+test("home news feed includes posts, messages, hymns, announcements and events", async () => {
   await request("GET", "/api/me", { token: "member" });
   await request("GET", "/api/me", { token: "admin" });
   await request("GET", "/api/me", { token: "master" });
@@ -224,22 +242,24 @@ test("home news feed shows admin announcements and events only", async () => {
   const event = await request("POST", "/api/events", { token: "admin", body: { title: "Harvest", body: "Bring fruit", starts_at: "2026-12-25" } });
   assert.equal(event.status, 201);
 
-  const feed = await request("GET", "/api/news?limit=5");
+  const feed = await request("GET", "/api/news?limit=20", { token: "member" });
   assert.equal(feed.status, 200);
   assert.ok(feed.data.items.some((item) => item.kind === "announcement" && item.title === "Service change"));
   assert.ok(feed.data.items.some((item) => item.kind === "event" && item.title === "Harvest" && item.event_date === "2026-12-25"));
-  assert.equal(feed.data.items.some((item) => item.kind === "post" || String(item.body || "").includes("Member post")), false);
-  assert.equal(feed.data.items.some((item) => String(item.title || "").includes("Hymn post") || String(item.body || "").includes("Hymn post")), false);
-  assert.ok(feed.data.items.some((item) => item.kind === "video" && item.title === "The church just posted a new video"));
+  assert.ok(feed.data.items.some((item) => item.kind === "post" && String(item.body || "").includes("Member post must stay off Home")));
+  assert.ok(feed.data.items.some((item) => item.kind === "hymn" && String(item.title || "").includes("Hymn post")));
+  assert.ok(feed.data.items.some((item) => item.kind === "message" && item.id === "message-1"));
+  const newest = feed.data.items.map((item) => item.sort_at || item.created_at);
+  assert.deepEqual(newest, [...newest].sort((a, b) => String(b).localeCompare(String(a))));
   assert.equal(JSON.stringify(feed.data).includes("@"), false);
 
-  const detail = await request("GET", `/api/announcements/${created.data.id}`);
+  const detail = await request("GET", `/api/announcements/${created.data.id}`, { token: "member" });
   assert.equal(detail.status, 200);
   assert.equal(detail.data.announcement.youtube_id, "dQw4w9WgXcQ");
 
   const hidden = await request("PATCH", `/api/announcements/${created.data.id}`, { token: "admin", body: { status: "hidden", pinned: true } });
   assert.equal(hidden.status, 200);
-  const publicList = await request("GET", "/api/announcements");
+  const publicList = await request("GET", "/api/announcements", { token: "member" });
   assert.equal(publicList.data.announcements.some((item) => item.id === created.data.id), false);
 
   const memberDelete = await request("DELETE", `/api/announcements/${created.data.id}`, { token: "admin" });
@@ -266,7 +286,7 @@ test("events-only admin cannot use other admin endpoints", async () => {
   assert.equal(event.status, 201);
   const announcement = await request("POST", "/api/announcements", { token: "admin", body: { title: "Nope", body: "No" } });
   assert.equal(announcement.status, 403);
-  const video = await request("POST", "/api/videos", { token: "admin", body: { youtube_url: "https://youtu.be/dQw4w9WgXcQ" } });
+  const video = await request("POST", "/api/videos", { token: "admin", body: { media_type: "video", media_url: "https://example.com/clip.mp4" } });
   assert.equal(video.status, 403);
   grantAdmin("admin-1", "admin@example.com");
 });
@@ -312,7 +332,7 @@ test("community posts since returns only newer posts", async () => {
   const before = new Date(Date.now() - 1000).toISOString();
   await request("POST", "/api/terms", { token: "member" });
   const created = await request("POST", "/api/posts", { token: "member", body: { body: "Live post" } });
-  const live = await request("GET", `/api/posts?since=${encodeURIComponent(before)}`);
+  const live = await request("GET", `/api/posts?since=${encodeURIComponent(before)}`, { token: "member" });
   assert.ok(live.data.posts.some((post) => post.id === created.data.post.id));
 });
 
@@ -372,4 +392,15 @@ test("video presign allows a missing duration and rejects a long video", async (
     }
     process.env.STORAGE_PROVIDER = "none";
   }
+});
+
+test("logged out visitors cannot read parish content or media", async () => {
+  for (const path of ["/api/posts", "/api/news", "/api/featured", "/api/home", "/api/hymns", "/api/events", "/api/needs", "/api/announcements", "/api/worldwide/documents", "/media/message-1/view"]) {
+    const response = await request("GET", path);
+    assert.equal(response.status, 401, path);
+  }
+  const upload = await request("POST", "/api/posts", { body: { body: "Nope" } });
+  assert.equal(upload.status, 401);
+  const practice = await request("POST", "/api/practice/start", { body: { guest_id: "guest-open" } });
+  assert.equal(practice.status, 200);
 });

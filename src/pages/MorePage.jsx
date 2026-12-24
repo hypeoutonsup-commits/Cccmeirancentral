@@ -6,13 +6,16 @@ export default function MorePage() {
   const { isAdmin } = useAuth();
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
-      <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
-      <Link to="/profile" className="card block min-h-11 p-4">Profile & Achievements</Link>
+      <Link to="/game" className="card block min-h-11 p-4">Game</Link>
+      <Link to="/community?tab=Message" className="card block min-h-11 p-4">Message</Link>
+      <Link to="/community?tab=Events" className="card block min-h-11 p-4">Events</Link>
+      <Link to="/donate?tab=Needs" className="card block min-h-11 p-4">Needs</Link>
+      <Link to="/about" className="card block min-h-11 p-4">About Us (Meiran Central Parish)</Link>
+      <Link to="/profile" className="card block min-h-11 p-4">Profile</Link>
       <Link to="/premium" className="card block min-h-11 p-4">Premium</Link>
-      <Link to="/worldwide" className="card block min-h-11 p-4">Celestial Worldwide</Link>
+      <Link to="/settings" className="card block min-h-11 p-4">Settings</Link>
+      <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
       <Link to="/hall-of-fame" className="card block min-h-11 p-4">Hall of Fame</Link>
-      <Link to="/about" className="card block min-h-11 p-4">About Us</Link>
-      <Link to="/settings" className="card block min-h-11 p-4">Notification settings</Link>
       <Link to="/contact" className="card block min-h-11 p-4">Contact Us</Link>
       <Link to="/terms" className="card block min-h-11 p-4">Terms of Use</Link>
       <Link to="/guidelines" className="card block min-h-11 p-4">Community Guidelines</Link>

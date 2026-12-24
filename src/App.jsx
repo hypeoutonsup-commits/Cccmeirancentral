@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, Link, useNavigate } from "react-router-dom";
-import { Home, Users, Trophy, Heart, MoreHorizontal, Bell } from "lucide-react";
+import { Home, Users, Globe, Heart, MoreHorizontal, Bell } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import HomePage from "./pages/HomePage";
 import CommunityPage from "./pages/CommunityPage";
@@ -31,7 +31,7 @@ import HallOfFamePage from "./pages/HallOfFamePage";
 const links = [
   { to: "/", label: "Home", icon: Home },
   { to: "/community", label: "Community", icon: Users },
-  { to: "/game", label: "Game", icon: Trophy },
+  { to: "/worldwide", label: "Celestial", icon: Globe },
   { to: "/donate", label: "Donate", icon: Heart },
   { to: "/more", label: "More", icon: MoreHorizontal },
 ];
@@ -184,7 +184,7 @@ function Shell() {
           </div>
         )}
         <main id="main" className="app-content">
-          {!user && !["/login", "/game", "/terms", "/guidelines", "/privacy", "/delete-account", "/welcome"].includes(location.pathname) ? (
+          {!user && !["/login", "/game"].includes(location.pathname) ? (
             <LoginGate />
           ) : (
           <Routes>

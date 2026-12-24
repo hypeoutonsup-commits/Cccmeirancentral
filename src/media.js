@@ -2,6 +2,7 @@ import { api } from "./apiClient";
 
 const PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mov", "video/x-quicktime"]);
+const AUDIO_TYPES = new Set(["audio/mpeg", "audio/mp4", "audio/aac", "audio/x-m4a", "audio/m4a"]);
 
 export async function loadUploadConfig() {
   return api("/api/config");
@@ -31,18 +32,40 @@ export function contentTypeFor(file, kind) {
     if (ext === "mov") return "video/quicktime";
     if (ext === "webm") return "video/webm";
   }
-  if (kind === "audio") return "audio/mpeg";
+  if (kind === "audio") {
+    if (ext === "mp3") return "audio/mpeg";
+    if (ext === "m4a") return "audio/mp4";
+    if (ext === "aac") return "audio/aac";
+    return "audio/mpeg";
+  }
   return "";
+}
+
+export function kindFromFile(file) {
+  const type = String(file?.type || "").toLowerCase();
+  const ext = extensionOf(file);
+  if (type.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "heic", "heif"].includes(ext)) return "photo";
+  if (type.startsWith("audio/") || ["mp3", "m4a", "aac"].includes(ext)) return "audio";
+  if (type.startsWith("video/") || ["mp4", "mov", "webm", "m4v"].includes(ext)) return "video";
+  return "";
+}
+
+export function formatBytes(size) {
+  const value = Number(size) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function fileProblem(file, kind) {
   if (!file) return "Choose a file first";
   if (kind === "photo" && file.size > 5 * 1024 * 1024) return "Photos can be at most 5 MB";
   if (kind === "video" && file.size > 50 * 1024 * 1024) return "Videos can be at most 50 MB";
-  if (kind === "audio" && file.size > 20 * 1024 * 1024) return "Hymn audio can be at most 20 MB";
+  if (kind === "audio" && file.size > 20 * 1024 * 1024) return "Audio can be at most 20 MB";
   const type = contentTypeFor(file, kind);
   if (kind === "photo" && !PHOTO_TYPES.has(type)) return "Photos must be JPG, PNG, WEBP, or HEIC";
   if (kind === "video" && !VIDEO_TYPES.has(type)) return "Videos must be MP4, MOV, or WEBM";
+  if (kind === "audio" && !AUDIO_TYPES.has(type)) return "Audio must be MP3, M4A, or AAC";
   return "";
 }
 
@@ -90,6 +113,31 @@ export async function readVideoDuration(file) {
   const detached = await readDurationOnce(file, false);
   if (detached != null) return detached;
   return readDurationOnce(file, true);
+}
+
+export async function readAudioDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const audio = document.createElement("audio");
+    audio.preload = "metadata";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 4000);
+    audio.onloadedmetadata = () => {
+      clearTimeout(timer);
+      finish(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
+    };
+    audio.onerror = () => {
+      clearTimeout(timer);
+      finish(null);
+    };
+    audio.src = url;
+  });
 }
 
 export async function capturePoster(file) {
@@ -181,6 +229,10 @@ export async function uploadFile(file, kind, onProgress) {
   if (kind === "video") {
     duration = await readVideoDuration(file);
     if (duration != null && duration > 60) throw new Error("Videos can be at most 60 seconds");
+  }
+  if (kind === "audio") {
+    duration = await readAudioDuration(file);
+    if (duration != null && duration > 600) throw new Error("Audio can be at most 10 minutes");
   }
   const contentType = contentTypeFor(file, kind);
   const signed = await api("/api/media/presign", {

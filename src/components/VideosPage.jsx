@@ -5,7 +5,8 @@ import AmenIcon from "./AmenIcon";
 import { downloadMedia } from "../download";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
-import { loadUploadConfig, uploadFile, capturePoster } from "../media";
+import { loadUploadConfig, uploadFile, capturePoster, fileProblem, kindFromFile } from "../media";
+import AuthMedia from "./AuthMedia";
 
 function VideoSlide({ post, active, dataSaver, onReply, user }) {
   const videoRef = useRef(null);
@@ -21,7 +22,7 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
       video.pause();
       setPlaying(false);
     }
-  }, [active, dataSaver, post.media_type]);
+  }, [active, dataSaver, post.media_type, post.media_url]);
 
   const toggle = () => {
     const video = videoRef.current;
@@ -46,7 +47,7 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
         {post.media_type === "youtube" ? (
           active ? (
             <iframe
-              title={post.body || "Parish video"}
+              title={post.body || "Message"}
               className="h-full w-full"
               src={`https://www.youtube.com/embed/${post.youtube_id}?autoplay=${dataSaver ? 0 : 1}&mute=1&playsinline=1`}
               allow="autoplay; encrypted-media; picture-in-picture"
@@ -55,9 +56,14 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
           ) : (
             <img src={`https://i.ytimg.com/vi/${post.youtube_id}/hqdefault.jpg`} alt="" className="h-full w-full object-cover" />
           )
+        ) : post.media_type === "audio" ? (
+          <div className="flex h-full items-center bg-[var(--blue-900)] p-6">
+            <AuthMedia as="audio" controls src={post.media_url} className="w-full" />
+          </div>
         ) : (
-          <video
-            ref={videoRef}
+          <AuthMedia
+            as="video"
+            mediaRef={videoRef}
             src={post.media_url}
             poster={post.thumb_url || "/poster-blue.svg"}
             className="h-full w-full object-cover"
@@ -66,9 +72,14 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
             loop
             preload={active ? "auto" : "metadata"}
             onClick={toggle}
+            onLoadedData={() => {
+              const video = videoRef.current;
+              if (!video || post.media_type !== "video") return;
+              if (active && !dataSaver) video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+            }}
           />
         )}
-        {!playing && post.media_type !== "youtube" && (
+        {!playing && post.media_type === "video" && (
           <button type="button" onClick={toggle} className="absolute inset-0 m-auto h-14 w-14 rounded-full bg-[var(--blue-700)] text-white">Play</button>
         )}
         <div className="absolute bottom-6 left-4 right-16 text-white">
@@ -85,7 +96,7 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
           )}
           {post.can_report && (
             <button type="button" onClick={() => {
-              const reason = window.prompt("Why are you reporting this video?");
+              const reason = window.prompt("Why are you reporting this Message?");
               if (reason) api("/api/reports", { method: "POST", body: { target_type: "post", target_id: post.id, reason } }).catch((error) => alert(error.message));
             }} className="flex min-h-11 min-w-11 flex-col items-center text-xs"><Flag size={22} />Report</button>
           )}
@@ -95,7 +106,7 @@ function VideoSlide({ post, active, dataSaver, onReply, user }) {
   );
 }
 
-export default function VideosPage() {
+export default function MessagePage() {
   const { can, user } = useAuth();
   const isAdmin = can("videos");
   const [posts, setPosts] = useState([]);
@@ -103,7 +114,6 @@ export default function VideosPage() {
   const [replyPost, setReplyPost] = useState(null);
   const [replyBody, setReplyBody] = useState("");
   const [sending, setSending] = useState(false);
-  const [youtube, setYoutube] = useState("");
   const [caption, setCaption] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
@@ -146,36 +156,27 @@ export default function VideosPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [posts, activeId]);
 
-  const addYoutube = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await api("/api/videos", { method: "POST", body: { youtube_url: youtube, body: caption } });
-      setYoutube("");
-      setCaption("");
-      await load();
-    } catch (error) {
-      alert(error.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const addFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || busy) return;
-    if (file.size > 50 * 1024 * 1024) return alert("Videos can be at most 50 MB");
+    const kind = kindFromFile(file);
+    if (kind !== "audio" && kind !== "video") return alert("A Message can be audio or video only");
+    const problem = fileProblem(file, kind);
+    if (problem) return alert(problem);
     setBusy(true);
     try {
-      const mediaUrl = await uploadFile(file, "video");
-      const poster = await capturePoster(file);
+      const mediaUrl = await uploadFile(file, kind);
       let thumbUrl = "";
-      if (poster) {
-        const posterFile = new File([poster], "poster.jpg", { type: "image/jpeg" });
-        thumbUrl = await uploadFile(posterFile, "photo");
+      if (kind === "video") {
+        const poster = await capturePoster(file);
+        if (poster) {
+          const posterFile = new File([poster], "poster.jpg", { type: "image/jpeg" });
+          thumbUrl = await uploadFile(posterFile, "photo");
+        }
       }
-      await api("/api/videos", { method: "POST", body: { media_url: mediaUrl, thumb_url: thumbUrl, body: caption } });
+      await api("/api/videos", { method: "POST", body: { media_url: mediaUrl, thumb_url: thumbUrl, body: caption, media_type: kind } });
+      setCaption("");
       await load();
     } catch (error) {
       alert(error.message);
@@ -209,20 +210,18 @@ export default function VideosPage() {
     <div className="relative">
       {isAdmin && (
         <div className="card mx-4 mb-3 space-y-2 p-4">
-          <p className="font-medium">Add video</p>
+          <p className="font-medium">Add Message</p>
           <input value={caption} onChange={(event) => setCaption(event.target.value)} placeholder="Caption" className="min-h-11 w-full rounded-full border px-4 text-sm" />
-          <input value={youtube} onChange={(event) => setYoutube(event.target.value)} placeholder="YouTube link" className="min-h-11 w-full rounded-full border px-4 text-sm" />
-          <button type="button" disabled={busy} onClick={addYoutube} className="btn-primary w-full">{busy ? "Saving…" : "Add YouTube video"}</button>
           {uploadMessage ? <p className="text-sm text-[var(--muted)]">{uploadMessage}</p> : (
             <label className="btn-secondary block w-full cursor-pointer text-center">
-              Upload video file
-              <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={addFile} />
+              Attach
+              <input type="file" accept="audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,.mp3,.m4a,.aac,video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={addFile} />
             </label>
           )}
         </div>
       )}
       {posts.length === 0 ? (
-        <p className="card mx-4 p-6 text-center text-sm text-[var(--muted)]">No videos yet.</p>
+        <p className="card mx-4 p-6 text-center text-sm text-[var(--muted)]">No messages yet.</p>
       ) : (
         <div className="relative">
           <div ref={scroller} className="video-feed">

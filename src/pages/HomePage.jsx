@@ -73,7 +73,7 @@ export default function HomePage() {
     if (!item) return;
     setChurchBanner(null);
     if (item.kind === "event") navigate(`/event/${item.id}`);
-    else if (item.kind === "video") navigate(`/post/${item.id}`);
+    else if (item.kind === "post" || item.kind === "message" || item.kind === "hymn" || item.kind === "video") navigate(`/post/${item.id}`);
     else navigate(`/announcement/${item.id}`);
   };
 
@@ -120,13 +120,12 @@ export default function HomePage() {
         <div className="min-w-[85%] snap-start"><Featured /></div>
       </div>
 
-      {news.length > 0 && (
-        <section className="space-y-2">
-          <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
-          {news.map((item) => <NewsCard key={`${item.kind}-${item.id}`} item={item} />)}
-          {newsTotal > 5 && <Link to="/news" className="btn-secondary w-full">See more</Link>}
-        </section>
-      )}
+      <section className="space-y-2">
+        <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
+        {news.map((item) => <NewsCard key={`${item.kind}-${item.id}`} item={item} />)}
+        {news.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No news yet.</p>}
+        {newsTotal > 5 && <Link to="/news" className="btn-secondary w-full">See more</Link>}
+      </section>
 
       {home?.hymn && (
         <section className="card flex items-center justify-between gap-3 p-4">

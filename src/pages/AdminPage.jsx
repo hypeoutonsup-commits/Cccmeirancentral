@@ -137,7 +137,7 @@ export default function AdminPage() {
   const sections = [
     can("events") && ["events", "Events"],
     can("announcements") && ["announcements", "Announcements"],
-    can("videos") && ["videos", "Videos"],
+    can("videos") && ["videos", "Message"],
     can("hymns") && ["hymns", "Hymns"],
     can("needs") && ["needs", "Needs"],
     can("contests") && ["contests", "Contests"],
@@ -145,7 +145,7 @@ export default function AdminPage() {
     can("suspend") && !isMaster && ["members", "Members"],
     can("home_content") && ["home", "Home content"],
     can("about") && ["about", "About"],
-    can("about") && ["worldwide", "Celestial Worldwide"],
+    can("about") && ["worldwide", "Celestial"],
     can("sponsors") && ["sponsors", "Sponsors"],
     can("birthdays") && ["birthdays", "Birthdays"],
     isMaster && ["admins", "Admins"],
@@ -185,7 +185,7 @@ export default function AdminPage() {
           )}
 
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
-          {open === "videos" && <p className="card p-4">Add videos from the Community Videos tab.</p>}
+          {open === "videos" && <p className="card p-4">Add a Message from the Community Message tab.</p>}
           {open === "hymns" && <p className="card p-4">Add hymns from the Community Hymns tab.</p>}
 
           {open === "needs" && (
@@ -479,7 +479,7 @@ export default function AdminPage() {
                 {PERMISSIONS.map((key) => (
                   <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
                     <input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => setTicks({ ...ticks, [key]: e.target.checked })} />
-                    {key.replaceAll("_", " ")}
+                    {key === "videos" ? "Message" : key.replaceAll("_", " ")}
                   </label>
                 ))}
                 <button type="submit" className="btn-primary">Save admin</button>
@@ -487,7 +487,7 @@ export default function AdminPage() {
               {admins.map((admin) => (
                 <article key={admin.email} className="card space-y-2 p-4">
                   <h2 className="font-medium">{admin.email}</h2>
-                  <p className="text-sm">{admin.permissions.join(", ") || "No permissions yet"}</p>
+                  <p className="text-sm">{admin.permissions.map((key) => (key === "videos" ? "Message" : key)).join(", ") || "No permissions yet"}</p>
                   <button type="button" className="btn-secondary" onClick={() => { setAdminEmail(admin.email); const next = {}; for (const key of PERMISSIONS) next[key] = admin.permissions.includes(key); setTicks(next); }}>Edit</button>
                   <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Remove this admin?", action: () => run(() => api("/api/admin/admins", { method: "DELETE", body: { email: admin.email } })) })}>Remove</button>
                 </article>

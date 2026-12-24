@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
-import { fileProblem, loadUploadConfig, uploadFile } from "../media";
+import { fileProblem, formatBytes, kindFromFile, loadUploadConfig, uploadFile } from "../media";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 
@@ -23,11 +23,13 @@ export default function Composer({ onPosted, docked = false }) {
       .catch(() => setUploadMessage("Photo and video uploads will be available soon."));
   }, []);
 
-  const attach = (nextKind) => (event) => {
+  const attach = (event) => {
     const next = event.target.files?.[0];
     event.target.value = "";
     if (!next) return;
     if (uploadMessage) return;
+    const nextKind = kindFromFile(next);
+    if (!nextKind) return alert("Attach a photo, audio file, or video");
     const problem = fileProblem(next, nextKind);
     if (problem) return alert(problem);
     setPostError("");
@@ -109,19 +111,19 @@ export default function Composer({ onPosted, docked = false }) {
       ) : (
         <div className="mt-2 flex flex-wrap gap-2">
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
-            Attach photo
-            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" className="hidden" onChange={attach("photo")} />
-          </label>
-          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-[var(--blue-50)] px-4 text-sm text-[var(--blue-700)]">
-            Attach video
-            <input type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.mov,.webm" className="hidden" onChange={attach("video")} />
+            Attach
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,audio/mpeg,audio/mp4,audio/aac,audio/x-m4a,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.heic,.heif,.mp3,.m4a,.aac,.mp4,.mov,.webm" className="hidden" onChange={attach} />
           </label>
         </div>
       )}
-      {preview && (
-        <div className="mt-3">
-          {kind === "photo" ? <img src={preview} alt="" className="max-h-48 rounded-2xl" /> : <video src={preview} className="max-h-48 rounded-2xl" controls />}
-          <button type="button" onClick={clearFile} className="mt-2 text-sm text-[var(--danger)]">Remove</button>
+      {file && (
+        <div className="mt-3 rounded-2xl bg-[var(--blue-50)] p-3">
+          <p className="text-sm font-medium">{file.name}</p>
+          <p className="text-xs text-[var(--muted)]">{formatBytes(file.size)}</p>
+          {kind === "photo" && preview && <img src={preview} alt="" className="mt-2 max-h-48 rounded-2xl" />}
+          {kind === "video" && preview && <video src={preview} className="mt-2 max-h-48 rounded-2xl" controls />}
+          {kind === "audio" && preview && <audio src={preview} className="mt-2 w-full" controls />}
+          <button type="button" onClick={clearFile} className="mt-2 min-h-11 text-sm text-[var(--danger)]">Remove</button>
           {progress > 0 && <p className="text-xs text-[var(--muted)]">Uploading {progress}%</p>}
         </div>
       )}

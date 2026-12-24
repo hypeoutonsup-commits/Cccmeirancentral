@@ -200,16 +200,17 @@ function monthStartIso() {
 export function uploadAllowance(user, kind) {
   if (isAdminRole(roleOf(user))) return { allowed: true, used: 0, limit: null };
   const premium = isPremium(user);
-  const limit = kind === "video"
+  const counted = kind === "photo" ? "photo" : "video";
+  const limit = counted === "video"
     ? (premium ? PREMIUM_MONTHLY_VIDEOS : FREE_MONTHLY_VIDEOS)
     : (premium ? PREMIUM_MONTHLY_PHOTOS : FREE_MONTHLY_PHOTOS);
-  const media = kind === "video" ? ["video"] : ["photo"];
+  const media = counted === "video" ? ["video", "audio"] : ["photo"];
   const used = getDb()
     .prepare(
       `SELECT COUNT(*) AS count FROM posts
-       WHERE author_id = ? AND created_at >= ? AND media_type = ? AND status != 'deleted'`
+       WHERE author_id = ? AND created_at >= ? AND media_type IN (${media.map(() => "?").join(",")}) AND status != 'deleted'`
     )
-    .get(user.id, monthStartIso(), media[0]).count;
+    .get(user.id, monthStartIso(), ...media).count;
   return { allowed: used < limit, used, limit, premium };
 }
 
@@ -444,6 +445,38 @@ export async function handlePart2(req, res) {
     return true;
   }
 
+  if (method === "GET" && path.startsWith("/media/") && (path.endsWith("/view") || path.endsWith("/thumb"))) {
+    const thumb = path.endsWith("/thumb");
+    const id = path.slice("/media/".length, thumb ? -"/thumb".length : -"/view".length);
+    const user = await requireUser(req);
+    const post = getDb().prepare("SELECT * FROM posts WHERE id = ?").get(id);
+    const announcement = post ? null : getDb().prepare("SELECT * FROM announcements WHERE id = ?").get(id);
+    const hymn = post || announcement ? null : getDb().prepare("SELECT * FROM hymns WHERE id = ?").get(id);
+    const hiddenPost = post && post.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user));
+    const hiddenAnnouncement = announcement && announcement.status !== "visible" && !["admin", "master_admin"].includes(roleOf(user));
+    const source = hiddenPost || hiddenAnnouncement
+      ? ""
+      : thumb
+        ? (post?.thumb_url || announcement?.thumb_url || "")
+        : (post?.media_url || announcement?.media_url || hymn?.media_url || "");
+    if (!source || post?.youtube_id || announcement?.youtube_id) {
+      json(res, 404, { error: "File not available" });
+      return true;
+    }
+    const upstream = await fetch(source);
+    if (!upstream.ok) {
+      json(res, 502, { error: "File unavailable" });
+      return true;
+    }
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(200, {
+      "content-type": upstream.headers.get("content-type") || "application/octet-stream",
+      "cache-control": "private, no-store",
+    });
+    res.end(bytes);
+    return true;
+  }
+
   if (method === "GET" && path.startsWith("/media/") && path.endsWith("/download")) {
     const id = path.slice("/media/".length, -"/download".length);
     const user = await requireUser(req);
@@ -541,13 +574,14 @@ export async function handlePart2(req, res) {
       .map((post) => ({
         id: post.id,
         title: post.body || post.download_name || "Hymn",
-        media_url: post.media_url || "",
+        media_url: post.media_url ? `/media/${post.id}/view` : "",
         media_type: post.media_type,
         created_at: post.created_at,
         shared_post: true,
         can_download: Boolean(post.media_url),
       }));
-    const legacy = getDb().prepare("SELECT id, title, media_url, created_at FROM hymns ORDER BY created_at DESC").all();
+    const legacy = getDb().prepare("SELECT id, title, media_url, created_at FROM hymns ORDER BY created_at DESC").all()
+      .map((row) => ({ ...row, media_url: row.media_url ? `/media/${row.id}/view` : "" }));
     json(res, 200, { hymns: [...posts, ...legacy] });
     return true;
   }
@@ -778,7 +812,7 @@ export async function handlePart2(req, res) {
         service_times: content.service_times || "",
         directions_url: content.directions_url || "",
       },
-      hymn: hymn ? { id: hymn.id, title: hymn.body, media_url: hymn.media_url, media_type: hymn.media_type } : null,
+      hymn: hymn ? { id: hymn.id, title: hymn.body, media_url: hymn.media_url ? `/media/${hymn.id}/view` : "", media_type: hymn.media_type } : null,
       events,
       fund: fundRow ? needView(fundRow) : null,
       celebrants,

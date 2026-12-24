@@ -7,15 +7,15 @@ import Composer from "../components/Composer";
 import Featured from "../components/Featured";
 import PostCard from "../components/PostCard";
 import HymnsPage from "../components/HymnsPage";
-import VideosPage from "../components/VideosPage";
+import MessagePage from "../components/VideosPage";
 import SponsorOverlay from "../components/SponsorOverlay";
 import useLivePoll from "../hooks/useLivePoll";
 
 export default function CommunityPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState(["Posts", "Events", "Prayer", "Hymns", "Videos"].includes(requestedTab) ? requestedTab : "Posts");
+  const requestedTab = searchParams.get("tab") === "Videos" ? "Message" : searchParams.get("tab");
+  const [activeTab, setActiveTab] = useState(["Posts", "Events", "Prayer", "Hymns", "Message"].includes(requestedTab) ? requestedTab : "Posts");
   const [posts, setPosts] = useState([]);
   const [nextBefore, setNextBefore] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,6 +29,10 @@ export default function CommunityPage() {
   const eventSince = useRef(new Date().toISOString());
   const postsRef = useRef(posts);
   postsRef.current = posts;
+
+  useEffect(() => {
+    if (["Posts", "Events", "Prayer", "Hymns", "Message"].includes(requestedTab)) setActiveTab(requestedTab);
+  }, [requestedTab]);
 
   const atTop = () => window.scrollY < 80;
 
@@ -118,7 +122,7 @@ export default function CommunityPage() {
   return (
     <div className="mx-auto w-full max-w-[960px]">
       <div className="flex flex-wrap gap-2 px-4 py-3">
-        {["Posts", "Events", "Prayer", "Hymns", "Videos"].map((tab) => (
+        {["Posts", "Events", "Prayer", "Hymns", "Message"].map((tab) => (
           <button
             key={tab}
             type="button"
@@ -204,9 +208,9 @@ export default function CommunityPage() {
       )}
 
       {activeTab === "Hymns" && <HymnsPage />}
-      {activeTab === "Videos" && <VideosPage />}
+      {activeTab === "Message" && <MessagePage />}
       {user && activeTab === "Posts" && <SponsorOverlay placement="community" />}
-      {user && activeTab === "Videos" && <SponsorOverlay placement="videos" />}
+      {user && activeTab === "Message" && <SponsorOverlay placement="videos" />}
 
       {showTop && (
         <button type="button" className="back-to-top" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>

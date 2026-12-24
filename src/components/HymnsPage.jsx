@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { loadUploadConfig, uploadFile } from "../media";
 import { downloadMedia } from "../download";
 import MiniPlayer from "./MiniPlayer";
+import AuthMedia from "./AuthMedia";
 
 export default function HymnsPage() {
   const { can, user } = useAuth();
@@ -58,7 +59,7 @@ export default function HymnsPage() {
         <div key={hymn.id} className="card flex items-center justify-between gap-3 p-3">
           <div className="min-w-0 flex-1">
             <Link to={hymn.shared_post ? `/post/${hymn.id}` : "/community"} className="text-sm font-medium">{hymn.title}</Link>
-            {hymn.media_type === "video" && hymn.media_url && <video controls src={hymn.media_url} className="mt-2 w-full rounded-xl" />}
+            {hymn.media_type === "video" && hymn.media_url && <AuthMedia as="video" controls src={hymn.media_url} className="mt-2 w-full rounded-xl" />}
           </div>
           {hymn.media_url && hymn.media_type !== "video" && (
             <button type="button" className="btn-secondary" onClick={() => setTrack(hymn)}>Play</button>

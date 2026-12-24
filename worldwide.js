@@ -416,14 +416,24 @@ export async function handleWorldwide(req, res) {
       res.writeHead(200, {
         "content-type": "application/pdf",
         "content-disposition": `inline; filename="${localName}"`,
-        "cache-control": "public, max-age=3600",
+        "cache-control": "private, no-store",
       });
       res.end(bytes);
       return true;
     }
     if (row?.file_url && /^https?:/.test(row.file_url)) {
-      res.writeHead(302, { location: row.file_url });
-      res.end();
+      const upstream = await fetch(row.file_url);
+      if (!upstream.ok) {
+        json(res, 502, { error: "File unavailable" });
+        return true;
+      }
+      const bytes = Buffer.from(await upstream.arrayBuffer());
+      res.writeHead(200, {
+        "content-type": upstream.headers.get("content-type") || "application/pdf",
+        "content-disposition": `inline; filename="${id}.pdf"`,
+        "cache-control": "private, no-store",
+      });
+      res.end(bytes);
       return true;
     }
     json(res, 404, { error: "File is not stored yet" });

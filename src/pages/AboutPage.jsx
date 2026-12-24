@@ -13,7 +13,7 @@ export default function AboutPage() {
 
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
-      <h1 className="font-semibold text-[var(--blue-700)]">About Us</h1>
+      <h1 className="font-semibold text-[var(--blue-700)]">About Us (Meiran Central Parish)</h1>
       {sections.map((section) => (
         <section key={section.id} className="card overflow-hidden">
           <button type="button" className="flex min-h-11 w-full items-center justify-between px-4 text-left font-medium" onClick={() => setOpen(open === section.id ? "" : section.id)}>

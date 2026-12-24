@@ -6,7 +6,7 @@ const labels = {
   loved: "Someone loved my post",
   liked: "Someone said Amen to my post",
   replied: "Someone replied to my post",
-  admin_media: "New admin video or hymn",
+  admin_media: "New Message or hymn",
   daily_commit: "Daily Commit reminder",
   birthday: "My birthday greeting",
 };

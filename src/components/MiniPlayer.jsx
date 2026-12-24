@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
+import { useAuthUrl } from "./AuthMedia";
 
 export default function MiniPlayer({ track, onClose }) {
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
+  const src = useAuthUrl(track?.media_url || "");
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !track) return undefined;
-    audio.src = track.media_url;
+    if (!audio || !track || !src) return undefined;
+    audio.src = src;
     audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -29,7 +31,7 @@ export default function MiniPlayer({ track, onClose }) {
       audio.removeEventListener("play", onPlay);
       audio.removeEventListener("pause", onPause);
     };
-  }, [track, onClose]);
+  }, [track, src, onClose]);
 
   if (!track) return null;
 
