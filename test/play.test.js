@@ -120,11 +120,11 @@ test("topic mix is respected", async () => {
      (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
      VALUES (?, 'Test topic question', 'A', 'B', 'C', 'D', 'a', 1, 'ccc_history', 'approved', 1, ?, ?)`
   ).run(id, new Date().toISOString(), new Date().toISOString());
-  await request("POST", "/api/admin/game-mix", { token: "master", body: { practice_mix: { bible: 0, ccc_history: 100 } } });
+  await request("POST", "/api/admin/game-mix", { token: "master", body: { group_mix: { bible: 0, constitution: 100, hymns: 0, order_of_service: 0 } } });
   const started = await request("POST", "/api/practice/start", { body: { guest_id: "guest-mix" } });
   const question = getDb().prepare("SELECT topic FROM question_bank WHERE id = ?").get(started.data.question.id);
   assert.equal(question.topic, "ccc_history");
-  await request("POST", "/api/admin/game-mix", { token: "master", body: { practice_mix: { bible: 100 } } });
+  await request("POST", "/api/admin/game-mix", { token: "master", body: { reset: true } });
   getDb().prepare("UPDATE question_bank SET active = 0 WHERE id = ?").run(id);
 });
 

@@ -63,9 +63,10 @@ export default function AdminPage() {
   const [editDraft, setEditDraft] = useState({});
   const [templateForm, setTemplateForm] = useState({ text: "", verse_ref: "", verse_text: "" });
   const [contests, setContests] = useState([]);
-  const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
+  const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: "", constitution: "", hymns: "", order_of_service: "" });
   const [practiceMix, setPracticeMix] = useState({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
-  const [biblePercent, setBiblePercent] = useState(70);
+  const [groupMix, setGroupMix] = useState({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 });
+  const [questionTopic, setQuestionTopic] = useState("");
   const [questionClause, setQuestionClause] = useState("");
   const [orderLessons, setOrderLessons] = useState([]);
   const [orderForm, setOrderForm] = useState({ title: "", body: "", clause_from: "", clause_to: "" });
@@ -124,7 +125,7 @@ export default function AdminPage() {
       const data = await api("/api/admin/contests");
       setContests(data.contests || []);
       setPracticeMix({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0, ...(data.practice_mix || {}) });
-      setBiblePercent(data.bible_percent ?? 70);
+      setGroupMix(data.group_mix || { bible: 70, constitution: 13, hymns: 12, order_of_service: 5 });
       setFlags(data.flags || []);
       setHall(data.hall || []);
       const bank = await api("/api/admin/questions");
@@ -424,7 +425,8 @@ export default function AdminPage() {
             <div className="space-y-3">
               <form className="card space-y-3 p-4" onSubmit={(event) => {
                 event.preventDefault();
-                run(() => api("/api/admin/contests", { method: "POST", body: { ...contestForm, starts_at: lagosToIso(contestForm.starts_at), topic_mix: { bible: Number(contestForm.bible), ccc_hymns: Number(contestForm.ccc_hymns), ccc_constitution: Number(contestForm.ccc_constitution), ccc_history: Number(contestForm.ccc_history) } } }));
+                const filled = ["bible", "constitution", "hymns", "order_of_service"].every((key) => String(contestForm[key] ?? "").trim() !== "");
+                run(() => api("/api/admin/contests", { method: "POST", body: { ...contestForm, starts_at: lagosToIso(contestForm.starts_at), group_mix: filled ? { bible: Number(contestForm.bible), constitution: Number(contestForm.constitution), hymns: Number(contestForm.hymns), order_of_service: Number(contestForm.order_of_service) } : undefined } }));
               }}>
                 <h2 className="font-medium">Create contest</h2>
                 <Field id="contest-title" label="Title"><input id="contest-title" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.title} onChange={(e) => setContestForm({ ...contestForm, title: e.target.value })} /></Field>
@@ -434,20 +436,24 @@ export default function AdminPage() {
                 <Field id="prize-1" label="Prize for 1st"><input id="prize-1" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_first} onChange={(e) => setContestForm({ ...contestForm, prize_first: e.target.value })} /></Field>
                 <Field id="prize-2" label="Prize for 2nd"><input id="prize-2" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_second} onChange={(e) => setContestForm({ ...contestForm, prize_second: e.target.value })} /></Field>
                 <Field id="prize-3" label="Prize for 3rd"><input id="prize-3" className="min-h-11 w-full rounded-xl border px-3" value={contestForm.prize_third} onChange={(e) => setContestForm({ ...contestForm, prize_third: e.target.value })} /></Field>
-                {["bible", "ccc_hymns", "ccc_constitution", "ccc_history"].map((topic) => (
-                  <Field key={topic} id={`mix-${topic}`} label={`${topic} percent`}>
-                    <input id={`mix-${topic}`} className="min-h-11 w-full rounded-xl border px-3" value={contestForm[topic]} onChange={(e) => setContestForm({ ...contestForm, [topic]: e.target.value })} />
+                <p className="text-sm">Leave the override blank to use the Game settings mix.</p>
+                {[["bible", "Bible"], ["constitution", "Constitution"], ["hymns", "Hymns"], ["order_of_service", "Order of Service"]].map(([key, label]) => (
+                  <Field key={key} id={`mix-${key}`} label={`${label} percent override`}>
+                    <input id={`mix-${key}`} className="min-h-11 w-full rounded-xl border px-3" value={contestForm[key] ?? ""} onChange={(e) => setContestForm({ ...contestForm, [key]: e.target.value })} inputMode="numeric" />
                   </Field>
                 ))}
                 <button type="submit" className="btn-primary">Save contest</button>
               </form>
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { bible_percent: biblePercent } })); }}>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { group_mix: { bible: Number(groupMix.bible), constitution: Number(groupMix.constitution), hymns: Number(groupMix.hymns), order_of_service: Number(groupMix.order_of_service) } } })); }}>
                 <h2 className="font-medium">Settings</h2>
-                <Field id="bible-percent" label="Bible percent">
-                  <input id="bible-percent" className="min-h-11 w-full rounded-xl border px-3" value={biblePercent} onChange={(e) => setBiblePercent(e.target.value)} inputMode="numeric" />
-                </Field>
-                <p className="text-sm">The rest is split equally among the other topics that have approved questions. Default is 70.</p>
+                {[["bible", "Bible percent"], ["constitution", "Constitution percent"], ["hymns", "Hymns percent"], ["order_of_service", "Order of Service percent"]].map(([key, label]) => (
+                  <Field key={key} id={`setting-${key}`} label={label}>
+                    <input id={`setting-${key}`} className="min-h-11 w-full rounded-xl border px-3" value={groupMix[key]} onChange={(e) => setGroupMix({ ...groupMix, [key]: e.target.value })} inputMode="numeric" />
+                  </Field>
+                ))}
+                <p className="text-sm">The four numbers must add up to 100. Constitution includes Constitution and history questions.</p>
                 <button type="submit" className="btn-primary">Save settings</button>
+                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/game-mix", { method: "POST", body: { reset: true } }).then(() => setGroupMix({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 })), "Reset to default")}>Reset to default</button>
               </form>
               {contests.map((contest) => (
                 <article key={contest.id} className="card space-y-2 p-4">
@@ -489,12 +495,13 @@ export default function AdminPage() {
                 const phrase = questionSearch.trim();
                 const lesson = questionLesson.trim();
                 const clause = questionClause.trim();
-                if (!phrase && !lesson && !clause) {
+                const topic = questionTopic.trim();
+                if (!phrase && !lesson && !clause && !topic) {
                   setQuestions([]);
                   return;
                 }
                 try {
-                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ""}${clause ? `&clause=${encodeURIComponent(clause)}` : ""}`);
+                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ""}${clause ? `&clause=${encodeURIComponent(clause)}` : ""}${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`);
                   setQuestions(bank.questions || []);
                   setQuestionTotals(bank.totals || questionTotals);
                 } catch (error) {
@@ -509,6 +516,12 @@ export default function AdminPage() {
                 </Field>
                 <Field id="question-clause" label="Clause number">
                   <input id="question-clause" className="min-h-11 w-full rounded-xl border px-3" value={questionClause} onChange={(e) => setQuestionClause(e.target.value)} inputMode="numeric" />
+                </Field>
+                <Field id="question-topic" label="Topic">
+                  <select id="question-topic" className="min-h-11 w-full rounded-xl border px-3" value={questionTopic} onChange={(e) => setQuestionTopic(e.target.value)}>
+                    <option value="">All topics</option>
+                    {["bible", "ccc_constitution", "ccc_history", "ccc_hymns", "order_of_service"].map((topic) => <option key={topic} value={topic}>{topic}</option>)}
+                  </select>
                 </Field>
                 <button type="submit" className="btn-secondary">Search</button>
               </form>
@@ -529,6 +542,11 @@ export default function AdminPage() {
                       </Field>
                       <Field id="edit-clause" label="Clause number">
                         <input id="edit-clause" className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion.clause_number || ""} onChange={(e) => setEditingQuestion({ ...editingQuestion, clause_number: e.target.value })} inputMode="numeric" />
+                      </Field>
+                      <Field id="edit-topic" label="Topic">
+                        <select id="edit-topic" className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion.topic || "bible"} onChange={(e) => setEditingQuestion({ ...editingQuestion, topic: e.target.value })}>
+                          {["bible", "ccc_constitution", "ccc_history", "ccc_hymns", "order_of_service"].map((topic) => <option key={topic} value={topic}>{topic}</option>)}
+                        </select>
                       </Field>
                       <button type="submit" className="btn-primary">Save</button>
                     </form>

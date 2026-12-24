@@ -5,8 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { calendarDate, calendarDaysBetween, canStartNewDay, nextMidnightIso, nextStreak, zoneOffsetMinutes } from "../calendar.js";
-import { buildDefaultMix, chooseQuestion } from "../game.js";
-import { passMark } from "../courses.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "parish-e-"));
 process.env.SQLITE_PATH = path.join(dir, "test.sqlite");
@@ -18,6 +16,8 @@ const { setTestVerifier } = await import("../auth-verify.js");
 const { handleApi } = await import("../api.js");
 const { getDb } = await import("../db.js");
 const { seedWorldwide } = await import("../worldwide.js");
+const { chooseQuestion, settingsMix } = await import("../game.js");
+const { passMark } = await import("../courses.js");
 
 const users = {
   member: { uid: "member-1", email: "member@example.com", name: "Member One", picture: "" },
@@ -145,8 +145,8 @@ test("practice mix stays near 70 percent Bible over 1000 questions", async () =>
     addQuestion(`const-${i}`, "ccc_constitution", 1);
     addQuestion(`hist-${i}`, "ccc_history", 1);
   }
-  await request("POST", "/api/admin/game-mix", { token: "master", body: { bible_percent: 70 } });
-  const mix = buildDefaultMix(70);
+  await request("POST", "/api/admin/game-mix", { token: "master", body: { reset: true } });
+  const mix = settingsMix();
   let bible = 0;
   for (let i = 0; i < 1000; i += 1) {
     const question = chooseQuestion(1, mix, []);

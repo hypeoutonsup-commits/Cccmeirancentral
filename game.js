@@ -6,8 +6,14 @@ import { activatePermissions, isMasterUser, requirePermission } from "./permissi
 import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 
-const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history"]);
-const CCC_TOPICS = ["ccc_hymns", "ccc_constitution", "ccc_history"];
+const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
+const GROUPS = {
+  bible: ["bible"],
+  constitution: ["ccc_constitution", "ccc_history"],
+  hymns: ["ccc_hymns"],
+  order_of_service: ["order_of_service"],
+};
+export const DEFAULT_MIX = { bible: 70, constitution: 13, hymns: 12, order_of_service: 5 };
 const attemptLog = new Map();
 
 function nowIso() {
@@ -111,45 +117,35 @@ function parseMix(raw) {
   }
 }
 
-function approvedTopics() {
-  return new Set(
-    getDb()
-      .prepare("SELECT DISTINCT topic FROM question_bank WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL")
-      .all()
-      .map((row) => row.topic)
-  );
-}
-
-export function buildDefaultMix(biblePercent = 70) {
-  const bible = Math.max(0, Math.min(100, Number(biblePercent) || 0));
-  const present = approvedTopics();
-  const others = CCC_TOPICS.filter((topic) => present.has(topic));
-  if (!others.length || bible >= 100) return { bible: 100 };
-  const share = (100 - bible) / others.length;
-  const mix = { bible };
-  for (const topic of others) mix[topic] = share;
+export function readGroupMix(raw) {
+  const source = raw || {};
+  const mix = {
+    bible: Number(source.bible ?? source.mix_bible),
+    constitution: Number(source.constitution ?? source.mix_constitution),
+    hymns: Number(source.hymns ?? source.mix_hymns),
+    order_of_service: Number(source.order_of_service ?? source.mix_order),
+  };
+  const values = Object.values(mix);
+  if (values.some((value) => !Number.isInteger(value) || value < 0 || value > 100)) return null;
+  if (values.reduce((sum, value) => sum + value, 0) !== 100) return null;
   return mix;
 }
 
-function effectiveMix(raw, biblePercent) {
-  if (biblePercent !== undefined && biblePercent !== null && biblePercent !== "") {
-    return buildDefaultMix(biblePercent);
-  }
-  const mix = parseMix(raw);
-  const onlyBible = Object.keys(mix).length === 1 && mix.bible === 100;
-  if (!onlyBible) return mix;
-  return buildDefaultMix(70);
+export function settingsMix() {
+  const row = getDb().prepare("SELECT mix_bible, mix_constitution, mix_hymns, mix_order FROM game_settings WHERE id = 1").get();
+  return readGroupMix(row) || { ...DEFAULT_MIX };
 }
 
-function pickTopic(mix) {
-  const entries = Object.entries(mix).filter(([, weight]) => weight > 0);
-  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+function pickWeighted(entries) {
+  const usable = entries.filter(([, weight]) => weight > 0);
+  if (!usable.length) return null;
+  const total = usable.reduce((sum, [, weight]) => sum + weight, 0);
   let roll = crypto.randomInt(total);
-  for (const [topic, weight] of entries) {
-    if (roll < weight) return topic;
+  for (const [name, weight] of usable) {
+    if (roll < weight) return name;
     roll -= weight;
   }
-  return entries[0]?.[0] || "bible";
+  return usable[0][0];
 }
 
 function targetDifficulty(level) {
@@ -193,33 +189,42 @@ function closestPool(rows, level) {
   return rows.filter((row) => Math.abs(row.difficulty - target) === best);
 }
 
+function eligibleRows(topics, used, recent, level, session) {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM question_bank
+       WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL AND topic IN (${topics.map(() => "?").join(",")})`
+    )
+    .all(...topics)
+    .filter((row) => !used.has(row.id));
+  if (!rows.length) return [];
+  const fresh = rows.filter((row) => !recent.has(row.id));
+  if (fresh.length) return closestPool(fresh, level);
+  const ranked = [...rows].sort((a, b) => lastServedAt(session, a.id).localeCompare(lastServedAt(session, b.id)));
+  const oldest = lastServedAt(session, ranked[0].id);
+  const fallback = ranked.filter((row) => lastServedAt(session, row.id) === oldest);
+  return closestPool(fallback.length ? fallback : ranked, level);
+}
+
+function pickFromGroup(group, used, recent, level, session) {
+  const pool = eligibleRows(GROUPS[group] || [group], used, recent, level, session);
+  if (!pool.length) return null;
+  return pool[crypto.randomInt(pool.length)];
+}
+
 export function chooseQuestion(level, mix, usedIds, session = null) {
-  const db = getDb();
   const used = new Set(usedIds);
   const recent = session ? recentQuestionIds(session) : new Set();
-  const wanted = pickTopic(mix);
-  const groups = wanted === "bible" ? [["bible"]] : [CCC_TOPICS, ["bible"]];
-  if (wanted !== "bible") groups.unshift([wanted]);
-  for (const topics of groups) {
-    const rows = db
-      .prepare(
-        `SELECT * FROM question_bank
-         WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL AND topic IN (${topics.map(() => "?").join(",")})`
-      )
-      .all(...topics)
-      .filter((row) => !used.has(row.id));
-    if (!rows.length) continue;
-    const fresh = rows.filter((row) => !recent.has(row.id));
-    if (fresh.length) {
-      const pool = closestPool(fresh, level);
-      return pool[crypto.randomInt(pool.length)];
-    }
-    const ranked = [...rows].sort((a, b) => lastServedAt(session, a.id).localeCompare(lastServedAt(session, b.id)));
-    const oldest = lastServedAt(session, ranked[0].id);
-    const fallback = ranked.filter((row) => lastServedAt(session, row.id) === oldest);
-    const pool = closestPool(fallback.length ? fallback : ranked, level);
-    return pool[crypto.randomInt(pool.length)];
-  }
+  const groupMix = readGroupMix(mix) || settingsMix();
+  const wanted = pickWeighted(Object.entries(groupMix)) || "bible";
+  const direct = pickFromGroup(wanted, used, recent, level, session);
+  if (direct) return direct;
+  const others = ["constitution", "hymns", "order_of_service"]
+    .filter((group) => group !== wanted && groupMix[group] > 0 && eligibleRows(GROUPS[group], used, recent, level, session).length)
+    .map((group) => [group, groupMix[group]]);
+  const fallback = pickWeighted(others);
+  if (fallback) return pickFromGroup(fallback, used, recent, level, session);
+  if (wanted !== "bible") return pickFromGroup("bible", used, recent, level, session);
   return null;
 }
 
@@ -323,15 +328,11 @@ function serveQuestion(session, mix) {
 
 function mixFor(session) {
   if (session.mode === "contest") {
-    const contest = getDb().prepare("SELECT topic_mix, mix_custom FROM contests WHERE id = ?").get(session.contest_id);
-    if (contest?.mix_custom) return parseMix(contest.topic_mix || '{"bible":100}');
-    return effectiveMix(null, 70);
+    const contest = getDb().prepare("SELECT mix_bible, mix_constitution, mix_hymns, mix_order FROM contests WHERE id = ?").get(session.contest_id);
+    const override = readGroupMix(contest);
+    if (override) return override;
   }
-  const settings = getDb().prepare("SELECT practice_mix, bible_percent FROM game_settings WHERE id = 1").get();
-  const mix = parseMix(settings?.practice_mix || '{"bible":100}');
-  const onlyBible = Object.keys(mix).length === 1 && mix.bible === 100;
-  if (!onlyBible) return mix;
-  return effectiveMix(null, settings?.bible_percent ?? 70);
+  return settingsMix();
 }
 
 function finishPractice(session) {
@@ -1061,22 +1062,27 @@ export async function handleGame(req, res) {
     }
     const id = body.id || crypto.randomUUID();
     const mix = JSON.stringify(parseMix(body.topic_mix || { bible: 100 }));
+    const override = body.group_mix ? readGroupMix(body.group_mix) : null;
+    if (body.group_mix && !override) {
+      json(res, 400, { error: "The four percentages must add up to 100" });
+      return true;
+    }
     const max = body.max_participants === "" || body.max_participants == null ? null : Number(body.max_participants);
     if (body.id) {
       getDb()
         .prepare(
-          `UPDATE contests SET title = ?, description = ?, starts_at = ?, max_participants = ?, prize_first = ?, prize_second = ?, prize_third = ?, status = ?, topic_mix = ?, mix_custom = 1
+          `UPDATE contests SET title = ?, description = ?, starts_at = ?, max_participants = ?, prize_first = ?, prize_second = ?, prize_third = ?, status = ?, topic_mix = ?, mix_custom = ?, mix_bible = ?, mix_constitution = ?, mix_hymns = ?, mix_order = ?
            WHERE id = ?`
         )
-        .run(title, String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, id);
+        .run(title, String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, override ? 1 : 0, override?.bible ?? null, override?.constitution ?? null, override?.hymns ?? null, override?.order_of_service ?? null, id);
       audit(user.id, "edit_contest", id);
     } else {
       getDb()
         .prepare(
-          `INSERT INTO contests (id, title, created_at, description, starts_at, max_participants, prize_first, prize_second, prize_third, status, topic_mix, mix_custom)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+          `INSERT INTO contests (id, title, created_at, description, starts_at, max_participants, prize_first, prize_second, prize_third, status, topic_mix, mix_custom, mix_bible, mix_constitution, mix_hymns, mix_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(id, title, nowIso(), String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix);
+        .run(id, title, nowIso(), String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, override ? 1 : 0, override?.bible ?? null, override?.constitution ?? null, override?.hymns ?? null, override?.order_of_service ?? null);
       audit(user.id, "create_contest", id);
       notifyContest(getDb().prepare("SELECT * FROM contests WHERE id = ?").get(id), "new");
     }
@@ -1091,6 +1097,7 @@ export async function handleGame(req, res) {
       contests: getDb().prepare("SELECT * FROM contests ORDER BY created_at DESC").all(),
       practice_mix: parseMix(getDb().prepare("SELECT practice_mix FROM game_settings WHERE id = 1").get()?.practice_mix),
       bible_percent: getDb().prepare("SELECT bible_percent FROM game_settings WHERE id = 1").get()?.bible_percent ?? 70,
+      group_mix: settingsMix(),
       flags: getDb().prepare("SELECT * FROM game_flags ORDER BY created_at DESC LIMIT 50").all(),
       hall: getDb().prepare("SELECT * FROM hall_of_fame ORDER BY created_at DESC LIMIT 50").all(),
     });
@@ -1133,9 +1140,19 @@ export async function handleGame(req, res) {
     const user = await requireUser(req);
     requirePermission(user, "contests");
     const body = await readBody(req);
-    if (body.bible_percent !== undefined && body.bible_percent !== null && body.bible_percent !== "") {
-      const bible = Math.max(0, Math.min(100, Math.round(Number(body.bible_percent))));
-      getDb().prepare("UPDATE game_settings SET bible_percent = ?, practice_mix = ? WHERE id = 1").run(bible, '{"bible":100}');
+    if (body.reset) {
+      getDb()
+        .prepare("UPDATE game_settings SET mix_bible = 70, mix_constitution = 13, mix_hymns = 12, mix_order = 5 WHERE id = 1")
+        .run();
+    } else if (body.group_mix) {
+      const mix = readGroupMix(body.group_mix);
+      if (!mix) {
+        json(res, 400, { error: "The four percentages must add up to 100" });
+        return true;
+      }
+      getDb()
+        .prepare("UPDATE game_settings SET mix_bible = ?, mix_constitution = ?, mix_hymns = ?, mix_order = ? WHERE id = 1")
+        .run(mix.bible, mix.constitution, mix.hymns, mix.order_of_service);
     } else if (body.practice_mix) {
       getDb().prepare("UPDATE game_settings SET practice_mix = ? WHERE id = 1").run(JSON.stringify(parseMix(body.practice_mix)));
     }
@@ -1158,6 +1175,11 @@ export async function handleGame(req, res) {
     const lessonDay = lessonRaw ? Number(lessonRaw) : null;
     const clauseRaw = String(url.searchParams.get("clause") || "").trim();
     const clauseNumber = clauseRaw ? Number(clauseRaw) : null;
+    const topicFilter = String(url.searchParams.get("topic") || "").trim();
+    if (topicFilter && !TOPICS.has(topicFilter)) {
+      json(res, 400, { error: "Unknown topic" });
+      return true;
+    }
     if (lessonRaw && (!Number.isInteger(lessonDay) || lessonDay < 1 || lessonDay > 30)) {
       json(res, 400, { error: "Lesson must be a whole number from 1 to 30" });
       return true;
@@ -1166,7 +1188,7 @@ export async function handleGame(req, res) {
       json(res, 400, { error: "Clause must be a whole number from 1 to 200" });
       return true;
     }
-    if (!phrase && !lessonDay && !clauseNumber) {
+    if (!phrase && !lessonDay && !clauseNumber && !topicFilter) {
       json(res, 200, { totals, questions: [] });
       return true;
     }
@@ -1177,9 +1199,10 @@ export async function handleGame(req, res) {
          WHERE (? = '' OR question LIKE ? OR option_a LIKE ? OR option_b LIKE ? OR option_c LIKE ? OR option_d LIKE ?)
            AND (? IS NULL OR lesson_day = ?)
            AND (? IS NULL OR clause_number = ?)
+           AND (? = '' OR topic = ?)
          ORDER BY updated_at DESC LIMIT 50`
       )
-      .all(phrase, like, like, like, like, like, lessonDay, lessonDay, clauseNumber, clauseNumber)
+      .all(phrase, like, like, like, like, like, lessonDay, lessonDay, clauseNumber, clauseNumber, topicFilter, topicFilter)
       .map(questionAdmin);
     json(res, 200, { totals, questions });
     return true;
