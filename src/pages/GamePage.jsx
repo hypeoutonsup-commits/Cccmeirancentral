@@ -31,6 +31,8 @@ export default function GamePage() {
   const [notice, setNotice] = useState("");
   const [session, setSession] = useState(null);
   const [flash, setFlash] = useState("");
+  const [review, setReview] = useState(null);
+  const [continueReady, setContinueReady] = useState(false);
   const [ended, setEnded] = useState(null);
   const [sponsor, setSponsor] = useState(null);
   const [skipIn, setSkipIn] = useState(5);
@@ -96,13 +98,13 @@ export default function GamePage() {
   }, [session, user]);
 
   useEffect(() => {
-    if (!session?.question) return undefined;
+    if (!session?.question || review) return undefined;
     const left = new Date(session.question.deadline_at).getTime() - Date.now();
     const timer = setTimeout(() => {
       if (!answering.current) answer(-1);
     }, Math.max(0, left + 50));
     return () => clearTimeout(timer);
-  }, [session?.question?.id]);
+  }, [session?.question?.id, review]);
 
   useEffect(() => {
     if (!sponsor) return undefined;
@@ -113,54 +115,85 @@ export default function GamePage() {
     return () => clearInterval(timer);
   }, [sponsor]);
 
-  const applyResult = (result) => {
-    setFlash(result.correct ? "correct" : "wrong");
-    window.setTimeout(() => {
-      setFlash("");
-      if (result.finished) {
-        setSession(null);
-        const finish = () => setEnded(result);
-        if (result.show_sponsor && result.sponsor) {
-          setSponsor(result.sponsor);
-          setEnded({ ...result, waiting: true });
-        } else if (!user) {
-          const runs = Number(localStorage.getItem("ccc-practice-runs") || 0) + 1;
-          localStorage.setItem("ccc-practice-runs", String(runs));
-          if (runs % 20 === 0) {
-            api(`/api/practice/sponsor?runs=${runs}`).then((data) => {
-              if (data.sponsor) {
-                setSponsor(data.sponsor);
-                setEnded({ ...result, waiting: true });
-              } else finish();
-            }).catch(finish);
+  const openScore = (result) => {
+    setReview(null);
+    setSession(null);
+    const finish = () => setEnded(result);
+    if (result.show_sponsor && result.sponsor) {
+      setSponsor(result.sponsor);
+      setEnded({ ...result, waiting: true });
+    } else if (!user) {
+      const runs = result.guest_runs || Number(localStorage.getItem("ccc-practice-runs") || 0);
+      if (runs % 20 === 0 && runs > 0) {
+        api(`/api/practice/sponsor?runs=${runs}`).then((data) => {
+          if (data.sponsor) {
+            setSponsor(data.sponsor);
+            setEnded({ ...result, waiting: true });
           } else finish();
-        } else finish();
-      } else {
-        setSession((current) => ({ ...current, ...result, question: result.question }));
-      }
-    }, 600);
+        }).catch(finish);
+      } else finish();
+    } else finish();
+  };
+
+  const applyResult = (result) => {
+    if (result.correct) {
+      setFlash("correct");
+      window.setTimeout(() => {
+        setFlash("");
+        if (result.finished) openScore(result);
+        else setSession((current) => ({ ...current, ...result, question: result.question }));
+      }, 600);
+      return;
+    }
+    setFlash("wrong");
+    setContinueReady(false);
+    if (result.finished && !user) {
+      const runs = Number(localStorage.getItem("ccc-practice-runs") || 0) + 1;
+      localStorage.setItem("ccc-practice-runs", String(runs));
+      result = { ...result, guest_runs: runs };
+    }
+    setReview(result);
+    answering.current = true;
+    if (!result.finished) {
+      window.setTimeout(() => setContinueReady(true), 3000);
+    }
+  };
+
+  const continuePlay = () => {
+    if (!review || review.finished || !continueReady) return;
+    const next = review;
+    setReview(null);
+    setFlash("");
+    setSession((current) => ({ ...current, ...next, question: next.question }));
+    answering.current = false;
   };
 
   const answer = async (optionIndex) => {
     if (!session || answering.current) return;
     answering.current = true;
+    let hold = false;
     try {
       const result = await api("/api/game/answer", {
         method: "POST",
         body: { session_id: session.session_id, option_index: optionIndex, guest_id: user ? undefined : guestId(), guest_key: user ? undefined : guestId() },
       });
+      hold = !result.correct;
       applyResult(result);
     } catch (error) {
-      if (error.data?.timed_out) applyResult(error.data);
-      else setNotice(error.message);
+      if (error.data?.timed_out) {
+        hold = true;
+        applyResult(error.data);
+      } else setNotice(error.message);
     } finally {
-      answering.current = false;
+      if (!hold) answering.current = false;
     }
   };
 
   const startPractice = async () => {
     setNotice("");
     setEnded(null);
+    setReview(null);
+    answering.current = false;
     const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId(), guest_key: guestId() } });
     setSession({ ...started, mode: "practice" });
   };
@@ -175,7 +208,7 @@ export default function GamePage() {
     <div className="mx-auto w-full max-w-[720px] pb-8">
       <div className="flex flex-wrap gap-2 px-4 py-3" role="tablist" aria-label="Game">
         {["Practice", "Contests", "Leaderboard"].map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => { setTab(name); setSession(null); setEnded(null); setNotice(""); }} className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}>
+          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => { setTab(name); setSession(null); setEnded(null); setReview(null); setNotice(""); answering.current = false; }} className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}>
             {name}
           </button>
         ))}
@@ -273,7 +306,47 @@ export default function GamePage() {
         </section>
       )}
 
-      {question && (
+      {review?.reveal && (
+        <section className="no-select space-y-3 px-4">
+          <h2 className="card p-4 text-base font-medium">{review.reveal.question}</h2>
+          <div className="space-y-2">
+            {review.reveal.options.map((option) => {
+              const correct = option.index === review.reveal.correct_index;
+              const wrong = !review.reveal.timed_out && option.index === review.reveal.chosen_index && !correct;
+              return (
+                <button
+                  key={option.index}
+                  type="button"
+                  className="card answer-btn"
+                  style={correct ? { background: "#DCFCE7", borderColor: "#15803D" } : wrong ? { background: "#FEE2E2", borderColor: "#B42318" } : undefined}
+                  disabled
+                >
+                  <span>{option.text}</span>
+                  {correct && <span className="mt-1 block text-sm font-semibold">Correct answer</span>}
+                  {wrong && <span className="mt-1 block text-sm font-semibold">Your answer</span>}
+                </button>
+              );
+            })}
+          </div>
+          <p className="sr-only" aria-live="assertive">
+            {review.reveal.timed_out || review.reveal.chosen_index == null
+              ? `Time is up. Correct answer: ${review.reveal.correct_text}`
+              : `Not correct. Correct answer: ${review.reveal.correct_text}. Your answer: ${review.reveal.chosen_text}`}
+          </p>
+          <p className="text-sm font-medium">{review.reveal.timed_out ? "Time is up" : "Not correct"}</p>
+          {review.finished ? (
+            <div className="flex flex-col gap-2">
+              <button type="button" className="btn-primary" onClick={() => openScore(review)}>See my score</button>
+              <button type="button" className="btn-secondary" onClick={() => { setReview(null); setSession(null); setEnded(null); if (tab === "Practice") startPractice().catch((error) => setNotice(error.message)); }}>Try again</button>
+              <button type="button" className="btn-secondary" onClick={() => { setReview(null); setSession(null); setEnded(null); }}>Back</button>
+            </div>
+          ) : (
+            <button type="button" className="btn-primary" disabled={!continueReady} onClick={continuePlay}>Continue</button>
+          )}
+        </section>
+      )}
+
+      {question && !review && (
         <section className={`no-select space-y-3 px-4 ${flash === "correct" ? "rounded-2xl bg-green-100" : ""} ${flash === "wrong" ? "rounded-2xl bg-red-100" : ""}`}>
           <div className="flex items-center justify-between text-sm">
             <span className="rounded-full bg-[var(--blue-100)] px-3 py-1 font-medium">Level {session.level}</span>

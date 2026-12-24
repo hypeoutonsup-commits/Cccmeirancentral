@@ -7,6 +7,7 @@ import { queryReady, searchHymns } from "./hymn-search.js";
 import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
+import { publicAppUrl } from "./public-url.js";
 
 export const FREE_MONTHLY_VIDEOS = 5;
 export const FREE_MONTHLY_PHOTOS = 30;
@@ -1167,7 +1168,7 @@ export async function handlePart2(req, res) {
         nowIso(),
         user.id
       );
-    sendWelcomeEmail(user).catch(() => {});
+    sendWelcomeEmail(user, publicAppUrl(req)).catch(() => {});
     json(res, 200, { ok: true });
     return true;
   }
@@ -1303,7 +1304,7 @@ function publicSponsor(sponsor) {
   };
 }
 
-async function sendWelcomeEmail(user) {
+async function sendWelcomeEmail(user, site = "") {
   const provider = flags().email_provider;
   if (provider === "none") {
     console.log("Welcome email skipped");
@@ -1311,7 +1312,10 @@ async function sendWelcomeEmail(user) {
   }
   if (!user.email || user.welcome_email_sent_at) return;
   const subject = "Welcome to CCC Meiran Central Parish";
-  const text = "Welcome to CCC Meiran Central Parish. We are glad you are here.";
+  const base = String(site || process.env.PUBLIC_APP_URL || "").trim().replace(/\/$/, "");
+  const text = base
+    ? `Welcome to CCC Meiran Central Parish. We are glad you are here. ${base}`
+    : "Welcome to CCC Meiran Central Parish. We are glad you are here.";
   if (provider === "resend" && process.env.EMAIL_API_KEY && process.env.EMAIL_FROM) {
     await fetch("https://api.resend.com/emails", {
       method: "POST",

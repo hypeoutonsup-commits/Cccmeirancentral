@@ -29,6 +29,7 @@ import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsF
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
+import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
 
@@ -501,6 +502,7 @@ export async function handleApi(req, res) {
   const method = req.method || "GET";
 
   try {
+    publicAppUrl(req);
     if (method === "GET" && path === "/api/config") {
       return json(res, 200, {
         storage_provider: storageProvider(),
@@ -508,6 +510,7 @@ export async function handleApi(req, res) {
         upload_message:
           storageProvider() === "none" ? "Photo and video uploads will be available soon." : "",
         ...flags(),
+        public_app_url: publicAppUrl(req),
       });
     }
 
@@ -1319,6 +1322,10 @@ export async function handleApi(req, res) {
     return json(res, 404, { error: "Not found" });
   } catch (error) {
     const status = error.status || 500;
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
     if (status === 409 && error.body) return json(res, 409, error.body);
     return json(res, status, { error: status === 500 ? "Server error" : error.message });
   }

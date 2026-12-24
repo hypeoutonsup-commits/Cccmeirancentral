@@ -13,6 +13,8 @@ export default function ConstitutionPage({ course = "constitution" }) {
   const [message, setMessage] = useState("");
   const [quiz, setQuiz] = useState(null);
   const [quizDone, setQuizDone] = useState(null);
+  const [quizReview, setQuizReview] = useState(null);
+  const [quizFlash, setQuizFlash] = useState("");
   const answering = useRef(false);
 
   const load = () => api(base).then(setData).catch((error) => setMessage(error.message));
@@ -28,6 +30,8 @@ export default function ConstitutionPage({ course = "constitution" }) {
     }
     answering.current = false;
     setQuizDone(null);
+    setQuizReview(null);
+    setQuizFlash("");
     setQuiz(result);
   };
 
@@ -144,11 +148,54 @@ export default function ConstitutionPage({ course = "constitution" }) {
           </button>
         </article>
       )}
-      {quiz?.question && !quizDone && (
-        <section className="card space-y-3 p-4" aria-live="polite">
+      {quizReview?.reveal && !quizDone && (
+        <section className="card space-y-3 p-4">
+          <h2 className="font-semibold">{quizReview.reveal.question}</h2>
+          {quizReview.reveal.options.map((option) => {
+            const correct = option.index === quizReview.reveal.correct_index;
+            const wrong = option.index === quizReview.reveal.chosen_index && !correct;
+            return (
+              <button
+                key={option.index}
+                type="button"
+                className="btn-secondary block w-full text-left"
+                style={correct ? { background: "#DCFCE7", borderColor: "#15803D" } : wrong ? { background: "#FEE2E2", borderColor: "#B42318" } : undefined}
+                disabled
+              >
+                <span>{option.text}</span>
+                {correct && <span className="mt-1 block text-sm font-semibold">Correct answer</span>}
+                {wrong && <span className="mt-1 block text-sm font-semibold">Your answer</span>}
+              </button>
+            );
+          })}
+          <p className="sr-only" aria-live="assertive">Not correct. Correct answer: {quizReview.reveal.correct_text}. Your answer: {quizReview.reveal.chosen_text}</p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              const pending = quizReview;
+              setQuizReview(null);
+              if (pending.finished) {
+                setQuizDone(pending);
+                setQuiz(null);
+                setMessage(pending.message || "");
+                load();
+              } else {
+                answering.current = false;
+                setQuiz((current) => ({ ...current, question: pending.question }));
+              }
+            }}
+          >
+            Next question
+          </button>
+        </section>
+      )}
+      {quiz?.question && !quizDone && !quizReview && (
+        <section className={`card space-y-3 p-4 ${quizFlash === "correct" ? "bg-green-100" : ""}`}>
           <p className="text-sm">{quiz.rule}</p>
           <h2 className="font-semibold">Question {quiz.question.question_number} of {quiz.question.total}</h2>
           <p>{quiz.question.question}</p>
+          {quizFlash === "correct" && <p className="text-sm font-medium" aria-live="polite">Correct</p>}
           {quiz.question.options.map((option) => (
             <button
               key={option.index}
@@ -162,15 +209,23 @@ export default function ConstitutionPage({ course = "constitution" }) {
                     method: "POST",
                     body: { session_id: quiz.session_id, token: quiz.question.token, option: option.index },
                   });
-                  if (result.finished) {
-                    setQuizDone(result);
-                    setQuiz(null);
-                    setMessage(result.message || "");
-                    load();
-                  } else {
-                    answering.current = false;
-                    setQuiz({ ...quiz, question: result.question });
+                  if (!result.correct) {
+                    setQuizReview(result);
+                    return;
                   }
+                  setQuizFlash("correct");
+                  window.setTimeout(() => {
+                    setQuizFlash("");
+                    if (result.finished) {
+                      setQuizDone(result);
+                      setQuiz(null);
+                      setMessage(result.message || "");
+                      load();
+                    } else {
+                      answering.current = false;
+                      setQuiz({ ...quiz, question: result.question });
+                    }
+                  }, 600);
                 } catch (error) {
                   answering.current = false;
                   setMessage(error.message);

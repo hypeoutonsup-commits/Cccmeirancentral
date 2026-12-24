@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
 import { api, timeLabel } from "../apiClient";
+import { publicShareUrl } from "../publicUrl";
 import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
@@ -51,7 +52,7 @@ export default function PostCard({ post, onChange, listId = "posts" }) {
   };
 
   const share = async () => {
-    const url = `${window.location.origin}/post/${local.id}`;
+    const url = await publicShareUrl(`/post/${local.id}`);
     if (navigator.share) await navigator.share({ title: "CCC Meiran Central Parish", url });
     else {
       await navigator.clipboard.writeText(url);

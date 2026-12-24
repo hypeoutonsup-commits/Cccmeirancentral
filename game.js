@@ -4,6 +4,7 @@ import { verifyIdToken } from "./auth-verify.js";
 import { flags, isPremium, notify } from "./part2.js";
 import { activatePermissions, isMasterUser, requirePermission } from "./permissions.js";
 import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
+import { publicAppUrl } from "./public-url.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
@@ -15,6 +16,7 @@ const GROUPS = {
 };
 export const DEFAULT_MIX = { bible: 70, constitution: 13, hymns: 12, order_of_service: 5 };
 const attemptLog = new Map();
+let requestBase = "";
 
 function nowIso() {
   return new Date().toISOString();
@@ -25,20 +27,35 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req, limit = 1_000_000) {
+function importLimit() {
+  const value = Number(process.env.IMPORT_MAX_BYTES);
+  return Number.isFinite(value) && value > 0 ? value : 10_485_760;
+}
+
+function pasteTooLarge(bytes, limit) {
+  const pasteMb = (bytes / (1024 * 1024)).toFixed(2);
+  const limitMb = (limit / (1024 * 1024)).toFixed(0);
+  return Object.assign(new Error(`Your paste is ${pasteMb} MB; the limit is ${limitMb} MB, split it in two`), { status: 413, bytes });
+}
+
+function readBody(req, limit = 1_000_000, paste = false) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let failed = false;
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > limit) {
-        reject(Object.assign(new Error("Request too large"), { status: 413 }));
-        req.destroy();
+        if (!failed) {
+          failed = true;
+          reject(paste ? pasteTooLarge(size, limit) : Object.assign(new Error("Request too large"), { status: 413 }));
+        }
         return;
       }
-      chunks.push(chunk);
+      if (!failed) chunks.push(chunk);
     });
     req.on("end", () => {
+      if (failed) return;
       if (!chunks.length) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
@@ -226,6 +243,20 @@ export function chooseQuestion(level, mix, usedIds, session = null) {
   if (fallback) return pickFromGroup(fallback, used, recent, level, session);
   if (wanted !== "bible") return pickFromGroup("bible", used, recent, level, session);
   return null;
+}
+
+function answerReveal(session, question, chosen, timedOut) {
+  const order = JSON.parse(session.option_order || "[]");
+  const map = { a: question.option_a, b: question.option_b, c: question.option_c, d: question.option_d };
+  return {
+    question: question.question,
+    options: order.map((key, index) => ({ index, text: map[key] })),
+    correct_index: order.indexOf(question.correct),
+    chosen_index: chosen ? order.indexOf(chosen) : null,
+    correct_text: map[question.correct],
+    chosen_text: chosen ? map[chosen] : "",
+    timed_out: Boolean(timedOut),
+  };
 }
 
 function contestSeconds(level) {
@@ -484,14 +515,15 @@ function applyAnswer(session, optionIndex, { left = false } = {}) {
   }
   let next = loadSession(session.id);
   let extra = {};
+  const reveal = !correct && question ? answerReveal(session, question, chosen, left || late) : null;
   if (finished) {
     if (session.mode === "contest") finishContestRun(next);
     else extra = finishPractice(next);
     next = loadSession(session.id);
     return {
       correct,
-      correct_text: question ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[question.correct]] : "",
       finished: true,
+      ...(reveal ? { reveal } : {}),
       ...sessionState(next),
       question: null,
       ...extra,
@@ -501,8 +533,8 @@ function applyAnswer(session, optionIndex, { left = false } = {}) {
   const served = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
   return {
     correct,
-    correct_text: question ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[question.correct]] : "",
     finished: false,
+    ...(reveal ? { reveal } : {}),
     ...sessionState(next),
     question: publicQuestion(next, served),
   };
@@ -618,9 +650,9 @@ async function sendContestEmail(user, subject, text) {
     token = crypto.randomBytes(16).toString("hex");
     getDb().prepare("UPDATE users SET contest_unsub_token = ? WHERE id = ?").run(token, user.id);
   }
-  const base = String(process.env.PUBLIC_APP_URL || "").replace(/\/$/, "");
+  const base = publicAppUrl(null) || requestBase;
   const unsub = `${base}/api/contests/unsubscribe?token=${token}`;
-  const body = `${text}\n\nUnsubscribe: ${unsub}`;
+  const body = base ? `${text}\n\n${base}\n\nUnsubscribe: ${unsub}` : `${text}\n\nUnsubscribe: ${unsub}`;
   await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${process.env.EMAIL_API_KEY}`, "content-type": "application/json" },
@@ -730,12 +762,14 @@ function parseImport(text) {
   for (const block of blocks) {
     const fields = {};
     for (const item of block.lines) {
-      const match = item.line.match(/^(topic|difficulty|question|a|b|c|d|correct|lesson|clause)\s*:\s*(.*)$/i);
+      const match = item.line.match(/^(topic|difficulty|question|a|b|c|d|correct|lesson|clause)\s*:(.*)$/i);
       if (!match) {
         errors.push({ line: item.n, error: "Expected field: value" });
         continue;
       }
-      fields[match[1].toLowerCase()] = match[2].trim();
+      const key = match[1].toLowerCase();
+      const raw = match[2].startsWith(" ") ? match[2].slice(1) : match[2];
+      fields[key] = ["question", "a", "b", "c", "d"].includes(key) ? raw : raw.trim();
     }
     const missing = ["topic", "difficulty", "question", "a", "b", "c", "d", "correct"].filter((key) => !fields[key]);
     if (missing.length) errors.push({ line: block.start, error: `Missing ${missing.join(", ")}` });
@@ -774,6 +808,39 @@ function parseImport(text) {
     });
   }
   return { questions, errors };
+}
+
+function yieldLoop() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+async function parseImportChunks(text, onProgress) {
+  const source = String(text ?? "");
+  const lines = source.split(/\r?\n/);
+  const blocks = [];
+  let current = { start: 1, lines: [] };
+  lines.forEach((line, index) => {
+    if (!line.trim()) {
+      if (current.lines.length) blocks.push(current);
+      current = { start: index + 2, lines: [] };
+      return;
+    }
+    current.lines.push({ n: index + 1, line });
+  });
+  if (current.lines.length) blocks.push(current);
+  const questions = [];
+  const errors = [];
+  const total = blocks.length;
+  for (let index = 0; index < blocks.length; index += 1) {
+    const parsed = parseImport(blocks[index].lines.map((item) => item.line).join("\n"));
+    for (const question of parsed.questions) questions.push({ ...question, line: blocks[index].start });
+    for (const error of parsed.errors) errors.push({ ...error, line: blocks[index].start + error.line - 1 });
+    if ((index + 1) % 200 === 0 || index + 1 === total) {
+      if (onProgress) onProgress(index + 1, total);
+      await yieldLoop();
+    }
+  }
+  return { questions, errors, total };
 }
 
 function questionAdmin(row) {
@@ -827,6 +894,7 @@ export async function handleGame(req, res) {
     path === "/api/admin/game-flags" ||
     path.startsWith("/api/admin/birthday-templates");
   if (!owned) return false;
+  requestBase = publicAppUrl(req);
 
   if (method === "GET" && path === "/api/contests/unsubscribe") {
     const token = url.searchParams.get("token") || "";
@@ -1323,19 +1391,48 @@ export async function handleGame(req, res) {
   if (method === "POST" && (path === "/api/admin/questions/preview" || path === "/api/admin/questions/import")) {
     const user = await requireUser(req);
     requirePermission(user, "contests");
-    const body = await readBody(req, 4_000_000);
-    const parsed = parseImport(body.text || "");
+    const limit = importLimit();
+    let body;
+    try {
+      body = await readBody(req, limit + 1_048_576, true);
+    } catch (error) {
+      if (error.status === 413) {
+        json(res, 413, { error: pasteTooLarge(Math.max(error.bytes || limit + 1, limit + 1), limit).message });
+        return true;
+      }
+      throw error;
+    }
+    const text = body.text == null ? "" : String(body.text);
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > limit) {
+      json(res, 413, { error: pasteTooLarge(bytes, limit).message });
+      return true;
+    }
+    const wantsProgress = req.headers["x-import-progress"] === "1";
+    if (wantsProgress) {
+      res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
+      res.write(`${JSON.stringify({ checked: 0, total: 0 })}\n`);
+    }
+    const parsed = await parseImportChunks(text, (checked, total) => {
+      if (wantsProgress) res.write(`${JSON.stringify({ checked, total })}\n`);
+    });
     const counts = importCounts(parsed.questions);
     const summary = `${counts.created} new, ${counts.updated} updated, ${parsed.errors.length} errors`;
+    const previewBody = {
+      count: parsed.questions.length,
+      created: counts.created,
+      updated: counts.updated,
+      errors: parsed.errors,
+      summary,
+      characters: text.length,
+      preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty, lesson_day: item.lesson_day, clause_number: item.clause_number })),
+    };
     if (path.endsWith("/preview") || parsed.errors.length) {
-      json(res, parsed.errors.length && path.endsWith("/import") ? 400 : 200, {
-        count: parsed.questions.length,
-        created: counts.created,
-        updated: counts.updated,
-        errors: parsed.errors,
-        summary,
-        preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty, lesson_day: item.lesson_day, clause_number: item.clause_number })),
-      });
+      const status = parsed.errors.length && path.endsWith("/import") ? 400 : 200;
+      if (wantsProgress) {
+        res.write(`${JSON.stringify({ done: true, status, ...previewBody })}\n`);
+        res.end();
+      } else json(res, status, previewBody);
       return true;
     }
     const now = nowIso();
@@ -1350,16 +1447,25 @@ export async function handleGame(req, res) {
            lesson_day = COALESCE(?, lesson_day), clause_number = COALESCE(?, clause_number), status = 'approved', active = 1, updated_at = ?
        WHERE id = ?`
     );
-    for (const item of parsed.questions) {
+    for (let index = 0; index < parsed.questions.length; index += 1) {
+      const item = parsed.questions[index];
       const existing = getDb().prepare("SELECT id FROM question_bank WHERE question = ?").get(item.question);
       if (existing) {
         update.run(item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, item.lesson_day, item.clause_number, now, existing.id);
       } else {
         insert.run(crypto.randomUUID(), item.question, item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, item.lesson_day, item.clause_number, now, now);
       }
+      if ((index + 1) % 200 === 0) {
+        if (wantsProgress) res.write(`${JSON.stringify({ checked: index + 1, total: parsed.questions.length, importing: true })}\n`);
+        await yieldLoop();
+      }
     }
     audit(user.id, "import_questions", String(parsed.questions.length));
-    json(res, 200, { imported: parsed.questions.length, created: counts.created, updated: counts.updated, summary });
+    const result = { imported: parsed.questions.length, created: counts.created, updated: counts.updated, summary, errors: [] };
+    if (wantsProgress) {
+      res.write(`${JSON.stringify({ done: true, status: 200, ...result })}\n`);
+      res.end();
+    } else json(res, 200, result);
     return true;
   }
 

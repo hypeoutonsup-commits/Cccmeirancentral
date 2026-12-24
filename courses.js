@@ -270,6 +270,15 @@ export function answerQuiz(course, user, body) {
   getDb()
     .prepare("UPDATE lesson_quiz_sessions SET answered = 1, score = ?, question_index = ?, question_token = NULL WHERE id = ?")
     .run(score, nextIndex, session.id);
+  const reveal = !correct && question ? {
+    question: question.question,
+    options: order.map((key, index) => ({ index, text: { a: question.option_a, b: question.option_b, c: question.option_c, d: question.option_d }[key] })),
+    correct_index: order.indexOf(question.correct),
+    chosen_index: chosen ? order.indexOf(chosen) : null,
+    correct_text: question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[question.correct]],
+    chosen_text: chosen ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[chosen]] : "",
+    timed_out: false,
+  } : null;
   if (nextIndex >= total) {
     getDb().prepare("UPDATE lesson_quiz_sessions SET status = 'finished', current_question_id = NULL WHERE id = ?").run(session.id);
     const saved = saveQuizResult(course, user.id, session.day, score, total);
@@ -280,6 +289,7 @@ export function answerQuiz(course, user, body) {
       body: {
         finished: true,
         correct,
+        ...(reveal ? { reveal } : {}),
         score,
         total,
         needed,
@@ -292,7 +302,7 @@ export function answerQuiz(course, user, body) {
   }
   const next = serveQuizQuestion(getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id));
   const nextQuestion = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
-  return { status: 200, body: { finished: false, correct, score, question: publicQuizQuestion(next, nextQuestion) } };
+  return { status: 200, body: { finished: false, correct, ...(reveal ? { reveal } : {}), score, question: publicQuizQuestion(next, nextQuestion) } };
 }
 
 export function readLesson(course, user, day) {

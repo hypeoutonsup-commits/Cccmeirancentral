@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb } from "./db.js";
 import { flags, notify } from "./part2.js";
 import { hasPermission, requirePermission } from "./permissions.js";
+import { publicAppUrl } from "./public-url.js";
 
 function nowIso() {
   return new Date().toISOString();
@@ -73,13 +74,16 @@ function validEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-async function sendPrayerNotice(memberName) {
+async function sendPrayerNotice(memberName, site = "") {
   if (!flags().prayer_email_enabled) return;
   const provider = flags().email_provider;
   if (provider !== "resend" || !process.env.EMAIL_API_KEY || !process.env.EMAIL_FROM) return;
   const recipients = teamEmails();
   if (!recipients.length) return;
-  const text = `New private prayer request from ${memberName}, open the Admin Panel to read it`;
+  const base = String(site || process.env.PUBLIC_APP_URL || "").trim().replace(/\/$/, "");
+  const text = base
+    ? `New private prayer request from ${memberName}, open the Admin Panel to read it. ${base}`
+    : `New private prayer request from ${memberName}, open the Admin Panel to read it`;
   await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${process.env.EMAIL_API_KEY}`, "content-type": "application/json" },
@@ -136,7 +140,7 @@ export async function handlePrayer(req, res, { requireUser, readBody }) {
         visibility === "private" && body.contact_requested ? 1 : 0
       );
     if (visibility === "private") {
-      await sendPrayerNotice(user.display_name || "Member");
+      await sendPrayerNotice(user.display_name || "Member", publicAppUrl(req));
     }
     json(res, 201, { id });
     return true;

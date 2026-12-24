@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../apiClient";
+import { publicShareUrl } from "../publicUrl";
 import { openAuthFile, useAuthUrl } from "../components/AuthMedia";
 
 function ShareRow({ path, title }) {
-  const url = `${window.location.origin}${path}`;
+  const [url, setUrl] = useState(`${window.location.origin}${path}`);
+  useEffect(() => {
+    publicShareUrl(path).then(setUrl).catch(() => {});
+  }, [path]);
   const encoded = encodeURIComponent(url);
   const copy = async () => {
     await navigator.clipboard.writeText(url);
