@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   "sponsors",
   "birthdays",
   "suspend",
+  "prayer",
 ];
 
 const PENDING = "_pending";

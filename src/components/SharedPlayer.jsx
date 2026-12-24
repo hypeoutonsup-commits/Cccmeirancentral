@@ -30,8 +30,12 @@ export function PlayerProvider({ children }) {
   const [duration, setDuration] = useState(0);
   const [repeat, setRepeat] = useState(savedRepeat);
   const [repeatedOnce, setRepeatedOnce] = useState(false);
-  const [replayTick, setReplayTick] = useState(0);
   const mediaRef = useRef(null);
+  const repeatRef = useRef(repeat);
+  const repeatedOnceRef = useRef(false);
+  const currentRef = useRef(null);
+  repeatRef.current = repeat;
+  currentRef.current = current;
 
   const api = useMemo(() => ({
     current,
@@ -39,24 +43,27 @@ export function PlayerProvider({ children }) {
     elapsed,
     duration,
     repeat,
-    replayTick,
     mediaRef,
     register(listId, items) {
       lists.current[listId] = items;
     },
     play(item) {
+      currentRef.current = item;
       setCurrent(item);
       setPlaying(true);
       setElapsed(0);
       setDuration(0);
+      repeatedOnceRef.current = false;
       setRepeatedOnce(false);
     },
     cycleRepeat() {
       setRepeat((value) => {
         const next = cycleRepeat(value);
+        repeatRef.current = next;
         try { sessionStorage.setItem(REPEAT_KEY, next); } catch { /* session storage may be blocked */ }
         return next;
       });
+      repeatedOnceRef.current = false;
       setRepeatedOnce(false);
     },
     toggle() {
@@ -77,18 +84,30 @@ export function PlayerProvider({ children }) {
     setPlaying,
     setElapsed,
     setDuration,
-    ended() {
-      const registered = lists.current[current?.listId] || [];
-      const list = registered.length ? registered : (current ? [current] : []);
-      const index = list.findIndex((item) => item.id === current?.id);
-      const decision = afterEnded({ repeat, repeatedOnce, index: Math.max(0, index), length: list.length });
+    ended(media) {
+      const activeItem = currentRef.current;
+      const registered = lists.current[activeItem?.listId] || [];
+      const list = registered.length ? registered : (activeItem ? [activeItem] : []);
+      const index = list.findIndex((item) => item.id === activeItem?.id);
+      const decision = afterEnded({
+        repeat: repeatRef.current,
+        repeatedOnce: repeatedOnceRef.current,
+        index: Math.max(0, index),
+        length: list.length,
+      });
+      repeatRef.current = decision.repeat;
+      repeatedOnceRef.current = decision.repeatedOnce;
       setRepeat(decision.repeat);
       try { sessionStorage.setItem(REPEAT_KEY, decision.repeat); } catch { /* session storage may be blocked */ }
       setRepeatedOnce(decision.repeatedOnce);
+      const element = media || mediaRef.current;
       if (decision.action === "replay") {
         setElapsed(0);
         setPlaying(true);
-        setReplayTick((value) => value + 1);
+        if (element) {
+          element.currentTime = 0;
+          element.play().catch(() => setPlaying(false));
+        }
         return;
       }
       if (decision.action === "next" && list[decision.index]) {
@@ -96,16 +115,18 @@ export function PlayerProvider({ children }) {
         setElapsed(0);
         setDuration(0);
         setPlaying(true);
-        if (next.id === current?.id) {
-          setReplayTick((value) => value + 1);
+        if (next.id === activeItem?.id && element) {
+          element.currentTime = 0;
+          element.play().catch(() => setPlaying(false));
           return;
         }
+        currentRef.current = next;
         setCurrent(next);
         return;
       }
       setPlaying(false);
     },
-  }), [current, playing, elapsed, duration, repeat, repeatedOnce, replayTick]);
+  }), [current, playing, elapsed, duration, repeat, repeatedOnce]);
 
   return <PlayerContext.Provider value={api}>{children}</PlayerContext.Provider>;
 }
@@ -131,12 +152,11 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
   useEffect(() => {
     const media = player?.mediaRef.current;
     if (!active || !media || !mediaSrc) return undefined;
-    media.src = mediaSrc;
+    if (media.getAttribute("src") !== mediaSrc) media.src = mediaSrc;
     media.preload = "auto";
-    if (player.replayTick) media.currentTime = 0;
     if (player.playing) media.play().catch(() => player.setPlaying(false));
     return undefined;
-  }, [active, mediaSrc, player?.playing, player?.replayTick, id]);
+  }, [active, mediaSrc, player?.playing, id]);
 
   if (!src || (type !== "audio" && type !== "video")) return null;
 
@@ -157,7 +177,7 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
             onPause={() => player.setPlaying(false)}
             onTimeUpdate={(event) => player.setElapsed(event.currentTarget.currentTime)}
             onDurationChange={(event) => player.setDuration(event.currentTarget.duration || 0)}
-            onEnded={() => player.ended()}
+            onEnded={(event) => player.ended(event.currentTarget)}
           />
         ) : (
           <button type="button" className="relative block w-full" onClick={start} aria-label={`Play ${title || "video"}`}>
@@ -173,7 +193,7 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
           onPause={() => player.setPlaying(false)}
           onTimeUpdate={(event) => player.setElapsed(event.currentTarget.currentTime)}
           onDurationChange={(event) => player.setDuration(event.currentTarget.duration || 0)}
-          onEnded={() => player.ended()}
+          onEnded={(event) => player.ended(event.currentTarget)}
         />
       )}
       <div className="flex flex-wrap items-center gap-2">

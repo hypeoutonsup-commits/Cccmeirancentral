@@ -28,6 +28,7 @@ export function flags() {
     auth_signup_flow_enabled: flag("AUTH_SIGNUP_FLOW_ENABLED", false),
     birthday_autopost: flag("BIRTHDAY_AUTOPOST", false),
     contest_email_enabled: flag("CONTEST_EMAIL_ENABLED", false),
+    prayer_email_enabled: flag("PRAYER_EMAIL_ENABLED", false),
     is_store_app: flag("IS_STORE_APP", false),
     email_provider: String(process.env.EMAIL_PROVIDER || "none").trim().toLowerCase() || "none",
   };
@@ -1211,7 +1212,7 @@ export async function handlePart2(req, res) {
       .prepare(
         `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
          FROM notifications
-         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution')
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer')
          ORDER BY created_at DESC LIMIT 50`
       )
       .all(user.id);

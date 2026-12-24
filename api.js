@@ -28,6 +28,7 @@ import {
 import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
+import { handlePrayer } from "./prayer.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -521,6 +522,7 @@ export async function handleApi(req, res) {
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;
     if (await handlePart2(req, res)) return;
+    if (await handlePrayer(req, res, { requireUser, readBody })) return;
 
     if (method === "GET" && path === "/api/me") {
       const user = await requireUser(req);
@@ -1005,23 +1007,6 @@ export async function handleApi(req, res) {
         .prepare("INSERT INTO events (id, title, body, starts_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
         .run(id, title, String(body.body || ""), body.starts_at || "", user.id, nowIso());
       audit(user.id, "create_event", id);
-      return json(res, 201, { id });
-    }
-
-    if (method === "GET" && path === "/api/prayers") {
-      const prayers = getDb().prepare("SELECT id, author_name, body, created_at FROM prayers ORDER BY created_at DESC").all();
-      return json(res, 200, { prayers });
-    }
-
-    if (method === "POST" && path === "/api/prayers") {
-      const user = await requireUser(req);
-      const body = await readBody(req);
-      const text = String(body.body || "").trim();
-      if (!text) return json(res, 400, { error: "Write a prayer request" });
-      const id = crypto.randomUUID();
-      getDb()
-        .prepare("INSERT INTO prayers (id, author_id, author_name, body, created_at) VALUES (?, ?, ?, ?, ?)")
-        .run(id, user.id, user.display_name || "Member", text.slice(0, 1000), nowIso());
       return json(res, 201, { id });
     }
 

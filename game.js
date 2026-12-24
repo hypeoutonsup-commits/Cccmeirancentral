@@ -656,7 +656,7 @@ function parseImport(text) {
   for (const block of blocks) {
     const fields = {};
     for (const item of block.lines) {
-      const match = item.line.match(/^(topic|difficulty|question|a|b|c|d|correct)\s*:\s*(.*)$/i);
+      const match = item.line.match(/^(topic|difficulty|question|a|b|c|d|correct|lesson)\s*:\s*(.*)$/i);
       if (!match) {
         errors.push({ line: item.n, error: "Expected field: value" });
         continue;
@@ -673,6 +673,11 @@ function parseImport(text) {
       errors.push({ line: block.start, error: "Difficulty must be 1 to 10" });
     }
     if (fields.correct && !["a", "b", "c", "d"].includes(correct)) errors.push({ line: block.start, error: "Correct must be a, b, c, or d" });
+    const lessonLine = block.lines.find((item) => /^lesson\s*:/i.test(item.line));
+    const lessonDay = fields.lesson === undefined || fields.lesson === "" ? null : Number(fields.lesson);
+    if (fields.lesson !== undefined && fields.lesson !== "" && (!Number.isInteger(lessonDay) || lessonDay < 1 || lessonDay > 30)) {
+      errors.push({ line: lessonLine?.n || block.start, error: "Lesson must be a whole number from 1 to 30" });
+    }
     const english = [fields.question, fields.a, fields.b, fields.c, fields.d].filter(Boolean).join(" ");
     if (english && !isEnglish(english)) errors.push({ line: block.start, error: "Questions must be in English" });
     questions.push({
@@ -685,6 +690,7 @@ function parseImport(text) {
       option_c: fields.c || "",
       option_d: fields.d || "",
       correct,
+      lesson_day: Number.isInteger(lessonDay) && lessonDay >= 1 && lessonDay <= 30 ? lessonDay : null,
     });
   }
   return { questions, errors };
@@ -704,6 +710,7 @@ function questionAdmin(row) {
     status: row.status,
     active: Boolean(row.active),
     hidden_at: row.hidden_at || "",
+    lesson_day: row.lesson_day || null,
   };
 }
 
@@ -1048,7 +1055,13 @@ export async function handleGame(req, res) {
       .prepare("SELECT topic, COUNT(*) AS count FROM question_bank WHERE hidden_at IS NULL GROUP BY topic ORDER BY topic")
       .all();
     const phrase = String(url.searchParams.get("q") || "").trim();
-    if (!phrase) {
+    const lessonRaw = String(url.searchParams.get("lesson") || "").trim();
+    const lessonDay = lessonRaw ? Number(lessonRaw) : null;
+    if (lessonRaw && (!Number.isInteger(lessonDay) || lessonDay < 1 || lessonDay > 30)) {
+      json(res, 400, { error: "Lesson must be a whole number from 1 to 30" });
+      return true;
+    }
+    if (!phrase && !lessonDay) {
       json(res, 200, { totals, questions: [] });
       return true;
     }
@@ -1056,10 +1069,11 @@ export async function handleGame(req, res) {
     const questions = getDb()
       .prepare(
         `SELECT * FROM question_bank
-         WHERE question LIKE ? OR option_a LIKE ? OR option_b LIKE ? OR option_c LIKE ? OR option_d LIKE ?
+         WHERE (? = '' OR question LIKE ? OR option_a LIKE ? OR option_b LIKE ? OR option_c LIKE ? OR option_d LIKE ?)
+           AND (? IS NULL OR lesson_day = ?)
          ORDER BY updated_at DESC LIMIT 50`
       )
-      .all(like, like, like, like, like)
+      .all(phrase, like, like, like, like, like, lessonDay, lessonDay)
       .map(questionAdmin);
     json(res, 200, { totals, questions });
     return true;
@@ -1076,6 +1090,11 @@ export async function handleGame(req, res) {
       json(res, 400, { error: "Check topic, difficulty, and correct answer" });
       return true;
     }
+    const lessonDay = body.lesson_day === "" || body.lesson_day === null || body.lesson_day === undefined ? null : Number(body.lesson_day);
+    if (lessonDay !== null && (!Number.isInteger(lessonDay) || lessonDay < 1 || lessonDay > 30)) {
+      json(res, 400, { error: "Lesson must be a whole number from 1 to 30" });
+      return true;
+    }
     if (![body.question, body.option_a, body.option_b, body.option_c, body.option_d].every(isEnglish)) {
       json(res, 400, { error: "Questions must be in English" });
       return true;
@@ -1084,10 +1103,10 @@ export async function handleGame(req, res) {
     if (body.id) {
       getDb()
         .prepare(
-          `UPDATE question_bank SET question = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct = ?, difficulty = ?, topic = ?, status = 'approved', active = ?, updated_at = ?
+          `UPDATE question_bank SET question = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct = ?, difficulty = ?, topic = ?, lesson_day = ?, status = 'approved', active = ?, updated_at = ?
            WHERE id = ?`
         )
-        .run(body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, body.active === false ? 0 : 1, now, body.id);
+        .run(body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, lessonDay, body.active === false ? 0 : 1, now, body.id);
       audit(user.id, "edit_question", body.id);
       json(res, 200, { id: body.id });
       return true;
@@ -1096,10 +1115,10 @@ export async function handleGame(req, res) {
     getDb()
       .prepare(
         `INSERT INTO question_bank
-         (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
+         (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, lesson_day, status, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
       )
-      .run(id, body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, now, now);
+      .run(id, body.question, body.option_a, body.option_b, body.option_c, body.option_d, correct, difficulty, topic, lessonDay, now, now);
     audit(user.id, "add_question", id);
     json(res, 201, { id });
     return true;
@@ -1175,18 +1194,18 @@ export async function handleGame(req, res) {
       json(res, parsed.errors.length && path.endsWith("/import") ? 400 : 200, {
         count: parsed.questions.length,
         errors: parsed.errors,
-        preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty })),
+        preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty, lesson_day: item.lesson_day })),
       });
       return true;
     }
     const now = nowIso();
     const insert = getDb().prepare(
       `INSERT INTO question_bank
-       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, status, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
+       (id, question, option_a, option_b, option_c, option_d, correct, difficulty, topic, lesson_day, status, active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', 1, ?, ?)`
     );
     for (const item of parsed.questions) {
-      insert.run(crypto.randomUUID(), item.question, item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, now, now);
+      insert.run(crypto.randomUUID(), item.question, item.option_a, item.option_b, item.option_c, item.option_d, item.correct, item.difficulty, item.topic, item.lesson_day, now, now);
     }
     audit(user.id, "import_questions", String(parsed.questions.length));
     json(res, 200, { imported: parsed.questions.length });

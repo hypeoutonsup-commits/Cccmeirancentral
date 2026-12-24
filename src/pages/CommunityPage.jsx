@@ -7,6 +7,7 @@ import Composer from "../components/Composer";
 import Featured from "../components/Featured";
 import PostCard from "../components/PostCard";
 import HymnsPage from "../components/HymnsPage";
+import PrayerPanel from "../components/PrayerPanel";
 import MessagePage from "../components/VideosPage";
 import SponsorOverlay from "../components/SponsorOverlay";
 import useLivePoll from "../hooks/useLivePoll";
@@ -200,25 +201,7 @@ export default function CommunityPage() {
         </div>
       )}
 
-      {activeTab === "Prayer" && (
-        <div className="space-y-3 px-4 pb-8">
-          {user && (
-            <div className="card p-4">
-              <textarea value={prayerText} onChange={(event) => setPrayerText(event.target.value)} className="min-h-20 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" placeholder="Share a prayer request" />
-              <button type="button" disabled={sendingPrayer} onClick={sendPrayer} className="btn-primary mt-2 w-full">
-                {sendingPrayer ? "Sending…" : "Share"}
-              </button>
-            </div>
-          )}
-          {prayers.map((prayer) => (
-            <article key={prayer.id} className="card p-4">
-              <p className="text-sm font-medium">{prayer.author_name}</p>
-              <p className="scripture mt-1 text-sm">{prayer.body}</p>
-            </article>
-          ))}
-          {prayers.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No prayer requests yet. Be the first to share.</p>}
-        </div>
-      )}
+      {activeTab === "Prayer" && <PrayerPanel />}
 
       {activeTab === "Hymns" && <HymnsPage />}
       {activeTab === "Message" && <MessagePage />}

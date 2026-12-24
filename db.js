@@ -48,6 +48,7 @@ function migrate(database) {
   applyMigration(database, "005_play_worldwide", "005_play_worldwide.sql");
   applyMigration(database, "006_continuation_b", "006_continuation_b.sql");
   applyMigration(database, "007_hymn_search", "007_hymn_search.sql");
+  applyMigration(database, "008_continuation_d", "008_continuation_d.sql");
 }
 
 export function withTransaction(fn) {

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { queryReady, searchHymns } from "../hymn-search.js";
-import { afterEnded, cycleRepeat } from "../player-repeat.js";
+import { afterEnded, createRepeatPlayer, cycleRepeat } from "../player-repeat.js";
 import { createSearchQueue } from "../search-queue.js";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "parish-hymns-"));
@@ -147,4 +147,30 @@ test("repeat cycles through off, once, and all", () => {
   const offLast = afterEnded({ repeat: "off", repeatedOnce: false, index: 2, length: 3 });
   assert.equal(offLast.action, "stop");
   assert.equal(offLast.repeat, "off");
+});
+
+test("ended events replay once, then move on, and all loops to the first item", () => {
+  const off = createRepeatPlayer(2);
+  off.setRepeat("off");
+  assert.equal(off.ended().action, "next");
+  assert.equal(off.snapshot().index, 1);
+
+  const once = createRepeatPlayer(2);
+  once.setRepeat("once");
+  const firstEnd = once.ended();
+  assert.equal(firstEnd.action, "replay");
+  assert.equal(firstEnd.repeat, "once");
+  assert.equal(once.snapshot().events[0].currentTime, 0);
+  const secondEnd = once.ended();
+  assert.equal(secondEnd.action, "next");
+  assert.equal(secondEnd.repeat, "off");
+  assert.equal(once.snapshot().index, 1);
+
+  const all = createRepeatPlayer(2);
+  all.setRepeat("all");
+  assert.equal(all.ended().index, 1);
+  const loop = all.ended();
+  assert.equal(loop.action, "next");
+  assert.equal(loop.index, 0);
+  assert.equal(loop.repeat, "all");
 });

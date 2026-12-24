@@ -126,6 +126,7 @@ function Shell() {
     if (item.post_id) navigate(`/post/${item.post_id}`);
     else if (item.type === "contest") navigate("/game");
     else if (item.type === "constitution") navigate("/worldwide/constitution");
+    else if (item.type === "prayer") navigate("/profile");
   };
 
   if (loading) {

@@ -16,7 +16,9 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState(null);
   const [replies, setReplies] = useState([]);
   const [pinned, setPinned] = useState(null);
+  const [prayers, setPrayers] = useState([]);
   const [form, setForm] = useState(null);
+  const [closePrayer, setClosePrayer] = useState(null);
 
   const load = () => {
     api("/api/profile").then((data) => {
@@ -36,6 +38,7 @@ export default function ProfilePage() {
       if (data.pinned_post_id) api(`/api/posts/${data.pinned_post_id}`).then((post) => setPinned(post.post)).catch(() => setPinned(null));
     }).catch(() => setProfile(null));
     api("/api/contact/replies").then((data) => setReplies(data.replies)).catch(() => setReplies([]));
+    api("/api/prayers/mine").then((data) => setPrayers(data.requests || [])).catch(() => setPrayers([]));
   };
 
   useEffect(() => {
@@ -81,6 +84,23 @@ export default function ProfilePage() {
             <p className="text-sm">{pinned.body}</p>
           </Link>
         )}
+        <div className="card space-y-3 p-4">
+          <p className="font-medium">My prayer requests</p>
+          {prayers.length === 0 && <p className="text-sm text-[var(--muted)]">No private prayer requests yet.</p>}
+          {prayers.map((request) => (
+            <article key={request.id} className="space-y-1 border-t border-[var(--blue-100)] pt-2 first:border-0">
+              {request.title && <p className="font-medium">{request.title}</p>}
+              <p className="text-sm">{request.body}</p>
+              <p className="text-xs text-[var(--muted)]">{request.status} · {timeLabel(request.created_at)}</p>
+              {(request.replies || []).map((reply) => (
+                <p key={reply.id} className="text-sm">Reply: {reply.body} · {timeLabel(reply.created_at)}</p>
+              ))}
+              {request.status !== "closed" && (
+                <button type="button" className="btn-secondary" onClick={() => setClosePrayer(request.id)}>Close</button>
+              )}
+            </article>
+          ))}
+        </div>
         <div className="card p-4">
           <p className="font-medium">Game Achievements</p>
           <p className="mt-1 text-sm text-[var(--muted)]">{profile?.achievements?.length ? profile.achievements.join(", ") : "No achievements yet"}</p>
@@ -144,6 +164,21 @@ export default function ProfilePage() {
           ))}
         </div>
       </div>
+      {closePrayer && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="close-prayer-title" className="card w-full max-w-md p-4">
+            <h2 id="close-prayer-title" className="text-lg font-semibold">Close this prayer request?</h2>
+            <div className="mt-4 flex gap-2">
+              <button type="button" className="btn-secondary" onClick={() => setClosePrayer(null)}>Cancel</button>
+              <button type="button" className="btn-primary" onClick={() => {
+                const id = closePrayer;
+                setClosePrayer(null);
+                api("/api/prayers/close", { method: "POST", body: { id } }).then(load);
+              }}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       <button type="button" onClick={logout} className="mt-6 min-h-11 text-sm text-[var(--blue-700)]">Logout</button>
       <button type="button" onClick={remove} className="mt-2 block min-h-11 text-sm text-[var(--danger)]">Delete my account</button>
     </div>

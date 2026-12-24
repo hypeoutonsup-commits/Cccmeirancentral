@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
+import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { uploadFile } from "../media";
 
-const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"];
+const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer"];
 
 function Field({ id, label, children, error }) {
   return (
@@ -67,6 +68,7 @@ export default function AdminPage() {
   const [questions, setQuestions] = useState([]);
   const [questionTotals, setQuestionTotals] = useState([]);
   const [questionSearch, setQuestionSearch] = useState("");
+  const [questionLesson, setQuestionLesson] = useState("");
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [importText, setImportText] = useState("");
   const [importPreview, setImportPreview] = useState(null);
@@ -150,6 +152,7 @@ export default function AdminPage() {
     can("about") && ["worldwide", "Celestial"],
     can("sponsors") && ["sponsors", "Sponsors"],
     can("birthdays") && ["birthdays", "Birthdays"],
+    can("prayer") && ["prayer", "Private prayer"],
     isMaster && ["admins", "Admins"],
     isMaster && ["audit", "Audit log"],
   ].filter(Boolean);
@@ -187,6 +190,7 @@ export default function AdminPage() {
           )}
 
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
+          {open === "prayer" && <AdminPrivatePrayer say={say} />}
           {open === "videos" && <p className="card p-4">Add a Message from the Community Message tab.</p>}
           {open === "hymns" && <p className="card p-4">Add hymns from the Community Hymns tab.</p>}
 
@@ -447,12 +451,13 @@ export default function AdminPage() {
               <form className="card space-y-3 p-4" onSubmit={async (event) => {
                 event.preventDefault();
                 const phrase = questionSearch.trim();
-                if (!phrase) {
+                const lesson = questionLesson.trim();
+                if (!phrase && !lesson) {
                   setQuestions([]);
                   return;
                 }
                 try {
-                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}`);
+                  const bank = await api(`/api/admin/questions?q=${encodeURIComponent(phrase)}${lesson ? `&lesson=${encodeURIComponent(lesson)}` : ""}`);
                   setQuestions(bank.questions || []);
                   setQuestionTotals(bank.totals || questionTotals);
                 } catch (error) {
@@ -461,6 +466,9 @@ export default function AdminPage() {
               }}>
                 <Field id="question-search" label="Search">
                   <input id="question-search" className="min-h-11 w-full rounded-xl border px-3" value={questionSearch} onChange={(e) => setQuestionSearch(e.target.value)} />
+                </Field>
+                <Field id="question-lesson" label="Lesson number">
+                  <input id="question-lesson" className="min-h-11 w-full rounded-xl border px-3" value={questionLesson} onChange={(e) => setQuestionLesson(e.target.value)} inputMode="numeric" />
                 </Field>
                 <button type="submit" className="btn-secondary">Search</button>
               </form>
@@ -476,12 +484,15 @@ export default function AdminPage() {
                           <input id={`edit-${key}`} className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion[key]} onChange={(e) => setEditingQuestion({ ...editingQuestion, [key]: e.target.value })} />
                         </Field>
                       ))}
+                      <Field id="edit-lesson" label="Lesson number">
+                        <input id="edit-lesson" className="min-h-11 w-full rounded-xl border px-3" value={editingQuestion.lesson_day || ""} onChange={(e) => setEditingQuestion({ ...editingQuestion, lesson_day: e.target.value })} inputMode="numeric" />
+                      </Field>
                       <button type="submit" className="btn-primary">Save</button>
                     </form>
                   ) : (
                     <>
                       <p className="font-medium">{question.question}</p>
-                      <p className="text-sm">{question.topic} · difficulty {question.difficulty}{question.hidden_at ? " · hidden" : ""}</p>
+                      <p className="text-sm">{question.topic} · difficulty {question.difficulty}{question.lesson_day ? ` · lesson ${question.lesson_day}` : ""}{question.hidden_at ? " · hidden" : ""}</p>
                       <p className="text-sm">A. {question.option_a}</p>
                       <p className="text-sm">B. {question.option_b}</p>
                       <p className="text-sm">C. {question.option_c}</p>

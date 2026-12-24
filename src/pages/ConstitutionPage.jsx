@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../apiClient";
 
@@ -8,6 +8,9 @@ export default function ConstitutionPage() {
   const [font, setFont] = useState(20);
   const [clause, setClause] = useState(0);
   const [message, setMessage] = useState("");
+  const [quiz, setQuiz] = useState(null);
+  const [quizDone, setQuizDone] = useState(null);
+  const answering = useRef(false);
 
   const load = () => api("/api/constitution").then(setData).catch((error) => setMessage(error.message));
 
@@ -33,6 +36,8 @@ export default function ConstitutionPage() {
     try {
       const result = await api(`/api/constitution/${day}`);
       setLesson(result.lesson);
+      setQuiz(null);
+      setQuizDone(null);
       setClause(Number(localStorage.getItem(`ccc-clause-${day}`) || 0));
     } catch (error) {
       setMessage(error.message);
@@ -67,7 +72,7 @@ export default function ConstitutionPage() {
           <div key={item.day} className="card p-3">
             {item.unlocked ? (
               <button type="button" className="min-h-11 w-full text-left" onClick={() => openDay(item.day)}>
-                Day {item.day}: {item.title}{item.read ? " · read" : ""}
+                Day {item.day}: {item.title}{item.read ? " · read" : ""}{item.best_quiz_score != null ? ` · best quiz ${item.best_quiz_score}` : ""}
               </button>
             ) : (
               <p>Day {item.day}: Unlocks tomorrow</p>
@@ -102,12 +107,87 @@ export default function ConstitutionPage() {
             }}>Next clause</button>
           </div>
           <button type="button" className="btn-primary" onClick={mark}>Mark today's lesson as read</button>
+          {lesson.read ? (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={async () => {
+                setMessage("");
+                try {
+                  const result = await api("/api/constitution/quiz/start", { method: "POST", body: { day: lesson.day } });
+                  if (result.empty) {
+                    setQuiz(null);
+                    setQuizDone(null);
+                    setMessage(result.message || "Quiz for this lesson is coming soon");
+                    return;
+                  }
+                  answering.current = false;
+                  setQuizDone(null);
+                  setQuiz(result);
+                } catch (error) {
+                  setMessage(error.message);
+                }
+              }}
+            >
+              {lesson.quiz_count ? `Quiz, ${lesson.quiz_count} ${lesson.quiz_count === 1 ? "question" : "questions"}` : "Constitution quiz"}
+            </button>
+          ) : (
+            <button type="button" className="btn-secondary" disabled>Constitution quiz</button>
+          )}
+          {lesson.read && !lesson.quiz_count && <p className="text-sm">Quiz for this lesson is coming soon</p>}
         </article>
+      )}
+      {quiz?.question && !quizDone && (
+        <section className="card space-y-3 p-4" aria-live="polite">
+          <h2 className="font-semibold">Question {quiz.question.question_number} of {quiz.question.total}</h2>
+          <p>{quiz.question.question}</p>
+          {quiz.question.options.map((option) => (
+            <button
+              key={option.index}
+              type="button"
+              className="btn-secondary block w-full text-left"
+              onClick={async () => {
+                if (answering.current) return;
+                answering.current = true;
+                try {
+                  const result = await api("/api/constitution/quiz/answer", {
+                    method: "POST",
+                    body: { session_id: quiz.session_id, token: quiz.question.token, option: option.index },
+                  });
+                  if (result.finished) {
+                    setQuizDone(result);
+                    setQuiz(null);
+                    load();
+                  } else {
+                    answering.current = false;
+                    setQuiz({ ...quiz, question: result.question });
+                  }
+                } catch (error) {
+                  answering.current = false;
+                  setMessage(error.message);
+                }
+              }}
+            >
+              {option.text}
+            </button>
+          ))}
+        </section>
+      )}
+      {quizDone && (
+        <section className="card space-y-3 p-4" aria-live="polite">
+          <p className="font-semibold">{quizDone.score} of {quizDone.total}</p>
+          <button type="button" className="btn-primary" onClick={async () => {
+            const result = await api("/api/constitution/quiz/start", { method: "POST", body: { day: quizDone.day } });
+            answering.current = false;
+            setQuizDone(null);
+            setQuiz(result);
+          }}>Try again</button>
+          <button type="button" className="btn-secondary" onClick={() => setQuizDone(null)}>Back to lesson</button>
+        </section>
       )}
       {data.finished && (
         <button type="button" className="btn-primary" onClick={() => api("/api/constitution/again", { method: "POST", body: {} }).then(load)}>Read again</button>
       )}
-      <Link to="/game" className="btn-secondary">Constitution quiz</Link>
     </div>
   );
 }
