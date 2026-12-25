@@ -238,7 +238,7 @@ test("bulk import reports line errors and accepts 500 questions", async () => {
   const live = getDb().prepare("SELECT COUNT(*) AS count FROM question_bank WHERE status = 'approved' AND question LIKE 'Imported question %' AND active = 1").get();
   assert.equal(live.count, 500);
   const audit = getDb().prepare("SELECT target FROM audit_log WHERE action = 'import_questions' ORDER BY created_at DESC").get();
-  assert.equal(audit.target, "500");
+  assert.equal(audit.target, "paste 500");
   const listed = await request("GET", "/api/admin/questions", { token: "master" });
   assert.equal(listed.status, 200);
   assert.equal((listed.data.questions || []).length, 0);

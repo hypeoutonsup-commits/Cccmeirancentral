@@ -5,6 +5,7 @@ import { flags, isPremium, notify } from "./part2.js";
 import { activatePermissions, isMasterUser, requirePermission } from "./permissions.js";
 import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
 import { publicAppUrl } from "./public-url.js";
+import { importBreakdown, parseMultipart, parseQuestionFile, readRaw } from "./question-import.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
@@ -1392,39 +1393,81 @@ export async function handleGame(req, res) {
     const user = await requireUser(req);
     requirePermission(user, "contests");
     const limit = importLimit();
-    let body;
-    try {
-      body = await readBody(req, limit + 1_048_576, true);
-    } catch (error) {
-      if (error.status === 413) {
-        json(res, 413, { error: pasteTooLarge(Math.max(error.bytes || limit + 1, limit + 1), limit).message });
+    const contentType = String(req.headers["content-type"] || "");
+    let text = "";
+    let fileName = "paste";
+    let parsed;
+    const wantsProgress = req.headers["x-import-progress"] === "1";
+    if (contentType.toLowerCase().startsWith("multipart/form-data")) {
+      let raw;
+      try {
+        raw = await readRaw(req, limit + 1_048_576);
+      } catch (error) {
+        if (error.status === 413) {
+          json(res, 413, { error: `Your file is ${((error.bytes || limit) / (1024 * 1024)).toFixed(2)} MB; the limit is ${(limit / (1024 * 1024)).toFixed(0)} MB, split it in two` });
+          return true;
+        }
+        throw error;
+      }
+      const upload = parseMultipart(raw, contentType);
+      if (!upload.file?.filename) {
+        json(res, 400, { error: "Choose an .xlsx, .csv, or .txt file" });
         return true;
       }
-      throw error;
+      fileName = upload.file.filename.split(/[/\\]/).pop() || "questions";
+      if (upload.file.body.length > limit) {
+        json(res, 413, { error: `Your file is ${(upload.file.body.length / (1024 * 1024)).toFixed(2)} MB; the limit is ${(limit / (1024 * 1024)).toFixed(0)} MB, split it in two` });
+        return true;
+      }
+      const fileParsed = await parseQuestionFile(fileName, upload.file.body);
+      if (fileParsed.text != null) text = fileParsed.text;
+      else parsed = fileParsed;
+    } else {
+      let body;
+      try {
+        body = await readBody(req, limit + 1_048_576, true);
+      } catch (error) {
+        if (error.status === 413) {
+          json(res, 413, { error: pasteTooLarge(Math.max(error.bytes || limit + 1, limit + 1), limit).message });
+          return true;
+        }
+        throw error;
+      }
+      text = body.text == null ? "" : String(body.text);
+      fileName = String(body.filename || "paste").split(/[/\\]/).pop() || "paste";
+      const bytes = Buffer.byteLength(text, "utf8");
+      if (bytes > limit) {
+        json(res, 413, { error: pasteTooLarge(bytes, limit).message });
+        return true;
+      }
     }
-    const text = body.text == null ? "" : String(body.text);
-    const bytes = Buffer.byteLength(text, "utf8");
-    if (bytes > limit) {
-      json(res, 413, { error: pasteTooLarge(bytes, limit).message });
-      return true;
-    }
-    const wantsProgress = req.headers["x-import-progress"] === "1";
     if (wantsProgress) {
       res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" });
       res.write(`${JSON.stringify({ checked: 0, total: 0 })}\n`);
     }
-    const parsed = await parseImportChunks(text, (checked, total) => {
-      if (wantsProgress) res.write(`${JSON.stringify({ checked, total })}\n`);
-    });
+    if (!parsed) {
+      parsed = await parseImportChunks(text, (checked, total) => {
+        if (wantsProgress) res.write(`${JSON.stringify({ checked, total })}\n`);
+      });
+      parsed.rowsRead = parsed.questions.length;
+    } else if (wantsProgress) {
+      res.write(`${JSON.stringify({ checked: parsed.questions.length, total: parsed.questions.length })}\n`);
+    }
+    parsed.errors = (parsed.errors || []).map((error) => ({ ...error, row: error.row || error.line }));
     const counts = importCounts(parsed.questions);
+    const breakdown = importBreakdown(parsed.questions);
     const summary = `${counts.created} new, ${counts.updated} updated, ${parsed.errors.length} errors`;
     const previewBody = {
       count: parsed.questions.length,
+      rows_read: parsed.rowsRead ?? parsed.questions.length,
       created: counts.created,
       updated: counts.updated,
       errors: parsed.errors,
       summary,
       characters: text.length,
+      file_name: fileName,
+      by_topic: breakdown.by_topic,
+      by_difficulty: breakdown.by_difficulty,
       preview: parsed.questions.slice(0, 20).map((item) => ({ line: item.line, question: item.question, topic: item.topic, difficulty: item.difficulty, lesson_day: item.lesson_day, clause_number: item.clause_number })),
     };
     if (path.endsWith("/preview") || parsed.errors.length) {
@@ -1460,8 +1503,11 @@ export async function handleGame(req, res) {
         await yieldLoop();
       }
     }
-    audit(user.id, "import_questions", String(parsed.questions.length));
-    const result = { imported: parsed.questions.length, created: counts.created, updated: counts.updated, summary, errors: [] };
+    audit(user.id, "import_questions", `${fileName} ${parsed.questions.length}`);
+    const totals = getDb()
+      .prepare("SELECT topic, COUNT(*) AS count FROM question_bank WHERE hidden_at IS NULL GROUP BY topic ORDER BY topic")
+      .all();
+    const result = { imported: parsed.questions.length, created: counts.created, updated: counts.updated, summary, errors: [], totals, file_name: fileName };
     if (wantsProgress) {
       res.write(`${JSON.stringify({ done: true, status: 200, ...result })}\n`);
       res.end();

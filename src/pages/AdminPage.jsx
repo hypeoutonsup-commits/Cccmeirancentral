@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { api, apiImport } from "../apiClient";
+import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { uploadFile } from "../media";
@@ -77,9 +77,12 @@ export default function AdminPage() {
   const [questionLesson, setQuestionLesson] = useState("");
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [importText, setImportText] = useState("");
+  const [importFile, setImportFile] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
   const [importProgress, setImportProgress] = useState("");
   const [importResult, setImportResult] = useState("");
+  const [importTotals, setImportTotals] = useState([]);
+  const importFileRef = useRef(null);
   const [flags, setFlags] = useState([]);
   const [hall, setHall] = useState([]);
   const [worldwide, setWorldwide] = useState({ documents: [], facts: { body: "" }, lessons: [] });
@@ -480,16 +483,48 @@ export default function AdminPage() {
               </div>
               <form className="card space-y-3 p-4" onSubmit={(event) => event.preventDefault()}>
                 <h2 className="font-medium">Bulk import</h2>
+                <input ref={importFileRef} id="import-file" type="file" accept=".xlsx,.csv,.txt" className="sr-only" onChange={(event) => {
+                  const file = event.target.files?.[0] || null;
+                  setImportFile(file);
+                  setImportPreview(null);
+                  setImportResult("");
+                  setImportTotals([]);
+                }} />
+                <button type="button" className="btn-secondary" onClick={() => importFileRef.current?.click()}>Choose file</button>
+                {importFile && <p className="text-sm" aria-live="polite">{importFile.name}, {importFile.size < 1024 * 1024 ? `${(importFile.size / 1024).toFixed(1)} KB` : `${(importFile.size / (1024 * 1024)).toFixed(2)} MB`}</p>}
                 <Field id="import-text" label="Paste questions">
-                  <textarea id="import-text" className="min-h-40 w-full rounded-xl border p-3" value={importText} onChange={(e) => { setImportText(e.target.value); setImportPreview(null); setImportResult(""); }} />
+                  <textarea
+                    id="import-text"
+                    className="min-h-40 w-full rounded-xl border p-3"
+                    value={importText}
+                    onPaste={(event) => {
+                      const pasted = event.clipboardData?.getData("text");
+                      if (pasted == null) return;
+                      event.preventDefault();
+                      const field = event.target;
+                      const start = field.selectionStart ?? importText.length;
+                      const end = field.selectionEnd ?? importText.length;
+                      setImportText(`${importText.slice(0, start)}${pasted}${importText.slice(end)}`);
+                      setImportFile(null);
+                      setImportPreview(null);
+                      setImportResult("");
+                    }}
+                    onChange={(e) => { setImportText(e.target.value); setImportFile(null); setImportPreview(null); setImportResult(""); }}
+                  />
                 </Field>
+                <p className="text-sm">On a phone, use Choose file for a long list. The keyboard clipboard can stop a paste at 20,000 characters.</p>
                 <p className="text-sm" aria-live="polite">{importText.length} characters, {importText.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean).length} questions found</p>
                 {importProgress && <p className="text-sm" aria-live="polite">{importProgress}</p>}
                 <button type="button" className="btn-secondary" onClick={() => {
                   setImportProgress("Checked 0 of 0");
-                  apiImport("/api/admin/questions/preview", importText, (event) => {
-                    if (event.total) setImportProgress(`Checked ${event.checked} of ${event.total}`);
-                  }).then((data) => {
+                  const request = importFile
+                    ? apiImportFile("/api/admin/questions/preview", importFile, (event) => {
+                      if (event.total) setImportProgress(`Checked ${event.checked} of ${event.total}`);
+                    })
+                    : apiImport("/api/admin/questions/preview", importText, (event) => {
+                      if (event.total) setImportProgress(`Checked ${event.checked} of ${event.total}`);
+                    });
+                  request.then((data) => {
                     setImportPreview(data);
                     setImportProgress("");
                   }).catch((error) => {
@@ -498,21 +533,30 @@ export default function AdminPage() {
                   });
                 }}>Preview</button>
                 {importPreview && (
-                  <div>
+                  <div className="space-y-1">
+                    <p>Rows read {importPreview.rows_read ?? importPreview.count}</p>
                     <p>{importPreview.count} questions found</p>
+                    <p>{importPreview.created} new, {importPreview.updated} would be updated</p>
+                    {Object.entries(importPreview.by_topic || {}).map(([topic, count]) => <p key={topic} className="text-sm">{topic}: {count}</p>)}
+                    {Object.entries(importPreview.by_difficulty || {}).map(([difficulty, count]) => <p key={`d-${difficulty}`} className="text-sm">Difficulty {difficulty}: {count}</p>)}
                     <p>{importPreview.summary || `${importPreview.count} questions`}</p>
-                    {(importPreview.errors || []).map((error) => <p key={`${error.line}-${error.error}`} className="text-sm text-[var(--danger)]">Line {error.line}: {error.error}</p>)}
+                    {(importPreview.errors || []).map((error) => <p key={`${error.row || error.line}-${error.error}`} className="text-sm text-[var(--danger)]">Row {error.row || error.line}: {error.error}</p>)}
                   </div>
                 )}
                 {importResult && <p className="text-sm" aria-live="polite">{importResult}</p>}
+                {importTotals.map((row) => <p key={row.topic} className="text-sm">{row.topic}: {row.count}</p>)}
                 <button type="button" className="btn-primary" disabled={!importPreview || (importPreview.errors || []).length > 0} onClick={() => run(async () => {
                   setImportProgress("Checked 0 of 0");
-                  const data = await apiImport("/api/admin/questions/import", importText, (event) => {
+                  const onProgress = (event) => {
                     if (event.total) setImportProgress(`Checked ${event.checked} of ${event.total}`);
-                  });
+                  };
+                  const data = importFile
+                    ? await apiImportFile("/api/admin/questions/import", importFile, onProgress)
+                    : await apiImport("/api/admin/questions/import", importText, onProgress);
                   setImportProgress("");
                   setImportResult(data.summary || `${data.created} new, ${data.updated} updated, 0 errors`);
-                }, "Imported")}>Import</button>
+                  setImportTotals(data.totals || []);
+                }, "Imported")}>{importPreview && !(importPreview.errors || []).length ? `Import ${importPreview.count} questions` : "Import"}</button>
               </form>
               <form className="card space-y-3 p-4" onSubmit={async (event) => {
                 event.preventDefault();
