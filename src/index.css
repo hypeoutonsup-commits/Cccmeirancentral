@@ -399,3 +399,23 @@ body {
     height: calc(100dvh - 88px);
   }
 }
+
+.celestial-logo {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.celestial-logo-large {
+  width: 180px;
+  margin: 4px auto 0;
+}
+
+.celestial-logo-small {
+  width: 72px;
+}

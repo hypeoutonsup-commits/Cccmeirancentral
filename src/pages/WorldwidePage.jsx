@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../apiClient";
+import CelestialLogo from "../components/CelestialLogo";
 import { publicShareUrl } from "../publicUrl";
 import { openAuthFile, useAuthUrl } from "../components/AuthMedia";
 
@@ -30,7 +31,13 @@ export function WorldwideHome() {
   }, []);
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial</h1>
+      <header className="card space-y-2 p-3 text-center">
+        <CelestialLogo />
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Celestial</h1>
+          <p className="text-sm text-[var(--muted)]">Celestial Church of Christ Worldwide</p>
+        </div>
+      </header>
       <Link to="/worldwide/documents" className="card block min-h-12 p-4">Documents</Link>
       <Link to="/worldwide/facts" className="card block min-h-12 p-4">Facts You Should Know</Link>
       <Link to="/worldwide/constitution" className="card block min-h-12 p-4">Constitution lessons</Link>
@@ -47,7 +54,7 @@ export function DocumentsPage() {
   }, []);
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Documents</h1>
+      <div className="flex items-center gap-3"><CelestialLogo small /><h1 className="text-xl font-semibold text-[var(--blue-900)]">Documents</h1></div>
       <ShareRow path="/worldwide/documents" title="Celestial documents" />
       {documents.map((doc) => (
         <article key={doc.id} className="card space-y-2 p-4">
@@ -81,7 +88,7 @@ export function DocumentReader() {
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <Link to="/worldwide/documents" className="btn-secondary">Back</Link>
-      <h1 className="text-xl font-semibold">{doc.title}</h1>
+      <div className="flex items-center gap-3"><CelestialLogo small /><h1 className="text-xl font-semibold">{doc.title}</h1></div>
       {doc.kind === "pdf" && doc.download_path && (
         <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>
       )}
@@ -99,6 +106,7 @@ export function CelestialAbout() {
   }, []);
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <CelestialLogo />
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">About Us</h1>
       <p className="text-sm text-[var(--muted)]">Celestial Church of Christ Worldwide</p>
       <ShareRow path="/worldwide/about" title="Celestial Church of Christ Worldwide" />
@@ -120,7 +128,7 @@ export function FactsPage() {
   }, []);
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">Facts You Should Know</h1>
+      <div className="flex items-center gap-3"><CelestialLogo small /><h1 className="text-xl font-semibold text-[var(--blue-900)]">Facts You Should Know</h1></div>
       <ShareRow path="/worldwide/facts" title="Facts You Should Know" />
       <div className="card whitespace-pre-wrap p-4 leading-7">{facts?.body || "Loading"}</div>
       {facts && (
