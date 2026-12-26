@@ -5,6 +5,7 @@ import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Composer from "../components/Composer";
 import Featured from "../components/Featured";
+import MostLoved from "../components/MostLoved";
 import PostCard from "../components/PostCard";
 import HymnsPage from "../components/HymnsPage";
 import PrayerPanel from "../components/PrayerPanel";
@@ -147,6 +148,8 @@ export default function CommunityPage() {
           </button>
         ))}
       </div>
+
+      {activeTab === "Posts" && <MostLoved place="community" className="px-4 pb-3" />}
 
       {activeTab === "Posts" && pending.length > 0 && (
         <div className="px-4">

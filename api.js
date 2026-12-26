@@ -32,6 +32,9 @@ import { handlePrayer } from "./prayer.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
+import { createYoutubePost, handleDiscovery } from "./discovery.js";
+import { refreshMostLovedForPost } from "./most-loved.js";
+import { isVideoId, youtubeVideoId } from "./youtube-links.js";
 
 const COOLDOWN_HOURS = 24;
 const STREAK_GRACE_HOURS = 48;
@@ -382,7 +385,7 @@ function parseAnnouncement(body, { keepYoutubeId = false } = {}) {
     mediaType = "youtube";
   } else if (keepYoutubeId && mediaType === "youtube") {
     youtubeId = String(body.youtube_id || "");
-    if (!youtubeId) return { error: "Paste a valid YouTube link", status: 400 };
+    if (!isVideoId(youtubeId)) return { error: "Paste a valid YouTube link", status: 400 };
   }
   if ((mediaType === "photo" || mediaType === "video") && storageProvider() === "none") {
     return { error: "Photo and video uploads will be available soon.", status: 503 };
@@ -471,19 +474,7 @@ function publicApi(method, path, url) {
 }
 
 function youtubeIdFrom(link) {
-  const text = String(link || "").trim();
-  const patterns = [
-    /youtu\.be\/([A-Za-z0-9_-]{11})/,
-    /v=([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/embed\/([A-Za-z0-9_-]{11})/,
-    /youtube\.com\/shorts\/([A-Za-z0-9_-]{11})/,
-  ];
-  for (const pattern of patterns) {
-    const match = text.match(pattern);
-    if (match) return match[1];
-  }
-  if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
-  return null;
+  return youtubeVideoId(link);
 }
 
 async function optionalUser(req) {
@@ -515,6 +506,8 @@ export async function handleApi(req, res) {
     }
 
     if (!publicApi(method, path, url)) await requireUser(req);
+
+    if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
 
     seedGame();
     if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide") || path.startsWith("/api/courses") || path.startsWith("/api/admin/courses")) {
@@ -723,7 +716,15 @@ export async function handleApi(req, res) {
       const category = body.category === "video" || body.category === "hymn" ? body.category : "general";
       if (category === "video") requirePermission(user, "videos");
       if (category === "hymn") requirePermission(user, "hymns");
-      if (!text && !body.media_url && !body.youtube_id) return json(res, 400, { error: "Write something to post" });
+      if (category === "hymn" || category === "video") {
+        if (body.youtube_url || body.media_type === "youtube" || body.youtube_id) {
+          const post = createYoutubePost(user, body, category);
+          featuredCache = { at: 0, value: null };
+          notifyMembers("admin_media", category === "hymn" ? "A new hymn is available" : "A new Message is available");
+          return json(res, 201, { post: serializePost(post, user) });
+        }
+      }
+      if (!text && !body.media_url && !body.youtube_id && !body.youtube_url) return json(res, 400, { error: "Write something to post" });
       if (text.length > 1000) return json(res, 400, { error: "Posts can be at most 1000 characters" });
       if (!isStaff(user)) {
         const since = new Date(Date.now() - 36e5).toISOString();
@@ -733,7 +734,12 @@ export async function handleApi(req, res) {
         if (recent >= POST_LIMIT_PER_HOUR) return json(res, 429, { error: "You can post 10 times per hour" });
       }
       const allowedPostTypes = category === "hymn" ? ["photo", "video", "audio", "document"] : ["photo", "video", "youtube", "audio"];
-      const mediaType = allowedPostTypes.includes(body.media_type) ? body.media_type : "none";
+      const mediaType = body.youtube_url ? "youtube" : allowedPostTypes.includes(body.media_type) ? body.media_type : "none";
+      let postYoutubeId = "";
+      if (mediaType === "youtube" || body.youtube_id) {
+        postYoutubeId = body.youtube_url ? youtubeVideoId(body.youtube_url) : isVideoId(body.youtube_id) ? body.youtube_id : null;
+        if (!postYoutubeId || mediaType !== "youtube") return json(res, 400, { error: "Paste a valid YouTube link" });
+      }
       if (category === "video" && mediaType !== "audio" && mediaType !== "video") {
         return json(res, 400, { error: "A Message can be audio or video only" });
       }
@@ -764,7 +770,7 @@ export async function handleApi(req, res) {
           mediaType,
           body.media_url || "",
           body.thumb_url || "",
-          body.youtube_id || "",
+          postYoutubeId,
           created,
           String(body.content_type || "").slice(0, 120)
         );
@@ -780,6 +786,7 @@ export async function handleApi(req, res) {
       if (!row || row.status === "deleted") return json(res, 404, { error: "Post not found" });
       if (row.author_id !== user.id && roleOf(user) !== "master_admin") return json(res, 403, { error: "Not allowed" });
       getDb().prepare("UPDATE posts SET status = 'deleted' WHERE id = ?").run(id);
+      refreshMostLovedForPost(id);
       audit(user.id, "delete_post", id);
       return json(res, 200, { ok: true });
     }
@@ -854,6 +861,7 @@ export async function handleApi(req, res) {
         }
       }
       featuredCache = { at: 0, value: null };
+      if (kind === "love" && targetType === "post") refreshMostLovedForPost(body.target_id);
       const counts = reactionCounts(targetType, body.target_id);
       const mine = viewerReactions(user.id, targetType, body.target_id);
       return json(res, 200, { loves: counts.love, likes: counts.like, loved: mine.love, liked: mine.like });
@@ -879,6 +887,7 @@ export async function handleApi(req, res) {
         return json(res, 409, { error: "Already reported" });
       }
       const count = hideIfNeeded(targetType, targetId);
+      if (targetType === "post") refreshMostLovedForPost(targetId);
       return json(res, 200, { ok: true, reports: count, alert: count >= REPORT_ALERT_THRESHOLD });
     }
 
@@ -1152,6 +1161,12 @@ export async function handleApi(req, res) {
       const user = await requireUser(req);
       requirePermission(user, "videos");
       const body = await readBody(req);
+      if (body.youtube_url !== undefined && body.youtube_url !== "") {
+        const post = createYoutubePost(user, body, "video");
+        featuredCache = { at: 0, value: null };
+        notifyMembers("admin_media", "A new Message is available");
+        return json(res, 201, { post: serializePost(post, user) });
+      }
       if (body.youtube_url || body.youtube_id || (body.media_type && !["audio", "video"].includes(body.media_type))) {
         return json(res, 400, { error: "A Message can be audio or video only" });
       }
@@ -1215,6 +1230,7 @@ export async function handleApi(req, res) {
       getDb()
         .prepare(`UPDATE ${table} SET status = 'visible', hidden_at = NULL, hidden_reason = NULL WHERE id = ?`)
         .run(body.target_id);
+      if (body.target_type !== "reply") refreshMostLovedForPost(body.target_id);
       audit(user.id, "restore", `${body.target_type}:${body.target_id}`);
       return json(res, 200, { ok: true });
     }
@@ -1229,6 +1245,7 @@ export async function handleApi(req, res) {
       if (target?.thumb_url) await deleteMedia(target.thumb_url);
       if (target?.photo_url) await deleteMedia(target.photo_url);
       getDb().prepare(`UPDATE ${table} SET status = 'deleted' WHERE id = ?`).run(body.target_id);
+      if (table === "posts") refreshMostLovedForPost(body.target_id);
       audit(user.id, "permanent_delete", `${body.target_type}:${body.target_id}`);
       return json(res, 200, { ok: true });
     }

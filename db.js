@@ -51,6 +51,7 @@ function migrate(database) {
   applyMigration(database, "008_continuation_d", "008_continuation_d.sql");
   applyMigration(database, "009_continuation_e", "009_continuation_e.sql");
   applyMigration(database, "010_continuation_f", "010_continuation_f.sql");
+  applyMigration(database, "011_youtube_search_most_loved", "011_youtube_search_most_loved.sql");
 }
 
 export function withTransaction(fn) {

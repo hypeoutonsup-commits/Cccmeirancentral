@@ -28,6 +28,8 @@ import { PlayerProvider } from "./components/SharedPlayer";
 import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout } from "./pages/WorldwidePage";
 import ConstitutionPage from "./pages/ConstitutionPage";
 import HallOfFamePage from "./pages/HallOfFamePage";
+import GlobalSearch from "./components/GlobalSearch";
+import MemberPage from "./pages/MemberPage";
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -162,6 +164,7 @@ function Shell() {
       <div className="app-main">
         <header className={`topbar${user ? " topbar-signed-in" : ""}`}>
           <Wordmark />
+          <GlobalSearch />
           {user && (
             <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label="Notifications" onClick={() => setOpenNotes((open) => !open)}>
               <Bell size={20} />
@@ -203,6 +206,7 @@ function Shell() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/daily" element={<DailyCommitPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/worldwide" element={<WorldwideHome />} />

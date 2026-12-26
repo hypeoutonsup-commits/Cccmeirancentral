@@ -8,6 +8,8 @@ import { KJV_VERSES, MONTH_THEMES, WISH_TEMPLATES } from "./seed-birthdays.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { activatePermissions, isMasterUser, isStaff, notificationText, permissionsFor, requirePermission } from "./permissions.js";
 import { publicAppUrl } from "./public-url.js";
+import { createYoutubePost } from "./discovery.js";
+import { refreshAllMostLoved } from "./most-loved.js";
 
 export const FREE_MONTHLY_VIDEOS = 5;
 export const FREE_MONTHLY_PHOTOS = 30;
@@ -602,6 +604,7 @@ export async function handlePart2(req, res) {
       media_url: post.media_url ? `/media/${post.id}/view` : "",
       thumb_url: post.thumb_url ? `/media/${post.id}/thumb` : "",
       media_type: post.media_type,
+      youtube_id: post.youtube_id || "",
       created_at: post.created_at,
     }));
     json(res, 200, { ready: true, count: hymns.length, hymns });
@@ -634,6 +637,16 @@ export async function handlePart2(req, res) {
     const title = String(body.title || "").trim();
     if (!title) {
       json(res, 400, { error: "Title is required" });
+      return true;
+    }
+    if (body.youtube_url !== undefined && body.youtube_url !== "") {
+      const post = createYoutubePost(user, body, "hymn");
+      notifyMembers("admin_media", "A new hymn is available");
+      json(res, 201, { id: post.id, post_id: post.id });
+      return true;
+    }
+    if (body.youtube_id || body.media_type === "youtube") {
+      json(res, 400, { error: "Paste a valid YouTube or YouTube Music link" });
       return true;
     }
     const mediaType = ["photo", "audio", "video", "document"].includes(body.media_type)
@@ -1072,6 +1085,7 @@ export async function handlePart2(req, res) {
     requirePermission(user, "suspend");
     const body = await readJson(req);
     getDb().prepare("UPDATE users SET suspended_at = ? WHERE id = ?").run(body.suspend === false ? null : nowIso(), body.user_id);
+    refreshAllMostLoved();
     audit(user.id, body.suspend === false ? "unsuspend" : "suspend", body.user_id);
     json(res, 200, { ok: true });
     return true;

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { Repeat, Repeat1 } from "lucide-react";
 import { useAuthUrl } from "./AuthMedia";
 import { afterEnded, cycleRepeat, repeatLabel } from "../../player-repeat.js";
+import { installPlaybackCoordination, pauseYoutubePlayers } from "../playback";
 
 const PlayerContext = createContext(null);
 const REPEAT_KEY = "parish-repeat";
@@ -37,6 +38,16 @@ export function PlayerProvider({ children }) {
   repeatRef.current = repeat;
   currentRef.current = current;
 
+  useEffect(() => {
+    installPlaybackCoordination();
+    const stop = () => {
+      mediaRef.current?.pause();
+      setPlaying(false);
+    };
+    window.addEventListener("parish-youtube-start", stop);
+    return () => window.removeEventListener("parish-youtube-start", stop);
+  }, []);
+
   const api = useMemo(() => ({
     current,
     playing,
@@ -48,6 +59,7 @@ export function PlayerProvider({ children }) {
       lists.current[listId] = items;
     },
     play(item) {
+      pauseYoutubePlayers();
       currentRef.current = item;
       setCurrent(item);
       setPlaying(true);
@@ -72,7 +84,10 @@ export function PlayerProvider({ children }) {
         setPlaying((value) => !value);
         return;
       }
-      if (media.paused) media.play().catch(() => setPlaying(false));
+      if (media.paused) {
+        pauseYoutubePlayers();
+        media.play().catch(() => setPlaying(false));
+      }
       else media.pause();
     },
     seek(value) {

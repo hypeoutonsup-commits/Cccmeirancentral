@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
+import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer"];
@@ -166,6 +167,8 @@ export default function AdminPage() {
     can("sponsors") && ["sponsors", "Sponsors"],
     can("birthdays") && ["birthdays", "Birthdays"],
     can("prayer") && ["prayer", "Private prayer"],
+    (isMaster || can("about") || can("home_content")) && ["church-information", "Church information"],
+    isMaster && ["settings", "Settings"],
     isMaster && ["admins", "Admins"],
     isMaster && ["audit", "Audit log"],
   ].filter(Boolean);
@@ -202,6 +205,8 @@ export default function AdminPage() {
             </form>
           )}
 
+          {open === "church-information" && <AdminChurchInformation />}
+          {open === "settings" && isMaster && <AdminMostLovedSettings />}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}
           {open === "videos" && <p className="card p-4">Add a Message from the Community Message tab.</p>}

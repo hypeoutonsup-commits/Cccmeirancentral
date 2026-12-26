@@ -9,6 +9,7 @@ import Avatar from "./Avatar";
 import AmenIcon from "./AmenIcon";
 import AuthMedia, { openAuthFile } from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
+import YouTubePlayer from "./YouTubePlayer";
 
 export default function PostCard({ post, onChange, listId = "posts" }) {
   const { user, isMaster } = useAuth();
@@ -43,6 +44,7 @@ export default function PostCard({ post, onChange, listId = "posts" }) {
     setLocal(optimistic);
     try {
       const confirmed = await api("/api/reactions", { method: "POST", body: { target_type: "post", target_id: local.id, kind } });
+      if (kind === "love") window.dispatchEvent(new Event("parish-most-loved"));
       setLocal((current) => ({ ...current, ...confirmed }));
       onChange?.();
     } catch (error) {
@@ -77,6 +79,7 @@ export default function PostCard({ post, onChange, listId = "posts" }) {
     setBusy(true);
     try {
       await api(`/api/posts/${local.id}`, { method: "DELETE" });
+      window.dispatchEvent(new Event("parish-most-loved"));
       onChange?.();
     } catch (error) {
       alert(error.message);
@@ -112,15 +115,7 @@ export default function PostCard({ post, onChange, listId = "posts" }) {
           Download file
         </button>
       )}
-      {local.media_type === "youtube" && local.youtube_id && (
-        <iframe
-          title={local.body || "Video"}
-          className="mt-3 aspect-video w-full rounded-2xl"
-          src={`https://www.youtube.com/embed/${local.youtube_id}`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-        />
-      )}
+      {local.media_type === "youtube" && local.youtube_id && <YouTubePlayer post={local} />}
       <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
         <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
           <Heart size={18} className={local.loved ? "fill-[var(--blue-600)]" : ""} /> {local.loves}

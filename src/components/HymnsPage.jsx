@@ -5,6 +5,9 @@ import { highlightParts, queryReady } from "../../hymn-search.js";
 import { createSearchQueue } from "../../search-queue.js";
 import { contentTypeFor, fileProblem, kindFromFile, loadUploadConfig, uploadFile } from "../media";
 import PostCard from "./PostCard";
+import MostLoved from "./MostLoved";
+import YouTubeLinkForm from "./YouTubeLinkForm";
+import YouTubePlayer from "./YouTubePlayer";
 import { MediaBlock, usePlaylist } from "./SharedPlayer";
 
 function Highlight({ text, query }) {
@@ -120,6 +123,7 @@ export default function HymnsPage() {
   return (
     <div className="space-y-3 px-4 pb-24">
       <h2 className="font-bold text-[var(--blue-700)]">Hymns</h2>
+      <MostLoved place="hymns" />
       {user && (
         <div>
           <label htmlFor="hymn-search" className="block text-sm font-medium">Search songs</label>
@@ -153,6 +157,18 @@ export default function HymnsPage() {
               <input type="file" accept=".jpg,.jpeg,.png,.gif,.webp,.heic,.mp3,.m4a,.aac,.wav,.ogg,.opus,.mp4,.mov,.webm,.3gp,.pdf,.txt,.csv,.docx,.xlsx,.pptx" onChange={uploadHymn} className="hidden" />
             </label>
           )}
+          <YouTubeLinkForm
+            endpoint="/api/hymns"
+            title={title}
+            description={description}
+            hymnNumber={hymnNumber}
+            onPosted={async () => {
+              setTitle("");
+              setDescription("");
+              setHymnNumber("");
+              await load();
+            }}
+          />
         </div>
       )}
       {searched && results.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No songs found</p>}
@@ -161,6 +177,7 @@ export default function HymnsPage() {
           <p className="font-medium"><Highlight text={hymn.title} query={query} /></p>
           {hymn.hymn_number && <p className="text-sm text-[var(--muted)]">Hymn <Highlight text={hymn.hymn_number} query={query} /></p>}
           {hymn.body && <p className="mt-1 text-sm"><Highlight text={hymn.body} query={query} /></p>}
+          {hymn.media_type === "youtube" && hymn.youtube_id && <YouTubePlayer post={hymn} />}
           {(hymn.media_type === "audio" || hymn.media_type === "video") && hymn.media_url && (
             <MediaBlock id={hymn.id} src={hymn.media_url} type={hymn.media_type} poster={hymn.thumb_url} title={hymn.title} listId="hymn-search" />
           )}

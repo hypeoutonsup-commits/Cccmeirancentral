@@ -3,6 +3,8 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { fileProblem, kindFromFile, loadUploadConfig, uploadFile, capturePoster } from "../media";
 import PostCard from "./PostCard";
+import MostLoved from "./MostLoved";
+import YouTubeLinkForm from "./YouTubeLinkForm";
 import { usePlaylist } from "./SharedPlayer";
 
 export default function MessagePage() {
@@ -70,6 +72,7 @@ export default function MessagePage() {
   return (
     <div className="space-y-3 px-4 pb-8">
       <h2 className="font-bold text-[var(--blue-700)]">Message</h2>
+      <MostLoved place="messages" />
       {isAdmin && (
         <div className="card space-y-2 p-4">
           <label htmlFor="message-title" className="block text-sm font-medium">Title</label>
@@ -82,6 +85,16 @@ export default function MessagePage() {
               <input type="file" accept="audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/opus,.mp3,.m4a,.aac,.wav,.ogg,.opus,video/mp4,video/webm,video/quicktime,video/3gpp,.mp4,.mov,.webm,.3gp" className="hidden" onChange={addFile} />
             </label>
           )}
+          <YouTubeLinkForm
+            endpoint="/api/videos"
+            title={title}
+            description={description}
+            onPosted={async () => {
+              setTitle("");
+              setDescription("");
+              await load();
+            }}
+          />
         </div>
       )}
       {posts.map((post) => (

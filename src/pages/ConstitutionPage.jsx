@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../apiClient";
 import CelestialLogo from "../components/CelestialLogo";
 
@@ -17,6 +17,9 @@ export default function ConstitutionPage({ course = "constitution" }) {
   const [quizReview, setQuizReview] = useState(null);
   const [quizFlash, setQuizFlash] = useState("");
   const answering = useRef(false);
+  const [searchParams] = useSearchParams();
+  const requestedDay = Number(searchParams.get("day")) || 0;
+  const lessonRef = useRef(null);
 
   const load = () => api(base).then(setData).catch((error) => setMessage(error.message));
 
@@ -42,13 +45,20 @@ export default function ConstitutionPage({ course = "constitution" }) {
 
   useEffect(() => {
     if (!data) return;
-    const day = data.open_day || 1;
+    const day = requestedDay > 0 ? requestedDay : (data.open_day || 1);
     api(`${base}/${day}`).then((result) => {
       setLesson(result.lesson);
       const saved = Number(localStorage.getItem(`ccc-clause-${course}-${day}`) || 0);
       setClause(saved);
     }).catch((error) => setMessage(error.message));
   }, [data]);
+
+  useEffect(() => {
+    if (requestedDay && lesson?.day === requestedDay && lessonRef.current) {
+      lessonRef.current.scrollIntoView({ block: "start" });
+      lessonRef.current.focus({ preventScroll: true });
+    }
+  }, [requestedDay, lesson?.day, course]);
 
   const blocks = String(lesson?.body || "").split(/\n(?=Clause \d+)/).map((part) => part.trim()).filter(Boolean);
   const current = blocks[Math.min(clause, Math.max(0, blocks.length - 1))] || lesson?.body || "";
@@ -109,7 +119,7 @@ export default function ConstitutionPage({ course = "constitution" }) {
         ))}
       </div>
       {lesson && (
-        <article className="card space-y-3 p-4">
+        <article ref={lessonRef} tabIndex={-1} className="card space-y-3 p-4" style={{ scrollMarginTop: 100 }}>
           <h2 className="text-lg font-semibold">Day {lesson.day}: {lesson.title}</h2>
           <p className="text-sm">Where you stopped: part {clause + 1} of {blocks.length || 1}</p>
           <div style={{ fontSize: `${font}px`, lineHeight: 1.6 }}>

@@ -97,7 +97,7 @@ test("admin message is one shared post and rejects other file types", async () =
   grantAdmin("admin-1", "admin@example.com");
   const rejected = await request("POST", "/api/videos", {
     token: "admin",
-    body: { youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", body: "Sunday clip" },
+    body: { youtube_url: "https://vimeo.com/123456", title: "Sunday clip", body: "Sunday clip" },
   });
   assert.equal(rejected.status, 400);
   const photo = await request("POST", "/api/videos", {
