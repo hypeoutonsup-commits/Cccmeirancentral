@@ -474,3 +474,13 @@ body {
     padding-right: 12px;
   }
 }
+
+.topbar:has(.global-search-panel) {
+  z-index: 60;
+}
+
+@media (max-width: 767px) {
+  .global-search-panel {
+    max-height: calc(100dvh - 170px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+}

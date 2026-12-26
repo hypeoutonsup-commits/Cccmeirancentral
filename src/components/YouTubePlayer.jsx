@@ -50,7 +50,7 @@ export default function YouTubePlayer({ post, autoPlay = false }) {
     const unregister = registerYoutube(player);
 
     const stateChanged = (state) => {
-      if (state === 1) {
+      if (state === 1 || state === 3) {
         if (!playing) startYoutube(player);
         playing = true;
       } else if (state === 0 || state === 2 || state === 5) {
