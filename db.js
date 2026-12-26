@@ -53,6 +53,7 @@ function migrate(database) {
   applyMigration(database, "010_continuation_f", "010_continuation_f.sql");
   applyMigration(database, "011_youtube_search_most_loved", "011_youtube_search_most_loved.sql");
   applyMigration(database, "012_celestial_about_full", "012_celestial_about_full.sql");
+  applyMigration(database, "013_celestial_about_sections", "013_celestial_about_sections.sql");
 }
 
 export function withTransaction(fn) {

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db.js";
 import { foldText } from "./hymn-search.js";
+import { celestialSections } from "./celestial-sections.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 import { lessonAccess, syncConstitutionCourse } from "./courses.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
@@ -337,6 +338,24 @@ function globalSearch(user, query) {
           rank,
         });
       }
+    }
+  }
+
+  for (const section of celestialSections()) {
+    const body = section.body
+      .split("\n")
+      .map((line) => line.replace(/^#{1,6}\s+/, "").replace(/^-\s+/, ""))
+      .join(" ")
+      .replace(/\s*\|\s*/g, " ");
+    const rank = searchRank(query, section.title, body);
+    if (rank >= 0) {
+      groups.lessons.push({
+        id: `celestial-${section.slug}`,
+        title: section.title,
+        excerpt: `Celestial Church of Christ Worldwide · ${excerpt(body, query)}`,
+        link: section.path,
+        rank,
+      });
     }
   }
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { CELESTIAL_ABOUT_LINKS } from "../../celestial-about.js";
 import { api } from "../apiClient";
 import CelestialAboutContent from "../components/CelestialAboutContent";
 import { publicShareUrl } from "../publicUrl";
@@ -109,6 +110,54 @@ export function CelestialAbout() {
       <CelestialAboutContent
         about={about || (error ? { body: error } : null)}
         share={<ShareRow path="/worldwide/about" title="Celestial Church of Christ Worldwide" />}
+      />
+    </div>
+  );
+}
+
+export function CelestialAboutSection() {
+  const { slug } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const section = CELESTIAL_ABOUT_LINKS.find((item) => item.slug === slug);
+  const [loaded, setLoaded] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    window.scrollTo(0, 0);
+    if (section) {
+      api(`/api/worldwide/about/${encodeURIComponent(slug)}`)
+        .then((data) => { if (!cancelled) setLoaded({ slug, data }); })
+        .catch(() => {
+          if (!cancelled) setLoaded({ slug, data: { body: "Could not load this page. Please try again." } });
+        });
+    }
+    return () => { cancelled = true; };
+  }, [slug, section]);
+
+  const back = () => {
+    if (location.key !== "default" && window.history.state?.idx > 0) navigate(-1);
+    else navigate("/worldwide/about");
+  };
+
+  if (!section) {
+    return (
+      <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8 pt-3">
+        <h1 className="text-xl font-semibold">Page not found</h1>
+        <Link to="/worldwide/about" className="btn-secondary inline-flex min-h-11 items-center">Back to About Us</Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8 pt-3">
+      <CelestialAboutContent
+        key={slug}
+        section
+        title={section.title}
+        sourceUrl={section.url}
+        onBack={back}
+        about={loaded?.slug === slug ? loaded.data : null}
       />
     </div>
   );

@@ -8,6 +8,7 @@ import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
 import { isPublicMediaUrl, putPublicObject, readObjectBytes, storageProvider } from "./storage.js";
 import { CELESTIAL_ABOUT_LINKS, CELESTIAL_ABOUT_URL, CELESTIAL_COURTESY } from "./celestial-about.js";
+import { celestialSections, seedCelestialSections } from "./celestial-sections.js";
 import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
 import { answerQuiz, constitutionSummary as courseSummary, courseOverview, lessonDetail, readLesson, startQuiz, syncConstitutionCourse } from "./courses.js";
 
@@ -315,6 +316,8 @@ export async function seedWorldwide() {
     getDb().prepare("INSERT INTO worldwide_about_full (id, body, source_url, updated_at) VALUES (1, ?, ?, ?)").run(body, CELESTIAL_ABOUT_URL, nowIso());
   }
 
+  seedCelestialSections();
+
   if (!getDb().prepare("SELECT id FROM worldwide_facts WHERE id = 1").get()) {
     const body = fs.readFileSync(path.join(root, "seed", "facts.txt"), "utf8").trim();
     getDb().prepare("INSERT INTO worldwide_facts (id, body, source_url, updated_at) VALUES (1, ?, ?, ?)").run(body, FACTS_URL, nowIso());
@@ -514,6 +517,37 @@ export async function handleWorldwide(req, res) {
     return true;
   }
 
+  if (method === "GET" && pathName.startsWith("/api/worldwide/about/")) {
+    const slug = pathName.slice("/api/worldwide/about/".length);
+    const section = celestialSections().find((item) => item.slug === slug);
+    if (!section) {
+      json(res, 404, { error: "Page not found" });
+      return true;
+    }
+    json(res, 200, { ...section, courtesy: CELESTIAL_COURTESY, source_credit: CELESTIAL_COURTESY });
+    return true;
+  }
+
+  if (method === "POST" && pathName.startsWith("/api/admin/worldwide/about/")) {
+    const user = await requireUser(req);
+    requirePermission(user, "about");
+    const slug = pathName.slice("/api/admin/worldwide/about/".length);
+    if (!CELESTIAL_ABOUT_LINKS.some((item) => item.slug === slug)) {
+      json(res, 404, { error: "Page not found" });
+      return true;
+    }
+    const body = await readBody(req);
+    if (!body || typeof body.body !== "string") {
+      json(res, 400, { error: "Enter the page text" });
+      return true;
+    }
+    seedCelestialSections();
+    getDb().prepare("UPDATE worldwide_about_sections SET body = ?, updated_at = ? WHERE slug = ?").run(body.body, nowIso(), slug);
+    audit(user.id, "edit_worldwide_about_section", slug);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
   if (method === "GET" && pathName === "/api/worldwide/facts") {
     const facts = getDb().prepare("SELECT body, source_url, updated_at FROM worldwide_facts WHERE id = 1").get();
     json(res, 200, {
@@ -584,6 +618,7 @@ export async function handleWorldwide(req, res) {
       documents: getDb().prepare("SELECT * FROM worldwide_documents ORDER BY sort_order, title").all(),
       facts: getDb().prepare("SELECT body, source_url FROM worldwide_facts WHERE id = 1").get(),
       about: getDb().prepare("SELECT body, source_url FROM worldwide_about_full WHERE id = 1").get(),
+      about_sections: celestialSections(),
       lessons: getDb().prepare("SELECT day, title, key_points FROM constitution_lessons ORDER BY day").all(),
     });
     return true;

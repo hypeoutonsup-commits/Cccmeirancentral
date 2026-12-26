@@ -447,7 +447,9 @@ before(async () => {
       export function Routes({ children }) {
         const routes = React.Children.toArray(children);
         const match = routes.find(({ props }) => props.path === env.pathname ||
-          (props.path.endsWith("/*") && env.pathname.startsWith(props.path.slice(0, -1))));
+          (props.path.endsWith("/*") && env.pathname.startsWith(props.path.slice(0, -1))) ||
+          (props.path.endsWith("/:slug") && env.pathname.startsWith(props.path.slice(0, -5)) &&
+            !env.pathname.slice(props.path.length - 5).includes("/")));
         return match ? match.props.element : null;
       }
     `,
@@ -508,6 +510,7 @@ before(async () => {
             export const DocumentReader = make("DocumentReader");
             export const FactsPage = make("FactsPage");
             export const CelestialAbout = make("CelestialAbout");
+            export const CelestialAboutSection = make("CelestialAboutSection");
             export const TermsPage = make("TermsPage");
             export const GuidelinesPage = make("GuidelinesPage");
             export const PrivacyPage = make("PrivacyPage");
@@ -648,7 +651,8 @@ test("Celestial About Us loads the full content with a permanent courtesy notice
   await new Promise((resolve) => setTimeout(resolve, 120));
   await r.flush();
   assert.equal(r.tree[0].props["aria-label"], "Courtesy notice");
-  assert.ok(textOf(r.tree[0]).includes(CELESTIAL_COURTESY));
+  assert.equal(textOf(r.tree[0]), "Courtesy: celestialchurch.com");
+  assert.doesNotMatch(r.text(), /It is their content and not from/);
   assert.ok(r.find((node) => node.props["aria-live"] === "polite" && textOf(node) === CELESTIAL_COURTESY).length);
   assert.deepEqual(r.find((node) => node.type === "h1").map(textOf), ["About Us"]);
   assert.ok(r.find((node) => node.type === "h2").map(textOf).includes("Articles of Our Faith:"));
@@ -662,8 +666,15 @@ test("Celestial About Us loads the full content with a permanent courtesy notice
   const more = r.find((node) => node.type === "nav")[0];
   const links = [];
   walk([more], (node) => { if (node.type === "a") links.push(node); });
-  assert.deepEqual(links.map((link) => link.props.href), CELESTIAL_ABOUT_LINKS.map((link) => link.url));
-  assert.ok(links.every((link) => link.props.target === "_blank"));
+  assert.ok(textOf(more).startsWith("Learn more"));
+  assert.deepEqual(links.map((link) => link.props.href), [
+    "/worldwide/about/brief-history",
+    "/worldwide/about/biblical-justification",
+    "/worldwide/about/mode-of-worship",
+    "/worldwide/about/code-of-conduct",
+    "/worldwide/about/days-of-worship",
+  ]);
+  assert.ok(links.every((link) => !link.props.target));
 
   assert.equal((await request("POST", "/api/admin/worldwide/about", { token: "member", body: { body: "No" } })).status, 403);
   const edited = await request("POST", "/api/admin/worldwide/about", {
@@ -678,6 +689,105 @@ test("Celestial About Us loads the full content with a permanent courtesy notice
   await editedView.flush();
   assert.ok(editedView.text().includes(CELESTIAL_COURTESY));
   assert.ok(editedView.find((node) => node.type === "h2" && textOf(node) === "Edited heading").length);
+});
+
+test("five Celestial sections are available inside the app and searchable under Lessons", async () => {
+  const expected = [
+    ["brief-history", "Brief History", "brief-history-of-celestial-church-of-christ", "The Divine Order"],
+    ["biblical-justification", "Biblical Justification", "biblical-justification-for-celestial-church-of-christ", "Biblical Justification for Celestial Church of Christ"],
+    ["mode-of-worship", "Mode of Worship", "full-width-page", "Scriptural Foundations of the Celestial Church Mode of Worship."],
+    ["code-of-conduct", "Our Code of Conduct", "our-code-of-conduct", "Members are forbidden to:"],
+    ["days-of-worship", "Days of Worship", "days-of-our-worship-at-celestial-church-of-christ", "Our mission:"],
+  ];
+  assert.equal((await request("GET", "/api/search?q=Brief%20History")).status, 401);
+  assert.equal((await request("GET", "/api/worldwide/about/unknown", { token: "member" })).status, 404);
+
+  for (const [slug, title, originalPath, heading] of expected) {
+    const result = await request("GET", `/api/worldwide/about/${slug}`, { token: "member" });
+    assert.equal(result.status, 200, slug);
+    const source = `https://celestialchurch.com/about-us-2/${originalPath}/`;
+    assert.equal(result.data.title, title);
+    assert.equal(result.data.source_url, source);
+    assert.equal(result.data.body, read(`seed/celestial-${slug}.txt`).trim());
+    assert.equal(result.data.courtesy, "Courtesy: celestialchurch.com");
+
+    env.pathname = `/worldwide/about/${slug}`;
+    const app = mount(h(ui.App));
+    await app.flush();
+    assert.equal(app.find((node) => node.props["data-page"] === "CelestialAboutSection").length, 1, slug);
+
+    let wentBack = false;
+    const r = mount(h(ui.CelestialAboutContent, {
+      about: result.data, section: true, title, sourceUrl: source, onBack: () => { wentBack = true; },
+    }));
+    await r.flush();
+    await new Promise((resolve) => setTimeout(resolve, 110));
+    await r.flush();
+    assert.equal(textOf(r.tree[0]), "Courtesy: celestialchurch.com");
+    assert.deepEqual(r.find((node) => node.type === "h1").map(textOf), [title]);
+    assert.ok(r.find((node) => /^h[2-6]$/.test(node.type) && textOf(node) === heading).length, heading);
+    assert.ok(r.find((node) => node.props["aria-live"] === "polite" &&
+      textOf(node) === `${title}. Courtesy: celestialchurch.com`).length);
+    assert.equal(document.title, `${title} – Celestial Church of Christ`);
+    await r.click("Back");
+    assert.equal(wentBack, true);
+
+    const article = textOf(r.find((node) => node.type === "article")[0]);
+    for (const line of result.data.body.split("\n").filter(Boolean)) {
+      const parts = line.startsWith("|")
+        ? line.slice(1, -1).split("|").map((part) => part.trim()).filter(Boolean)
+        : [line.replace(/^#{1,6}\s+/, "").replace(/^(?:-|\d+\.)\s+/, "")];
+      for (const part of parts) assert.ok(article.includes(part), `${slug}: ${part}`);
+    }
+    const original = r.find((node) => node.type === "a" && textOf(node) === "Read the original on celestialchurch.com")[0];
+    assert.equal(original.props.href, source);
+    assert.equal(original.props.target, "_blank");
+    assert.equal(r.find((node) => node.type === "nav").length, 0);
+    if (slug === "days-of-worship" || slug === "biblical-justification") {
+      assert.equal(r.find((node) => node.type === "table").length, 1);
+      assert.equal(r.find((node) => node.type === "th" && node.props.scope === "col").length, 2);
+    }
+
+    const found = await request("GET", `/api/search?q=${encodeURIComponent(title)}`, { token: "member" });
+    assert.equal(found.status, 200);
+    assert.ok(found.data.groups.lessons.some((item) => item.id === `celestial-${slug}` && item.link === `/worldwide/about/${slug}`), title);
+  }
+
+  const content = await request("GET", "/api/search?q=BETHEL%202000", { token: "member" });
+  assert.ok(content.data.groups.lessons.some((item) => item.id === "celestial-mode-of-worship"));
+});
+
+test("only admins can edit Celestial sections and the courtesy line remains", async () => {
+  const admin = await request("GET", "/api/admin/worldwide", { token: "master" });
+  assert.equal(admin.status, 200);
+  assert.deepEqual(admin.data.about_sections.map((item) => item.slug), CELESTIAL_ABOUT_LINKS.map((item) => item.slug));
+
+  for (const section of CELESTIAL_ABOUT_LINKS) {
+    const endpoint = `/api/admin/worldwide/about/${section.slug}`;
+    assert.equal((await request("POST", endpoint, { body: { body: "No" } })).status, 401);
+    assert.equal((await request("POST", endpoint, { token: "member", body: { body: "No" } })).status, 403);
+    assert.equal((await request("POST", endpoint, { token: "master", body: { body: 42 } })).status, 400);
+    const body = `## Edited ${section.title}\n\nEdited section ${section.slug}`;
+    const saved = await request("POST", endpoint, {
+      token: "master",
+      body: { body, courtesy: "", source_credit: "", source_url: "https://example.com" },
+    });
+    assert.equal(saved.status, 200);
+    await seedWorldwide();
+    const loaded = await request("GET", `/api/worldwide/about/${section.slug}`, { token: "member" });
+    assert.equal(loaded.data.body, body);
+    assert.equal(loaded.data.source_url, section.url);
+    assert.equal(loaded.data.courtesy, "Courtesy: celestialchurch.com");
+    const r = mount(h(ui.CelestialAboutContent, {
+      about: loaded.data, section: true, title: section.title, sourceUrl: section.url, onBack() {},
+    }));
+    await r.flush();
+    assert.equal(textOf(r.tree[0]), "Courtesy: celestialchurch.com");
+    assert.ok(r.find((node) => node.type === "h2" && textOf(node) === `Edited ${section.title}`).length);
+  }
+  assert.equal((await request("POST", "/api/admin/worldwide/about/unknown", { token: "master", body: { body: "No" } })).status, 404);
+  const found = await request("GET", "/api/search?q=Edited%20section%20brief", { token: "member" });
+  assert.ok(found.data.groups.lessons.some((item) => item.id === "celestial-brief-history"));
 });
 
 const posts = [

@@ -25,7 +25,7 @@ import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
 import LoginGate from "./components/LoginGate";
 import { PlayerProvider } from "./components/SharedPlayer";
-import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout } from "./pages/WorldwidePage";
+import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout, CelestialAboutSection } from "./pages/WorldwidePage";
 import ConstitutionPage from "./pages/ConstitutionPage";
 import HallOfFamePage from "./pages/HallOfFamePage";
 import GlobalSearch from "./components/GlobalSearch";
@@ -221,6 +221,7 @@ function Shell() {
             <Route path="/worldwide/constitution" element={<ConstitutionPage />} />
             <Route path="/worldwide/order-of-service" element={<ConstitutionPage course="order_of_service" />} />
             <Route path="/worldwide/about" element={<CelestialAbout />} />
+            <Route path="/worldwide/about/:slug" element={<CelestialAboutSection />} />
             <Route path="/hall-of-fame" element={<HallOfFamePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/terms" element={<TermsPage />} />

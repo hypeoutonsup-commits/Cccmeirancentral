@@ -299,6 +299,32 @@ export default function AdminPage() {
                 <p id="celestial-about-help" className="text-sm text-[var(--muted)]">Start a line with ## to make it a heading. The courtesy notice always appears at the top of the page.</p>
                 <button type="submit" className="btn-primary">Save About Us</button>
               </form>
+              {(worldwide.about_sections || []).map((section) => (
+                <form key={section.slug} className="card space-y-3 p-4" onSubmit={(event) => {
+                  event.preventDefault();
+                  run(() => api(`/api/admin/worldwide/about/${encodeURIComponent(section.slug)}`, { method: "POST", body: { body: section.body } }));
+                }}>
+                  <Field id={`celestial-section-${section.slug}`} label={`Celestial ${section.title}`}>
+                    <textarea
+                      id={`celestial-section-${section.slug}`}
+                      aria-describedby={`celestial-section-${section.slug}-help`}
+                      className="min-h-40 w-full rounded-xl border p-3"
+                      value={section.body}
+                      onChange={(e) => {
+                        const body = e.target.value;
+                        setWorldwide((current) => ({
+                          ...current,
+                          about_sections: current.about_sections.map((item) => item.slug === section.slug ? { ...item, body } : item),
+                        }));
+                      }}
+                    />
+                  </Field>
+                  <p id={`celestial-section-${section.slug}-help`} className="text-sm text-[var(--muted)]">
+                    Start a line with ## to make it a heading. Start a line with - or a number followed by a period to make a list item. Separate table columns with |. The courtesy notice always appears at the top of the page.
+                  </p>
+                  <button type="submit" className="btn-primary">Save {section.title}</button>
+                </form>
+              ))}
               <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/facts", { method: "POST", body: { body: worldwide.facts?.body || "" } })); }}>
                 <Field id="facts-body" label="Facts You Should Know">
                   <textarea id="facts-body" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.facts?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, facts: { ...worldwide.facts, body: e.target.value } })} />
