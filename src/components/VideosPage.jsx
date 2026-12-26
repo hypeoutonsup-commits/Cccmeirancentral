@@ -1,55 +1,97 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
-import { db, storage } from "../firebase/config";
-import { collection, addDoc, onSnapshot, query, orderBy } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { fileProblem, kindFromFile, loadUploadConfig, uploadFile, capturePoster } from "../media";
+import PostCard from "./PostCard";
+import MostLoved from "./MostLoved";
+import YouTubeLinkForm from "./YouTubeLinkForm";
+import { usePlaylist } from "./SharedPlayer";
+import { queueItems } from "../../play-queue.js";
 
-export default function VideosPage() {
-  const { user } = useAuth();
-  const [videos, setVideos] = useState([]);
-  const [uploading, setUploading] = useState(false);
+export default function MessagePage() {
+  const { can } = useAuth();
+  const isAdmin = can("videos");
+  const [posts, setPosts] = useState([]);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState("");
+
+  const load = () => api("/api/posts?category=video&limit=20").then((data) => setPosts(data.posts || []));
+
+  usePlaylist("message", queueItems(posts, "message"));
 
   useEffect(() => {
-    const q = query(collection(db, "videos"), orderBy("createdAt", "desc"));
-    const unsub = onSnapshot(q, snap => setVideos(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
-    return unsub;
+    load().catch(() => setPosts([]));
+    loadUploadConfig().then((config) => setUploadMessage(config.uploads_enabled ? "" : config.upload_message)).catch(() => {});
   }, []);
 
-  const uploadVideo = async (e) => {
-    const file = e.target.files[0];
-    if (!file || !user) return;
-    if (file.size > 50 * 1024 * 1024) return alert("Max 50MB");
-    setUploading(true);
-    const storageRef = ref(storage, `videos/${Date.now()}_${file.name}`);
-    await uploadBytes(storageRef, file);
-    const url = await getDownloadURL(storageRef);
-    await addDoc(collection(db, "videos"), {
-      title: file.name.replace(/\.[^/.]+$/, ""),
-      url,
-      createdAt: new Date(),
-      loves: 0,
-      uploadedBy: user.uid
-    });
-    setUploading(false);
+  const addFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || busy) return;
+    if (!title.trim()) return alert("Title is required");
+    const kind = kindFromFile(file);
+    if (kind !== "audio" && kind !== "video") return alert("A Message can be audio or video only");
+    const problem = fileProblem(file, kind);
+    if (problem) return alert(problem);
+    setBusy(true);
+    try {
+      const mediaUrl = await uploadFile(file, kind);
+      let thumbUrl = "";
+      if (kind === "video") {
+        const poster = await capturePoster(file);
+        if (poster) {
+          const posterFile = new File([poster], "poster.jpg", { type: "image/jpeg" });
+          thumbUrl = await uploadFile(posterFile, "photo");
+        }
+      }
+      await api("/api/videos", {
+        method: "POST",
+        body: { media_url: mediaUrl, thumb_url: thumbUrl, title: title.trim(), body: description.trim(), media_type: kind },
+      });
+      setTitle("");
+      setDescription("");
+      await load();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <div className="p-4">
-      <h2 className="font-bold text-primary mb-3">Videos</h2>
-      {user && (
-        <label className="block mb-4 text-sm bg-primary text-white text-center py-2 rounded-full cursor-pointer">
-          {uploading ? "Uploading..." : "Upload Video"}
-          <input type="file" accept="video/*" onChange={uploadVideo} className="hidden" />
-        </label>
+    <div className="space-y-3 px-4 pb-8">
+      <h2 className="font-bold text-[var(--blue-700)]">Message</h2>
+      <MostLoved place="messages" />
+      {isAdmin && (
+        <div className="card space-y-2 p-4">
+          <label htmlFor="message-title" className="block text-sm font-medium">Title</label>
+          <input id="message-title" value={title} onChange={(event) => setTitle(event.target.value)} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+          <label htmlFor="message-description" className="block text-sm font-medium">Description (optional)</label>
+          <textarea id="message-description" value={description} onChange={(event) => setDescription(event.target.value)} className="min-h-20 w-full rounded-xl border p-3 text-sm" />
+          {uploadMessage ? <p className="text-sm text-[var(--muted)]">{uploadMessage}</p> : (
+            <label className="btn-secondary block w-full cursor-pointer text-center">
+              {busy ? "Uploading..." : "Attach audio or video"}
+              <input type="file" accept="audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/opus,.mp3,.m4a,.aac,.wav,.ogg,.opus,video/mp4,video/webm,video/quicktime,video/3gpp,.mp4,.mov,.webm,.3gp" className="hidden" onChange={addFile} />
+            </label>
+          )}
+          <YouTubeLinkForm
+            endpoint="/api/videos"
+            title={title}
+            description={description}
+            onPosted={async () => {
+              setTitle("");
+              setDescription("");
+              await load();
+            }}
+          />
+        </div>
       )}
-      <div className="space-y-4">
-        {videos.map(v => (
-          <div key={v.id} className="bg-white rounded-xl border overflow-hidden">
-            <video controls src={v.url} className="w-full aspect-video bg-black" />
-            <p className="p-3 text-sm font-medium">{v.title}</p>
-          </div>
-        ))}
-      </div>
+      {posts.map((post) => (
+        <PostCard key={post.id} post={post} listId="message" onChange={() => load()} />
+      ))}
+      {posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No messages yet.</p>}
     </div>
   );
 }

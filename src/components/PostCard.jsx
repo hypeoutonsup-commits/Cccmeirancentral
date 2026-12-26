@@ -1,0 +1,217 @@
+import React, { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
+import { api, timeLabel } from "../apiClient";
+import { publicShareUrl } from "../publicUrl";
+import { useAuth } from "../context/AuthContext";
+import { downloadMedia } from "../download";
+import Avatar from "./Avatar";
+import AmenIcon from "./AmenIcon";
+import AuthMedia, { openAuthFile } from "./AuthMedia";
+import { MediaBlock } from "./SharedPlayer";
+import YouTubePlayer from "./YouTubePlayer";
+
+export default function PostCard({ post, onChange, listId = "posts", autoPlay = false }) {
+  const { user, isMaster } = useAuth();
+  const isAdmin = isMaster;
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState(post);
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replies, setReplies] = useState([]);
+  const [replyBody, setReplyBody] = useState("");
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    setLocal(post);
+  }, [post]);
+
+  const loadReplies = async () => {
+    const data = await api(`/api/posts/${local.id}`);
+    setReplies(data.replies || []);
+    setLocal((current) => ({ ...current, replies: (data.replies || []).length }));
+  };
+
+  const react = async (kind) => {
+    if (!user) return alert("Please login");
+    const optimistic = {
+      ...local,
+      loves: local.loves + (kind === "love" ? (local.loved ? -1 : 1) : 0),
+      likes: local.likes + (kind === "like" ? (local.liked ? -1 : 1) : 0),
+      loved: kind === "love" ? !local.loved : local.loved,
+      liked: kind === "like" ? !local.liked : local.liked,
+    };
+    setLocal(optimistic);
+    try {
+      const confirmed = await api("/api/reactions", { method: "POST", body: { target_type: "post", target_id: local.id, kind } });
+      if (kind === "love") window.dispatchEvent(new Event("parish-most-loved"));
+      setLocal((current) => ({ ...current, ...confirmed }));
+      onChange?.();
+    } catch (error) {
+      setLocal(post);
+      alert(error.message);
+    }
+  };
+
+  const share = async () => {
+    const url = await publicShareUrl(`/post/${local.id}`);
+    if (navigator.share) await navigator.share({ title: "CCC Meiran Central Parish", url });
+    else {
+      await navigator.clipboard.writeText(url);
+      alert("Link copied");
+    }
+  };
+
+  const report = async () => {
+    if (!user) return alert("Please login");
+    const reason = window.prompt("Why are you reporting this post?");
+    if (!reason) return;
+    try {
+      await api("/api/reports", { method: "POST", body: { target_type: "post", target_id: local.id, reason } });
+      alert("Report sent");
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Delete this post?")) return;
+    setBusy(true);
+    try {
+      await api(`/api/posts/${local.id}`, { method: "DELETE" });
+      window.dispatchEvent(new Event("parish-most-loved"));
+      onChange?.();
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <article className="card p-4">
+      <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)}>
+        <Avatar name={local.author_name} photo={local.author_photo} premium={local.premium} birthday={local.birthday_today} />
+        <div>
+          <p className="font-medium">
+            {local.author_name}
+            {local.premium && <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span>}
+            {local.winner_badge && <span className="ml-2 rounded-full px-2 py-0.5 text-xs" style={{ background: local.winner_badge.place === 1 ? "var(--gold)" : local.winner_badge.place === 2 ? "var(--silver)" : "#E7C7A1", color: "var(--blue-900)" }}>{local.winner_badge.label} medal</span>}
+            {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
+          </p>
+          <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>
+        </div>
+      </button>
+      {local.title && <p className="mt-3 font-medium">{local.title}</p>}
+      {local.body && <p className="mt-3 whitespace-pre-wrap text-sm">{local.body}</p>}
+      {local.media_type === "photo" && local.media_url && (
+        <AuthMedia src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
+      )}
+      {(local.media_type === "audio" || local.media_type === "video") && local.media_url && (
+        <MediaBlock id={local.id} src={local.media_url} type={local.media_type} poster={local.thumb_url} title={local.title || local.body} listId={listId} />
+      )}
+      {local.media_type === "document" && local.media_url && (
+        <button type="button" className="btn-secondary mt-3" onClick={() => openAuthFile(local.media_url, local.title || "parish-file").catch((error) => alert(error.message))}>
+          Download file
+        </button>
+      )}
+      {local.media_type === "youtube" && local.youtube_id && <YouTubePlayer post={local} listId={listId} autoPlay={autoPlay} />}
+      <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
+        <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Heart size={18} className={local.loved ? "fill-[var(--blue-600)]" : ""} /> {local.loves}
+        </button>
+        <button type="button" aria-label="Amen" aria-pressed={Boolean(local.liked)} onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <AmenIcon size={18} filled={Boolean(local.liked)} /> Amen {local.likes}
+        </button>
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center gap-1 px-2"
+          aria-expanded={replyOpen}
+          onClick={async () => {
+            const next = !replyOpen;
+            setReplyOpen(next);
+            if (next) await loadReplies().catch((error) => alert(error.message));
+          }}
+        >
+          <MessageCircle size={18} /> Reply {local.replies}
+        </button>
+        <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Share2 size={18} /> Share
+        </button>
+        {local.can_download && user && (
+          <button type="button" aria-label="Download" onClick={() => downloadMedia(local.id).catch((error) => alert(error.message))} className="inline-flex min-h-11 items-center gap-1 px-2">
+            <Download size={18} />
+          </button>
+        )}
+        {user && local.author_id !== user.uid && (
+          <button type="button" onClick={async () => {
+            if (!window.confirm("Block this member? You will no longer see their posts or replies.")) return;
+            try {
+              await api("/api/blocks", { method: "POST", body: { user_id: local.author_id } });
+              onChange?.();
+            } catch (error) {
+              alert(error.message);
+            }
+          }} className="inline-flex min-h-11 items-center gap-1 px-2">
+            <Ban size={18} /> Block
+          </button>
+        )}
+        {local.can_report && (
+          <button type="button" onClick={report} className="ml-auto inline-flex min-h-11 items-center gap-1 px-2">
+            <Flag size={18} /> Report
+          </button>
+        )}
+        {(user?.uid === local.author_id || isAdmin) && (
+          <button type="button" disabled={busy} onClick={remove} className="inline-flex min-h-11 items-center gap-1 px-2 text-[var(--danger)]">
+            <Trash2 size={18} /> Delete
+          </button>
+        )}
+      </div>
+      {local.status === "hidden" && <p className="mt-2 text-xs text-[var(--muted)]">Hidden from members</p>}
+      {replyOpen && (
+        <div className="mt-3 space-y-2 border-t border-[var(--blue-100)] pt-3">
+          {replies.map((reply) => (
+            <article key={reply.id} className="rounded-2xl bg-[var(--blue-50)] p-3">
+              <p className="text-sm font-medium">{reply.author_name}</p>
+              <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
+              <p className="mt-1 text-sm">{reply.body}</p>
+            </article>
+          ))}
+          {replies.length === 0 && <p className="text-sm text-[var(--muted)]">No replies yet.</p>}
+          {user && (
+            <div>
+              <label className="sr-only" htmlFor={`reply-${local.id}`}>Write a reply</label>
+              <textarea id={`reply-${local.id}`} value={replyBody} onChange={(event) => setReplyBody(event.target.value)} placeholder="Write a reply" className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
+              <button
+                type="button"
+                disabled={sending}
+                className="btn-primary mt-2 w-full"
+                onClick={async () => {
+                  if (!replyBody.trim() || sending) return;
+                  setSending(true);
+                  try {
+                    const me = await api("/api/me");
+                    if (!me.terms_accepted) {
+                      if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                      await api("/api/terms", { method: "POST", body: {} });
+                    }
+                    await api("/api/replies", { method: "POST", body: { post_id: local.id, body: replyBody.trim() } });
+                    setReplyBody("");
+                    await loadReplies();
+                    onChange?.();
+                  } catch (error) {
+                    alert(error.message);
+                  } finally {
+                    setSending(false);
+                  }
+                }}
+              >
+                {sending ? "Sending…" : "Reply"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

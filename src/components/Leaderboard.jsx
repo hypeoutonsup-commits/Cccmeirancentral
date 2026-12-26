@@ -1,28 +1,23 @@
 import React, { useEffect, useState } from "react";
-import { db } from "../firebase/config";
-import { collection, query, orderBy, limit, onSnapshot } from "firebase/firestore";
+import { api } from "../apiClient";
 
 export default function Leaderboard() {
   const [leaders, setLeaders] = useState([]);
 
   useEffect(() => {
-    const q = query(collection(db, "scores"), orderBy("score", "desc"), limit(20));
-    const unsub = onSnapshot(q, snap => setLeaders(snap.docs.map(d => ({ id: d.id, ...d.data() }))));
-    return unsub;
+    api("/api/leaderboard").then((data) => setLeaders(data.leaders)).catch(() => setLeaders([]));
   }, []);
 
   return (
-    <div className="p-4">
-      <h2 className="font-bold text-primary mb-3">Leaderboard</h2>
-      <div className="space-y-2">
-        {leaders.map((l, i) => (
-          <div key={l.id} className="bg-white p-3 rounded-xl border flex justify-between">
-            <span className="font-medium">{i + 1}. {l.name || "Member"}</span>
-            <span>{l.score} pts</span>
-          </div>
-        ))}
-        {leaders.length === 0 && <p className="text-gray-500 text-sm">No scores yet</p>}
-      </div>
+    <div className="space-y-2 px-4 pb-8">
+      <h2 className="font-bold text-[var(--blue-700)]">Leaderboard</h2>
+      {leaders.map((leader, index) => (
+        <div key={`${leader.display_name}-${index}`} className="card flex justify-between p-3">
+          <span className="font-medium">{index + 1}. {leader.display_name || "Member"}{leader.premium ? <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span> : null}</span>
+          <span>{leader.practice_best} pts</span>
+        </div>
+      ))}
+      {leaders.length === 0 && <p className="text-sm text-[var(--muted)]">No scores yet</p>}
     </div>
   );
 }
