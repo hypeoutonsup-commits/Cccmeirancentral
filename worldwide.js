@@ -7,6 +7,7 @@ import { verifyIdToken } from "./auth-verify.js";
 import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
 import { isPublicMediaUrl, putPublicObject, readObjectBytes, storageProvider } from "./storage.js";
+import { CELESTIAL_ABOUT_LINKS, CELESTIAL_ABOUT_URL, CELESTIAL_COURTESY } from "./celestial-about.js";
 import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
 import { answerQuiz, constitutionSummary as courseSummary, courseOverview, lessonDetail, readLesson, startQuiz, syncConstitutionCourse } from "./courses.js";
 
@@ -309,6 +310,11 @@ export async function seedWorldwide() {
     getDb().prepare("INSERT INTO worldwide_about (id, body, source_url, updated_at) VALUES (1, '', ?, ?)").run(SOURCE, nowIso());
   }
 
+  if (!getDb().prepare("SELECT id FROM worldwide_about_full WHERE id = 1").get()) {
+    const body = fs.readFileSync(path.join(root, "seed", "celestial-about.txt"), "utf8").trim();
+    getDb().prepare("INSERT INTO worldwide_about_full (id, body, source_url, updated_at) VALUES (1, ?, ?, ?)").run(body, CELESTIAL_ABOUT_URL, nowIso());
+  }
+
   if (!getDb().prepare("SELECT id FROM worldwide_facts WHERE id = 1").get()) {
     const body = fs.readFileSync(path.join(root, "seed", "facts.txt"), "utf8").trim();
     getDb().prepare("INSERT INTO worldwide_facts (id, body, source_url, updated_at) VALUES (1, ?, ?, ?)").run(body, FACTS_URL, nowIso());
@@ -497,11 +503,13 @@ export async function handleWorldwide(req, res) {
   }
 
   if (method === "GET" && pathName === "/api/worldwide/about") {
-    const about = getDb().prepare("SELECT body, source_url, updated_at FROM worldwide_about WHERE id = 1").get();
+    const about = getDb().prepare("SELECT body, source_url, updated_at FROM worldwide_about_full WHERE id = 1").get();
     json(res, 200, {
       body: about?.body || "",
-      source_url: about?.source_url || SOURCE,
-      source_credit: "Source: Celestial Church of Christ Worldwide (celestialchurch.com)",
+      source_url: CELESTIAL_ABOUT_URL,
+      source_credit: CELESTIAL_COURTESY,
+      courtesy: CELESTIAL_COURTESY,
+      more_links: CELESTIAL_ABOUT_LINKS,
     });
     return true;
   }
@@ -575,7 +583,7 @@ export async function handleWorldwide(req, res) {
     json(res, 200, {
       documents: getDb().prepare("SELECT * FROM worldwide_documents ORDER BY sort_order, title").all(),
       facts: getDb().prepare("SELECT body, source_url FROM worldwide_facts WHERE id = 1").get(),
-      about: getDb().prepare("SELECT body, source_url FROM worldwide_about WHERE id = 1").get(),
+      about: getDb().prepare("SELECT body, source_url FROM worldwide_about_full WHERE id = 1").get(),
       lessons: getDb().prepare("SELECT day, title, key_points FROM constitution_lessons ORDER BY day").all(),
     });
     return true;
@@ -658,7 +666,12 @@ export async function handleWorldwide(req, res) {
     const user = await requireUser(req);
     requirePermission(user, "about");
     const body = await readBody(req);
-    getDb().prepare("UPDATE worldwide_about SET body = ?, updated_at = ? WHERE id = 1").run(String(body.body || ""), nowIso());
+    if (!body || typeof body.body !== "string") {
+      json(res, 400, { error: "Enter the About Us text" });
+      return true;
+    }
+    getDb().prepare("UPDATE worldwide_about_full SET body = ?, updated_at = ? WHERE id = 1").run(body.body, nowIso());
+    audit(user.id, "edit_worldwide_about", "about");
     json(res, 200, { ok: true });
     return true;
   }

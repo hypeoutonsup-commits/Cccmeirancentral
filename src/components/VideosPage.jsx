@@ -6,6 +6,7 @@ import PostCard from "./PostCard";
 import MostLoved from "./MostLoved";
 import YouTubeLinkForm from "./YouTubeLinkForm";
 import { usePlaylist } from "./SharedPlayer";
+import { queueItems } from "../../play-queue.js";
 
 export default function MessagePage() {
   const { can } = useAuth();
@@ -18,17 +19,7 @@ export default function MessagePage() {
 
   const load = () => api("/api/posts?category=video&limit=20").then((data) => setPosts(data.posts || []));
 
-  usePlaylist(
-    "message",
-    posts.filter((post) => post.media_type === "audio" || post.media_type === "video").map((post) => ({
-      id: post.id,
-      src: post.media_url,
-      type: post.media_type,
-      title: post.title || post.body,
-      listId: "message",
-      poster: post.thumb_url,
-    }))
-  );
+  usePlaylist("message", queueItems(posts, "message"));
 
   useEffect(() => {
     load().catch(() => setPosts([]));

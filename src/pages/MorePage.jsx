@@ -10,7 +10,6 @@ export default function MorePage() {
       <Link to="/community?tab=Message" className="card block min-h-11 p-4">Message</Link>
       <Link to="/community?tab=Events" className="card block min-h-11 p-4">Events</Link>
       <Link to="/donate?tab=Needs" className="card block min-h-11 p-4">Needs</Link>
-      <Link to="/about" className="card block min-h-11 p-4">About Us (Meiran Central Parish)</Link>
       <Link to="/profile" className="card block min-h-11 p-4">Profile</Link>
       <Link to="/premium" className="card block min-h-11 p-4">Premium</Link>
       <Link to="/settings" className="card block min-h-11 p-4">Settings</Link>

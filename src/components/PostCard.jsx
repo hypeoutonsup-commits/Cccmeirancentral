@@ -11,7 +11,7 @@ import AuthMedia, { openAuthFile } from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
 import YouTubePlayer from "./YouTubePlayer";
 
-export default function PostCard({ post, onChange, listId = "posts" }) {
+export default function PostCard({ post, onChange, listId = "posts", autoPlay = false }) {
   const { user, isMaster } = useAuth();
   const isAdmin = isMaster;
   const navigate = useNavigate();
@@ -115,7 +115,7 @@ export default function PostCard({ post, onChange, listId = "posts" }) {
           Download file
         </button>
       )}
-      {local.media_type === "youtube" && local.youtube_id && <YouTubePlayer post={local} />}
+      {local.media_type === "youtube" && local.youtube_id && <YouTubePlayer post={local} listId={listId} autoPlay={autoPlay} />}
       <div className="mt-3 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
         <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
           <Heart size={18} className={local.loved ? "fill-[var(--blue-600)]" : ""} /> {local.loves}

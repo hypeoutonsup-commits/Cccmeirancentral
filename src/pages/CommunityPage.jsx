@@ -13,6 +13,7 @@ import MessagePage from "../components/VideosPage";
 import SponsorOverlay from "../components/SponsorOverlay";
 import useLivePoll from "../hooks/useLivePoll";
 import { usePlaylist } from "../components/SharedPlayer";
+import { queueItems } from "../../play-queue.js";
 
 export default function CommunityPage() {
   const { user } = useAuth();
@@ -33,17 +34,7 @@ export default function CommunityPage() {
   const postsRef = useRef(posts);
   postsRef.current = posts;
 
-  usePlaylist(
-    "posts",
-    posts.filter((post) => post.media_type === "audio" || post.media_type === "video").map((post) => ({
-      id: post.id,
-      src: post.media_url,
-      type: post.media_type,
-      title: post.title || post.body,
-      listId: "posts",
-      poster: post.thumb_url,
-    }))
-  );
+  usePlaylist("posts", queueItems(posts, "posts"));
 
   useEffect(() => {
     if (["Posts", "Events", "Prayer", "Hymns", "Message"].includes(requestedTab)) setActiveTab(requestedTab);

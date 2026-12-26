@@ -57,9 +57,6 @@ export default function AdminPage() {
   const [sponsors, setSponsors] = useState([]);
   const [sponsorForm, setSponsorForm] = useState({ title: "", kind: "video", image_url: "", media_url: "", youtube_id: "", link_url: "", duration: "" });
   const [home, setHome] = useState({});
-  const [about, setAbout] = useState({ sections: [], leaders: [] });
-  const [aboutBody, setAboutBody] = useState({});
-  const [leader, setLeader] = useState({ leader_name: "", leader_role: "", leader_photo: "" });
   const [birthdays, setBirthdays] = useState({ drafts: [], templates: [] });
   const [editDraft, setEditDraft] = useState({});
   const [templateForm, setTemplateForm] = useState({ text: "", verse_ref: "", verse_text: "" });
@@ -118,7 +115,6 @@ export default function AdminPage() {
       setHome({ ...homeData.content, hymn_post_id: homeData.hymn?.id || "" });
     }
     if (can("about")) {
-      setAbout(await api("/api/about"));
       setWorldwide(await api("/api/admin/worldwide"));
       setOrderLessons((await api("/api/admin/courses/order_of_service")).lessons || []);
     }
@@ -162,7 +158,6 @@ export default function AdminPage() {
     can("reports") && ["reports", "Reports"],
     can("suspend") && !isMaster && ["members", "Members"],
     can("home_content") && ["home", "Home content"],
-    can("about") && ["about", "About"],
     can("about") && ["worldwide", "Celestial"],
     can("sponsors") && ["sponsors", "Sponsors"],
     can("birthdays") && ["birthdays", "Birthdays"],
@@ -261,25 +256,6 @@ export default function AdminPage() {
             </form>
           )}
 
-          {open === "about" && (
-            <div className="space-y-3">
-              {about.sections.map((section) => (
-                <div key={section.id} className="card space-y-2 p-4">
-                  <Field id={`about-${section.id}`} label={section.title}>
-                    <textarea id={`about-${section.id}`} className="w-full rounded-xl border p-3" value={aboutBody[section.id] ?? section.body ?? ""} onChange={(e) => setAboutBody({ ...aboutBody, [section.id]: e.target.value })} />
-                  </Field>
-                  <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/about", { method: "POST", body: { section_id: section.id, body: aboutBody[section.id] ?? section.body ?? "" } }))}>Save section</button>
-                </div>
-              ))}
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/about", { method: "POST", body: leader })); }}>
-                <Field id="leader-name" label="Leader name"><input id="leader-name" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_name} onChange={(e) => setLeader({ ...leader, leader_name: e.target.value })} /></Field>
-                <Field id="leader-role" label="Role"><input id="leader-role" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_role} onChange={(e) => setLeader({ ...leader, leader_role: e.target.value })} /></Field>
-                <Field id="leader-photo" label="Photo URL"><input id="leader-photo" className="min-h-11 w-full rounded-xl border px-3" value={leader.leader_photo} onChange={(e) => setLeader({ ...leader, leader_photo: e.target.value })} /></Field>
-                <button type="submit" className="btn-primary">Add leader</button>
-              </form>
-            </div>
-          )}
-
           {open === "worldwide" && (
             <div className="space-y-3">
               <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/document", { method: "POST", body: docForm })); }}>
@@ -318,8 +294,9 @@ export default function AdminPage() {
               ))}
               <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/about", { method: "POST", body: { body: worldwide.about?.body || "" } })); }}>
                 <Field id="celestial-about" label="Celestial About Us">
-                  <textarea id="celestial-about" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.about?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, about: { ...worldwide.about, body: e.target.value } })} />
+                  <textarea id="celestial-about" aria-describedby="celestial-about-help" className="min-h-40 w-full rounded-xl border p-3" value={worldwide.about?.body || ""} onChange={(e) => setWorldwide({ ...worldwide, about: { ...worldwide.about, body: e.target.value } })} />
                 </Field>
+                <p id="celestial-about-help" className="text-sm text-[var(--muted)]">Start a line with ## to make it a heading. The courtesy notice always appears at the top of the page.</p>
                 <button type="submit" className="btn-primary">Save About Us</button>
               </form>
               <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/worldwide/facts", { method: "POST", body: { body: worldwide.facts?.body || "" } })); }}>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, Link, useNavigate } from "react-router-dom";
+import { BrowserRouter as Router, Navigate, Routes, Route, NavLink, useLocation, Link, useNavigate } from "react-router-dom";
 import { Home, Users, Globe, Heart, MoreHorizontal, Bell } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import HomePage from "./pages/HomePage";
@@ -16,7 +16,7 @@ import AnnouncementPage from "./pages/AnnouncementPage";
 import EventPage from "./pages/EventPage";
 import NewsPage from "./pages/NewsPage";
 import PremiumPage from "./pages/PremiumPage";
-import AboutPage from "./pages/AboutPage";
+import HeaderLogo from "./components/HeaderLogo";
 import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
@@ -134,8 +134,8 @@ function Shell() {
   if (loading) {
     return (
       <div className="app-shell">
-        <header className="topbar">
-          <Wordmark />
+        <header className={`topbar${location.pathname === "/" ? " topbar-home" : ""}`}>
+          <HeaderLogo />
         </header>
         <main className="app-content px-4 pt-4">
           <div className="skeleton h-24" />
@@ -162,8 +162,8 @@ function Shell() {
       </aside>
 
       <div className="app-main">
-        <header className={`topbar${user ? " topbar-signed-in" : ""}`}>
-          <Wordmark />
+        <header className={`topbar${user ? " topbar-signed-in" : ""}${location.pathname === "/" ? " topbar-home" : ""}`}>
+          <HeaderLogo />
           <GlobalSearch />
           {user && (
             <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label="Notifications" onClick={() => setOpenNotes((open) => !open)}>
@@ -189,7 +189,9 @@ function Shell() {
           </div>
         )}
         <main id="main" className="app-content">
-          {!user && !["/login", "/game"].includes(location.pathname) ? (
+          {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
+            <Navigate to="/" replace />
+          ) : !user && !["/login", "/game"].includes(location.pathname) ? (
             <LoginGate />
           ) : (
           <Routes>
@@ -208,7 +210,10 @@ function Shell() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
-            <Route path="/about" element={<AboutPage />} />
+            <Route path="/about" element={<Navigate to="/" replace />} />
+            <Route path="/about/*" element={<Navigate to="/" replace />} />
+            <Route path="/about-us" element={<Navigate to="/" replace />} />
+            <Route path="/about-us/*" element={<Navigate to="/" replace />} />
             <Route path="/worldwide" element={<WorldwideHome />} />
             <Route path="/worldwide/documents" element={<DocumentsPage />} />
             <Route path="/worldwide/documents/:id" element={<DocumentReader />} />

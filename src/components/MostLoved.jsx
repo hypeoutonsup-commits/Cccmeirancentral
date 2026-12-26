@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Heart } from "lucide-react";
 import { api } from "../apiClient";
 import { MediaBlock } from "./SharedPlayer";
-import YouTubePlayer from "./YouTubePlayer";
+import PostCard from "./PostCard";
 import useLivePoll from "../hooks/useLivePoll";
 
 export default function MostLoved({ place, className = "" }) {
@@ -64,7 +64,7 @@ export default function MostLoved({ place, className = "" }) {
           {(post.media_type === "audio" || post.media_type === "video") && post.media_url && (
             <MediaBlock id={post.id} src={post.media_url} type={post.media_type} poster={post.thumb_url} title={shortTitle} listId={`most-loved-${place}`} />
           )}
-          {post.media_type === "youtube" && post.youtube_id && <YouTubePlayer key={post.id} post={post} />}
+          {post.media_type === "youtube" && post.youtube_id && <div className="mt-3"><PostCard key={post.id} post={post} listId={`most-loved-${place}`} /></div>}
         </section>
       )}
     </div>

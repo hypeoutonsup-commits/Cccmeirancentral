@@ -7,8 +7,9 @@ import { contentTypeFor, fileProblem, kindFromFile, loadUploadConfig, uploadFile
 import PostCard from "./PostCard";
 import MostLoved from "./MostLoved";
 import YouTubeLinkForm from "./YouTubeLinkForm";
-import YouTubePlayer from "./YouTubePlayer";
+import YouTubePost from "./YouTubePost";
 import { MediaBlock, usePlaylist } from "./SharedPlayer";
+import { queueItems } from "../../play-queue.js";
 
 function Highlight({ text, query }) {
   return (
@@ -38,16 +39,7 @@ export default function HymnsPage() {
 
   const load = () => api("/api/posts?category=hymn&limit=20").then((data) => setPosts(data.posts || [])).catch(() => setPosts([]));
 
-  const playable = (searched ? results : posts)
-    .filter((post) => post.media_type === "audio" || post.media_type === "video")
-    .map((post) => ({
-      id: post.id,
-      src: post.media_url,
-      type: post.media_type,
-      title: post.title || post.body,
-      listId: searched ? "hymn-search" : "hymns",
-      poster: post.thumb_url,
-    }));
+  const playable = queueItems(searched ? results : posts, searched ? "hymn-search" : "hymns");
 
   usePlaylist(searched ? "hymn-search" : "hymns", playable);
 
@@ -173,15 +165,18 @@ export default function HymnsPage() {
       )}
       {searched && results.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No songs found</p>}
       {searched && results.map((hymn) => (
+        hymn.media_type === "youtube" && hymn.youtube_id ? (
+          <YouTubePost key={hymn.id} id={hymn.id} listId="hymn-search" />
+        ) : (
         <article key={hymn.id} className="card p-4">
           <p className="font-medium"><Highlight text={hymn.title} query={query} /></p>
           {hymn.hymn_number && <p className="text-sm text-[var(--muted)]">Hymn <Highlight text={hymn.hymn_number} query={query} /></p>}
           {hymn.body && <p className="mt-1 text-sm"><Highlight text={hymn.body} query={query} /></p>}
-          {hymn.media_type === "youtube" && hymn.youtube_id && <YouTubePlayer post={hymn} />}
           {(hymn.media_type === "audio" || hymn.media_type === "video") && hymn.media_url && (
             <MediaBlock id={hymn.id} src={hymn.media_url} type={hymn.media_type} poster={hymn.thumb_url} title={hymn.title} listId="hymn-search" />
           )}
         </article>
+        )
       ))}
       {!searched && posts.map((post) => (
         <PostCard key={post.id} post={post} listId="hymns" onChange={() => load()} />

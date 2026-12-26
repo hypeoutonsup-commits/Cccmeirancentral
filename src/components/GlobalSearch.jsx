@@ -5,7 +5,7 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "./Avatar";
 import { MediaBlock } from "./SharedPlayer";
-import YouTubePlayer from "./YouTubePlayer";
+import YouTubePost from "./YouTubePost";
 
 const GROUPS = [
   ["people", "People"],
@@ -47,7 +47,7 @@ function Result({ item, group, onOpen }) {
       {media && item.media_type === "youtube" && item.youtube_id && (
         <div className="px-2 pb-2">
           {youtubeOpen ? (
-            <YouTubePlayer post={item} autoPlay />
+            <YouTubePost id={item.id} listId="global-search" autoPlay />
           ) : (
             <button type="button" className="btn-primary inline-flex min-h-11 items-center gap-2" aria-label={`Play ${item.title}`} onClick={() => setYoutubeOpen(true)}>
               <Play size={16} aria-hidden="true" /> Play

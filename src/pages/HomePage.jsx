@@ -197,7 +197,6 @@ export default function HomePage() {
           {content.service_times && <p className="mt-1 text-sm">{content.service_times}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             {content.directions_url && <a className="btn-secondary" href={content.directions_url} target="_blank" rel="noreferrer">Directions</a>}
-            <Link to="/about" className="btn-primary">About Us</Link>
           </div>
         </section>
       )}

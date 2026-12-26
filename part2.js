@@ -919,27 +919,8 @@ export async function handlePart2(req, res) {
     return true;
   }
 
-  if (method === "GET" && path === "/api/about") {
-    const sections = getDb().prepare("SELECT id, title, body FROM about_sections ORDER BY sort_order").all();
-    const leaders = getDb().prepare("SELECT id, name, role, photo_url FROM about_leaders ORDER BY sort_order").all();
-    json(res, 200, { sections, leaders });
-    return true;
-  }
-
-  if (method === "POST" && path === "/api/admin/about") {
-    const user = await requireUser(req);
-    requirePermission(user, "about");
-    const body = await readJson(req);
-    if (body.section_id) {
-      getDb().prepare("UPDATE about_sections SET body = ? WHERE id = ?").run(String(body.body || ""), body.section_id);
-    }
-    if (body.leader_name) {
-      getDb()
-        .prepare("INSERT INTO about_leaders (id, name, role, photo_url, sort_order) VALUES (?, ?, ?, ?, ?)")
-        .run(crypto.randomUUID(), body.leader_name, body.leader_role || "", body.leader_photo || "", 0);
-    }
-    audit(user.id, "edit_about", body.section_id || "leader");
-    json(res, 200, { ok: true });
+  if (path === "/api/about" || path.startsWith("/api/about/") || path === "/api/admin/about" || path.startsWith("/api/admin/about/")) {
+    json(res, 404, { error: "Not found" });
     return true;
   }
 

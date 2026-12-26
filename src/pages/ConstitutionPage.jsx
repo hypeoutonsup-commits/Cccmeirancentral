@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../apiClient";
-import CelestialLogo from "../components/CelestialLogo";
 
 export default function ConstitutionPage({ course = "constitution" }) {
   const base = course === "constitution" ? "/api/constitution" : `/api/courses/${course}`;
@@ -97,7 +96,7 @@ export default function ConstitutionPage({ course = "constitution" }) {
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <Link to="/worldwide" className="btn-secondary">Back</Link>
-      <div className="flex items-center gap-3"><CelestialLogo small /><h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1></div>
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
       <p>Streak {data.streak}. Longest streak {data.longest_streak}.</p>
       <p className="text-sm">Score at least 70 percent on the lesson quiz to unlock the next lesson. If a lesson has no questions, the quiz does not block you.</p>
       <div aria-live="polite" className="text-sm">{message}</div>

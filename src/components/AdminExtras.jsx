@@ -8,12 +8,9 @@ export default function AdminExtras() {
   const [members, setMembers] = useState([]);
   const [needs, setNeeds] = useState([]);
   const [home, setHome] = useState({ hymn_post_id: "", prayer_text: "", memory_reference: "", memory_text: "", watchword: "", address: "", service_times: "", directions_url: "" });
-  const [about, setAbout] = useState({ sections: [], leaders: [] });
   const [birthdays, setBirthdays] = useState({ drafts: [], verses: [], wishes: [], themes: [] });
   const [sponsorForm, setSponsorForm] = useState({ title: "", kind: "banner", image_url: "", media_url: "", youtube_id: "", link_url: "", duration: "" });
   const [premiumEmail, setPremiumEmail] = useState("");
-  const [aboutBody, setAboutBody] = useState({});
-  const [leader, setLeader] = useState({ leader_name: "", leader_role: "", leader_photo: "" });
 
   const load = async () => {
     if (can("sponsors")) {
@@ -31,10 +28,6 @@ export default function AdminExtras() {
     if (can("home_content")) {
       const homeData = await api("/api/home");
       setHome((current) => ({ ...current, ...homeData.content, hymn_post_id: homeData.hymn?.id || "" }));
-    }
-    if (can("about")) {
-      const aboutData = await api("/api/about");
-      setAbout(aboutData);
     }
     if (can("birthdays")) {
       const birthdayData = await api("/api/admin/birthdays");
@@ -116,23 +109,6 @@ export default function AdminExtras() {
           <input key={key} value={home[key] || ""} onChange={(e) => setHome({ ...home, [key]: e.target.value })} placeholder={key.replaceAll("_", " ")} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
         ))}
         <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/home", { method: "POST", body: home }))}>Save home content</button>
-      </section>
-      )}
-
-      {can("about") && (
-      <section className="card space-y-2 p-4">
-        <h2 className="font-medium">About Us</h2>
-        {about.sections.map((section) => (
-          <label key={section.id} className="block text-sm">
-            {section.title}
-            <textarea value={aboutBody[section.id] ?? section.body ?? ""} onChange={(e) => setAboutBody({ ...aboutBody, [section.id]: e.target.value })} className="mt-1 w-full rounded-xl border p-2" />
-            <button type="button" className="btn-secondary mt-1" onClick={() => run(() => api("/api/admin/about", { method: "POST", body: { section_id: section.id, body: aboutBody[section.id] ?? section.body ?? "" } }))}>Save section</button>
-          </label>
-        ))}
-        <input value={leader.leader_name} onChange={(e) => setLeader({ ...leader, leader_name: e.target.value })} placeholder="Leader name" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-        <input value={leader.leader_role} onChange={(e) => setLeader({ ...leader, leader_role: e.target.value })} placeholder="Role" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-        <input value={leader.leader_photo} onChange={(e) => setLeader({ ...leader, leader_photo: e.target.value })} placeholder="Photo URL" className="min-h-11 w-full rounded-xl border px-3 text-sm" />
-        <button type="button" className="btn-primary" onClick={() => run(() => api("/api/admin/about", { method: "POST", body: leader }))}>Add leader</button>
       </section>
       )}
 

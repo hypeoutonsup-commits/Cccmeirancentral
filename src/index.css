@@ -484,3 +484,63 @@ body {
     max-height: calc(100dvh - 170px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
 }
+
+.header-logo {
+  justify-content: flex-start;
+}
+
+.header-logo .celestial-logo-small {
+  width: 56px;
+  height: auto;
+  padding: 2px;
+  border-radius: 8px;
+}
+
+.topbar-home {
+  position: relative;
+  justify-content: flex-end;
+}
+
+.topbar-home .header-logo-home {
+  order: 2;
+  flex: 0 0 100%;
+  width: 100%;
+  justify-content: center;
+}
+
+.topbar-home > button[aria-controls="global-search-panel"] {
+  margin-left: auto;
+}
+
+.celestial-logo-full {
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  aspect-ratio: 800 / 640;
+  object-fit: contain;
+}
+
+@media (min-width: 768px) {
+  .celestial-logo-full {
+    max-width: 480px;
+  }
+}
+
+.playback-blocked {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(140px + env(safe-area-inset-bottom));
+  z-index: 70;
+  width: min(420px, calc(100% - 24px));
+  padding: 12px;
+  background: #fff;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(10, 42, 102, 0.25);
+}
+
+@media (min-width: 768px) {
+  .playback-blocked {
+    bottom: 24px;
+  }
+}
