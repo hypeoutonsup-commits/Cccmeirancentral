@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useOnline } from "./OfflineStatus";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Play, Search, X } from "lucide-react";
 import { api } from "../apiClient";
@@ -114,6 +115,7 @@ export default function GlobalSearch() {
     return () => { cancelled = true; };
   }, [open, user, bible]);
 
+  const online = useOnline();
   useEffect(() => {
     setData(null);
     setError("");
@@ -147,7 +149,7 @@ export default function GlobalSearch() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query, open, user]);
+  }, [query, open, user, online]);
 
   useEffect(() => {
     if (!user) {

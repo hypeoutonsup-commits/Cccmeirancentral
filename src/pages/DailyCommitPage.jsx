@@ -79,11 +79,15 @@ export default function DailyCommitPage() {
 
   useEffect(() => {
     const changed = () => refresh();
+    const synced = () => {
+      setMessage("");
+      refresh();
+    };
     window.addEventListener("ccc-daily-content", changed);
-    window.addEventListener("ccc-daily-synced", changed);
+    window.addEventListener("ccc-daily-synced", synced);
     return () => {
       window.removeEventListener("ccc-daily-content", changed);
-      window.removeEventListener("ccc-daily-synced", changed);
+      window.removeEventListener("ccc-daily-synced", synced);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, online]);
