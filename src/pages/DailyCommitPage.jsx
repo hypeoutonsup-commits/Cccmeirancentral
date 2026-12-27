@@ -1,6 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
+import { BIBLE_BOOKS, loadBible } from "../bible";
 
 const DAILY_VERSE = {
   reference: "Psalm 122:1",
@@ -17,6 +19,9 @@ function formatCountdown(ms) {
 
 export default function DailyCommitPage() {
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const requestedBook = params.get("book");
+  const linked = BIBLE_BOOKS.some(([name]) => name === requestedBook);
   const [status, setStatus] = useState(null);
   const [offset, setOffset] = useState(0);
   const [remaining, setRemaining] = useState(0);
@@ -70,6 +75,14 @@ export default function DailyCommitPage() {
     }
   };
 
+  useEffect(() => {
+    if (linked) {
+      setBibleBook(requestedBook);
+      setBibleChapter(Math.max(1, parseInt(params.get("chapter"), 10) || 1));
+      setShowBible(true);
+    }
+  }, [linked, requestedBook, params]);
+
   const locked = Boolean(status && !status.can_commit);
 
   return (
@@ -97,46 +110,69 @@ export default function DailyCommitPage() {
           <button type="button" onClick={() => setShowBible(true)} className="btn-secondary w-full">Open Full Bible</button>
         </>
       ) : (
-        <BibleReader book={bibleBook} chapter={bibleChapter} onBack={() => setShowBible(false)} onChange={(b, c) => { setBibleBook(b); setBibleChapter(c); }} />
+        <BibleReader
+          book={linked ? requestedBook : bibleBook}
+          chapter={linked ? Math.max(1, parseInt(params.get("chapter"), 10) || 1) : bibleChapter}
+          verse={linked ? parseInt(params.get("verse"), 10) || 0 : 0}
+          end={linked ? parseInt(params.get("end") || params.get("verse"), 10) || 0 : 0}
+          onBack={() => { setShowBible(false); if (linked) setParams({}, { replace: true }); }}
+          onChange={(b, c) => { setBibleBook(b); setBibleChapter(c); if (linked) setParams({ book: b, chapter: String(c) }, { replace: true }); }}
+        />
       )}
     </div>
   );
 }
 
-function BibleReader({ book, chapter, onBack, onChange }) {
+function BibleReader({ book, chapter, verse = 0, end = 0, onBack, onChange }) {
   const [verses, setVerses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const container = useRef(null);
 
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    fetch(`https://bible-api.com/${book}+${chapter}`)
-      .then(res => res.json())
-      .then(data => {
-        setVerses(data.verses || []);
+    loadBible()
+      .then((bible) => {
+        if (cancelled) return;
+        const found = bible.find(([name]) => name === book);
+        const text = found?.[1]?.[chapter - 1] || [];
+        setVerses(text.map((value, index) => ({ verse: index + 1, text: value })));
         setLoading(false);
       })
       .catch(() => {
+        if (cancelled) return;
         setVerses([{ verse: 1, text: "Unable to load. Please try again." }]);
         setLoading(false);
       });
+    return () => { cancelled = true; };
   }, [book, chapter]);
 
-  const books = ["Genesis", "Exodus", "Psalms", "Matthew", "John", "Romans", "Revelation"];
+  useEffect(() => {
+    if (loading || !container.current) return;
+    const target = verse ? container.current.querySelector(`[data-verse="${verse}"]`) : null;
+    container.current.scrollTop = target ? target.offsetTop - container.current.offsetTop : 0;
+  }, [loading, book, chapter, verse]);
 
   return (
     <div>
       <button type="button" onClick={onBack} className="mb-3 min-h-11 text-sm text-[var(--blue-700)]">← Back to Daily Commit</button>
       <div className="mb-4 flex gap-2">
-        <select value={book} onChange={(e) => onChange(e.target.value, 1)} className="min-h-11 rounded border px-2 text-sm">
-          {books.map(b => <option key={b}>{b}</option>)}
+        <select aria-label="Bible book" value={book} onChange={(e) => onChange(e.target.value, 1)} className="min-h-11 min-w-0 rounded border px-2 text-sm">
+          {BIBLE_BOOKS.map(([name]) => <option key={name}>{name}</option>)}
         </select>
-        <input type="number" min="1" value={chapter} onChange={(e) => onChange(book, parseInt(e.target.value) || 1)} className="min-h-11 w-20 rounded border px-2 text-sm" />
+        <input aria-label="Bible chapter" type="number" min="1" value={chapter} onChange={(e) => onChange(book, parseInt(e.target.value) || 1)} className="min-h-11 w-20 rounded border px-2 text-sm" />
       </div>
-      <div className="card max-h-[60vh] overflow-y-auto p-4">
-        <h2 className="mb-3 font-bold">{book} {chapter}</h2>
-        {loading ? <p className="text-[var(--muted)]">Loading...</p> : verses.map(v => (
-          <p key={v.verse} className="scripture mb-2 text-sm"><sup className="font-medium text-[var(--blue-700)]">{v.verse}</sup> {v.text}</p>
-        ))}
+      <div ref={container} className="card relative max-h-[60vh] overflow-y-auto p-4" tabIndex={0} role="region" aria-label={`${book} ${chapter}`}>
+        <h2 className="mb-1 font-bold">{book} {chapter}</h2>
+        <p className="mb-3 text-xs text-[var(--muted)]">King James Version</p>
+        {loading ? <p className="text-[var(--muted)]" role="status">Loading...</p> : verses.length ? verses.map(v => {
+          const selected = verse > 0 && v.verse >= verse && v.verse <= (end || verse);
+          return (
+            <p key={v.verse} data-verse={v.verse} aria-current={selected ? "true" : undefined} className={`scripture mb-2 text-sm ${selected ? "rounded bg-[var(--blue-100)] px-1" : ""}`}>
+              <sup className="font-medium text-[var(--blue-700)]">{v.verse}</sup> {v.text}
+            </p>
+          );
+        }) : <p className="text-sm text-[var(--muted)]">This chapter is not available. Choose another chapter.</p>}
       </div>
     </div>
   );

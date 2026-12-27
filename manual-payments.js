@@ -264,19 +264,21 @@ export function submitPayment(user, id, body) {
     ).get(payment.reference, payment.id);
     if (conflict) fail(409, "This reference number has expired and is now used by another payment. Please contact the parish so an admin can check your transfer.");
 
-    const accountId = text(body.account_id, "Account paid into", 100, true);
-    const account = database.prepare("SELECT * FROM payment_accounts WHERE id = ?").get(accountId);
+    const accountId = text(body.account_id, "Account paid into", 100, false);
+    const account = accountId
+      ? database.prepare("SELECT * FROM payment_accounts WHERE id = ?").get(accountId)
+      : database.prepare("SELECT * FROM payment_accounts WHERE active = 1 ORDER BY sort_order, rowid LIMIT 1").get();
     if (!account || !account.active) fail(400, "Choose an active account to pay into");
     if (body.currency !== undefined && body.currency !== account.currency) {
       fail(409, "The currency of this account has changed. Reload the page and check the account details.");
     }
 
-    const paymentFrom = text(body.payment_from, "Payment from", 120, true);
-    const bankFrom = text(body.bank_from, "Bank paid from", 100, true);
+    const paymentFrom = text(body.payment_from, "Payment from (sender's name)", 120, true);
+    const bankFrom = text(body.bank_from, "Bank paid from", 100, false);
     let amount;
     let plan = null;
     let needId = null;
-    let purpose = "";
+    const purpose = text(body.purpose, "Purpose", 300, false);
 
     if (payment.type === "Premium") {
       const rawPlan = body.plan_months;
@@ -300,11 +302,8 @@ export function submitPayment(user, id, body) {
       needId = text(body.need_id, "Need", 100, true);
       if (!database.prepare("SELECT id FROM needs WHERE id = ?").get(needId)) fail(400, "Choose an existing need");
     }
-    if (payment.type === "Give") purpose = text(body.purpose, "Purpose", 300, false);
-    else if (body.purpose !== undefined && body.purpose !== "") fail(400, "Purpose is only available for Give");
-
-    const anonymous = bool(body.anonymous, "Anonymous");
-    const supporter = bool(body.show_supporter, "Show my name on the Supporters list");
+    const anonymous = bool(body.anonymous ?? undefined, "Anonymous");
+    const supporter = bool(body.show_supporter ?? undefined, "Show my name on the Supporters list");
     const now = new Date().toISOString();
     database.prepare(
       `UPDATE manual_payments SET status = 'pending', reference_active = 1, need_id = ?, plan_months = ?,
@@ -314,8 +313,8 @@ export function submitPayment(user, id, body) {
     ).run(
       needId, plan, amount, amount, account.currency, paymentFrom, bankFrom,
       account.id, JSON.stringify(accountView(account)), purpose,
-      payment.type === "Tithe" ? 1 : ["Give", "Need"].includes(payment.type) ? anonymous : 0,
-      payment.type === "Premium" ? supporter : 0,
+      payment.type === "Tithe" ? 1 : anonymous,
+      payment.type === "Premium" && !anonymous ? supporter : 0,
       now, id
     );
     if (receipt) {

@@ -22,7 +22,7 @@ function formatLeft(ms) {
 }
 
 export default function GamePage() {
-  const { user, loading } = useAuth();
+  const { user, me, loading } = useAuth();
   const [tab, setTab] = useState("Practice");
   const [contests, setContests] = useState([]);
   const [leaders, setLeaders] = useState([]);
@@ -119,7 +119,7 @@ export default function GamePage() {
     setReview(null);
     setSession(null);
     const finish = () => setEnded(result);
-    if (result.show_sponsor && result.sponsor) {
+    if (result.show_sponsor && result.sponsor && !(user && (!me || me.premium))) {
       setSponsor(result.sponsor);
       setEnded({ ...result, waiting: true });
     } else if (!user) {
@@ -365,7 +365,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {sponsor && (
+      {sponsor && !(user && (!me || me.premium)) && (
         <section className="card mx-4 space-y-3 p-4">
           <h2 className="font-semibold">Sponsor</h2>
           {sponsor.media_url && <video src={sponsor.media_url} muted autoPlay playsInline className="w-full rounded-xl" />}
@@ -375,7 +375,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {ended && !ended.waiting && !sponsor && (
+      {ended && ((!ended.waiting && !sponsor) || (sponsor && user && (!me || me.premium))) && (
         <section className="celebrate card mx-4 p-6 text-center">
           <h1 className="text-xl font-semibold">Round finished</h1>
           <p className="mt-2">Score {ended.score}</p>

@@ -19,14 +19,15 @@ export function PremiumBadge({ premium }) {
   );
 }
 
-export function PremiumEntry() {
+export function PremiumEntry({ profile = null }) {
   const { user, me } = useAuth();
-  if (!user || !me) return null;
-  if (me.premium) {
+  if (!user || (!me && !profile)) return null;
+  const membership = profile?.premium ? profile : me;
+  if (membership?.premium) {
     return (
       <div className="premium-chip">
-        <span>Premium member until {premiumDate(me.premium_until)}</span>
-        <Link to="/premium" className="font-semibold underline">Extend</Link>
+        <span>Premium member until {premiumDate(membership.premium_until)}</span>
+        <Link to="/premium?extend=1" className="inline-flex min-h-11 items-center font-semibold underline">Extend</Link>
       </div>
     );
   }

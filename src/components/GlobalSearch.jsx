@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Play, Search, X } from "lucide-react";
 import { api } from "../apiClient";
@@ -6,15 +6,17 @@ import { useAuth } from "../context/AuthContext";
 import Avatar from "./Avatar";
 import { MediaBlock } from "./SharedPlayer";
 import YouTubePost from "./YouTubePost";
+import { loadBible, parseBibleReference, searchBible } from "../bible";
 
 const GROUPS = [
+  ["bible", "Bible"],
   ["people", "People"],
   ["posts", "Posts"],
   ["hymns", "Hymns"],
   ["messages", "Messages"],
   ["lessons", "Lessons"],
 ];
-const FILTERS = [["all", "All"], ["people", "People"], ["hymns", "Hymns"], ["messages", "Messages"], ["lessons", "Lessons"], ["posts", "Posts"]];
+const FILTERS = [["all", "All"], ["bible", "Bible"], ["people", "People"], ["hymns", "Hymns"], ["messages", "Messages"], ["lessons", "Lessons"], ["posts", "Posts"]];
 
 function ready(query) {
   return (query.trim().match(/[\p{L}\p{N}]/gu) || []).length >= 3;
@@ -69,6 +71,8 @@ export default function GlobalSearch() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [bible, setBible] = useState(null);
+  const [bibleError, setBibleError] = useState("");
   const button = useRef(null);
   const input = useRef(null);
   const panel = useRef(null);
@@ -99,6 +103,16 @@ export default function GlobalSearch() {
       setError("");
     }
   }, [location.key]);
+
+  useEffect(() => {
+    if (!open || !user || bible) return undefined;
+    let cancelled = false;
+    setBibleError("");
+    loadBible()
+      .then((value) => { if (!cancelled) setBible(value); })
+      .catch(() => { if (!cancelled) setBibleError("Could not load the Bible. Close and reopen search to try again."); });
+    return () => { cancelled = true; };
+  }, [open, user, bible]);
 
   useEffect(() => {
     setData(null);
@@ -137,17 +151,28 @@ export default function GlobalSearch() {
     }
   }, [user]);
 
-  const visible = GROUPS.filter(([key]) => filter === "all" || filter === key);
-  const count = data ? visible.reduce((sum, [key]) => sum + (data.groups[key]?.length || 0), 0) : 0;
-  const announcement = error
-    ? error
-    : loading
-      ? "Searching"
-      : data
-        ? count === 0
-          ? "No results"
-          : `${count} ${count === 1 ? "result" : "results"}`
-        : "";
+  const bibleResults = useMemo(
+    () => (open && user && bible && ready(query) ? searchBible(bible, query) : []),
+    [open, user, bible, query]
+  );
+  const isReference = parseBibleReference(query).length > 0;
+  const groups = isReference ? GROUPS : [...GROUPS.filter(([key]) => key !== "bible"), GROUPS[0]];
+  const visible = groups.filter(([key]) => filter === "all" || filter === key);
+  const combined = { ...(data?.groups || {}), bible: bibleResults };
+  const count = visible.reduce((sum, [key]) => sum + (combined[key]?.length || 0), 0);
+  const bibleOnly = filter === "bible";
+  const searching = bibleOnly ? Boolean(!bible && !bibleError && ready(query)) : loading;
+  const announcement = bibleOnly && bibleError
+    ? bibleError
+    : error && !bibleOnly
+      ? error
+      : searching
+        ? "Searching"
+        : data || (ready(query) && (bible || bibleOnly))
+          ? count === 0
+            ? "No results"
+            : `${count} ${count === 1 ? "result" : "results"}`
+          : "";
 
   const onOpen = () => {
     close(false);
@@ -199,7 +224,7 @@ export default function GlobalSearch() {
                   aria-describedby="global-search-help"
                   onChange={(event) => setQuery(event.target.value.slice(0, 32))}
                   className="min-h-11 min-w-0 flex-1 rounded-xl border px-3 text-sm"
-                  placeholder="People, posts, hymns, messages, lessons"
+                  placeholder="People, posts, hymns, Bible, lessons"
                 />
                 <button type="button" className="btn-secondary min-h-11" onClick={() => close(true)}>Close</button>
               </div>
@@ -219,8 +244,9 @@ export default function GlobalSearch() {
                 ))}
               </div>
               <p className="mt-3 text-sm global-search-muted" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
-              {data && visible.map(([key, label]) => {
-                const items = data.groups[key] || [];
+              {!bibleOnly && bibleError && <p className="mt-2 text-sm global-search-muted">{bibleError}</p>}
+              {ready(query) && visible.map(([key, label]) => {
+                const items = combined[key] || [];
                 if (!items.length) return null;
                 return (
                   <section key={key} className="mt-3" aria-labelledby={`global-search-${key}`}>

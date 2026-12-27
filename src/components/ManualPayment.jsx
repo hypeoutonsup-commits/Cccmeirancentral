@@ -107,7 +107,7 @@ const initialForm = {
   show_supporter: false,
 };
 
-export default function ManualPayment({ type, needs = [], selectedNeed = "", onNeedChange, plan = 1, onPlanChange, onSubmitted }) {
+export default function ManualPayment({ type, needs = [], selectedNeed = "", onNeedChange, plan = 1, onPlanChange, onSubmitted, hideHistory = false }) {
   const { user } = useAuth();
   const uid = useId();
   const [draft, setDraft] = useState(null);
@@ -160,7 +160,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.uid, type, selectedNeed, attempt]);
 
-  const account = accounts.find((item) => item.id === form.account_id);
+  const account = accounts.find((item) => item.id === form.account_id) || accounts[0];
   const currency = account?.currency || "NGN";
   const selectedPlan = PLANS.find((item) => item.months === Number(plan)) || PLANS[0];
   const fixedPremium = type === "Premium" && currency === "NGN";
@@ -184,8 +184,8 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
       setError("Enter a positive amount with at most 2 decimal places.");
       return;
     }
-    if (!form.payment_from.trim() || !form.bank_from.trim()) {
-      setError("Enter the account name you paid from and the bank you paid from.");
+    if (!form.payment_from.trim()) {
+      setError("Enter the sender's name.");
       return;
     }
     if (!account) {
@@ -210,9 +210,9 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
         body.plan_months = selectedPlan.months;
         body.show_supporter = form.show_supporter;
       }
-      if (type === "Give") body.purpose = form.purpose.trim();
+      body.purpose = form.purpose.trim();
       if (type === "Need") body.need_id = needId;
-      if (type === "Give" || type === "Need") body.anonymous = form.anonymous;
+      if (type !== "Tithe") body.anonymous = form.anonymous;
       if (file) body.receipt = await readReceipt(file);
       const data = await api(`/api/manual-payments/${draft.id}/submit`, { method: "POST", body });
       setSubmitted(data.payment);
@@ -270,7 +270,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
           <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3" role="status">
             <p className="font-medium">Your payment {submitted.remark} is pending.</p>
             <p className="text-sm">An admin will check your transfer, and you will receive a notification.</p>
-            {type === "Premium" && <p className="text-sm">Thank you for supporting our growth.</p>}
+            {type === "Premium" && !hideHistory && <p className="text-sm">Thank you for supporting our growth.</p>}
           </div>
         )}
         {!loading && !draft && !submitted && error && (
@@ -315,14 +315,14 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
 
           <div className="space-y-1">
             <label htmlFor={id("amount")} className="block text-sm font-medium">
-              {type === "Give" ? "Amount given" : "Amount"} ({currency})
+              {type === "Give" ? "Amount given" : "Amount"} ({currency}){type === "Premium" && fixedPremium ? "" : " (required)"}
             </label>
             <input
               id={id("amount")}
               className={inputClass}
               type="text"
               inputMode="decimal"
-              required
+              required={!fixedPremium}
               maxLength={13}
               pattern="[0-9]{1,10}([.][0-9]{1,2})?"
               readOnly={fixedPremium}
@@ -338,20 +338,19 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
           </div>
 
           <div className="space-y-1">
-            <label htmlFor={id("from")} className="block text-sm font-medium">Payment from (account name)</label>
+            <label htmlFor={id("from")} className="block text-sm font-medium">Payment from (sender's name) (required)</label>
             <input id={id("from")} className={inputClass} required maxLength={120} autoComplete="name" value={form.payment_from} onChange={(e) => set("payment_from", e.target.value)} />
           </div>
           <div className="space-y-1">
-            <label htmlFor={id("bank")} className="block text-sm font-medium">Bank paid from</label>
-            <input id={id("bank")} className={inputClass} required maxLength={100} value={form.bank_from} onChange={(e) => set("bank_from", e.target.value)} />
+            <label htmlFor={id("bank")} className="block text-sm font-medium">Bank paid from (optional)</label>
+            <input id={id("bank")} className={inputClass} maxLength={100} value={form.bank_from} onChange={(e) => set("bank_from", e.target.value)} />
           </div>
           <div className="space-y-1">
-            <label htmlFor={id("account")} className="block text-sm font-medium">Account paid into</label>
+            <label htmlFor={id("account")} className="block text-sm font-medium">Account paid into (optional)</label>
             <select
               id={id("account")}
               className={inputClass}
-              required
-              value={form.account_id}
+              value={account?.id || ""}
               onChange={(e) => {
                 const next = accounts.find((item) => item.id === e.target.value);
                 setForm((current) => ({
@@ -361,17 +360,15 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
                 }));
               }}
             >
-              <option value="">Choose an account</option>
+              {!accounts.length && <option value="">No accounts available</option>}
               {accounts.map((item) => <option key={item.id} value={item.id}>{accountLabel(item)}</option>)}
             </select>
           </div>
 
-          {type === "Give" && (
-            <div className="space-y-1">
-              <label htmlFor={id("purpose")} className="block text-sm font-medium">Purpose (optional)</label>
-              <input id={id("purpose")} className={inputClass} maxLength={300} value={form.purpose} onChange={(e) => set("purpose", e.target.value)} />
-            </div>
-          )}
+          <div className="space-y-1">
+            <label htmlFor={id("purpose")} className="block text-sm font-medium">Purpose (optional)</label>
+            <input id={id("purpose")} className={inputClass} maxLength={300} value={form.purpose} onChange={(e) => set("purpose", e.target.value)} />
+          </div>
 
           <div className="space-y-1">
             <label htmlFor={id("receipt")} className="block text-sm font-medium">Receipt (optional)</label>
@@ -387,13 +384,13 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
             <p id={id("receipt-help")} className="text-xs text-[var(--muted)]">Only you and admins who manage payments can see your receipt.</p>
           </div>
 
-          {(type === "Give" || type === "Need") && (
+          {type !== "Tithe" && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={form.anonymous} onChange={(e) => set("anonymous", e.target.checked)} />
-              Anonymous
+              Anonymous (optional)
             </label>
           )}
-          {type === "Premium" && (
+          {type === "Premium" && !form.anonymous && (
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={form.show_supporter} onChange={(e) => set("show_supporter", e.target.checked)} />
               Show my name on the Supporters list
@@ -415,7 +412,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
         </button>
       )}
 
-      {history.length > 0 && (
+      {!hideHistory && history.length > 0 && (
         <section className="card space-y-3 p-4" aria-labelledby={id("history")}>
           <h2 id={id("history")} className="font-semibold">Your {type} payments</h2>
           <ul className="space-y-3">

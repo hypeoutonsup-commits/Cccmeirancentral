@@ -77,7 +77,7 @@ export default function ProfilePage() {
           {profile?.winner_badge && <span className="ml-2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-xs text-[var(--blue-900)]">{profile.winner_badge.label} medal</span>}
         </p>
         {profile?.premium && <p className="text-sm">Premium member since {premiumDate(profile.premium_since)}</p>}
-        <div className="mt-3 flex justify-center"><PremiumEntry /></div>
+        <div className="mt-3 flex justify-center"><PremiumEntry profile={profile} /></div>
       </div>
       <div className="space-y-2">
         {pinned && (

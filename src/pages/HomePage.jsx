@@ -116,7 +116,7 @@ export default function HomePage() {
         <p className="scripture mt-2 text-sm">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
         <p className="text-xs text-[var(--blue-700)]">Psalm 122:1</p>
         <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-sm">Streak: {daily?.streak_current ?? 0}</p>
+          <p className="text-sm">{Number(daily?.streak_current) >= 1 ? `${daily.streak_current}-day streak` : "Start your streak today"}</p>
           <Link to="/daily" className="btn-primary">{daily?.can_commit === false ? formatCountdown(remaining) : "Daily Commit"}</Link>
         </div>
       </section>
@@ -134,12 +134,17 @@ export default function HomePage() {
         <div className="min-w-[85%] snap-start"><Featured /></div>
       </div>
 
-      <section className="space-y-2">
-        <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
-        {news.map((item) => <NewsCard key={`${item.kind}-${item.id}`} item={item} />)}
-        {news.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No news yet.</p>}
-        {newsTotal > 5 && <Link to="/news" className="btn-secondary w-full">See more</Link>}
-      </section>
+      {news.length === 0 ? (
+        <p className="text-sm text-[var(--muted)]">
+          Nothing new yet. <Link to="/community" className="underline">See what's happening in Community.</Link>
+        </p>
+      ) : (
+        <section className="space-y-2">
+          <h2 className="font-semibold text-[var(--blue-700)]">News feed</h2>
+          {news.map((item) => <NewsCard key={`${item.kind}-${item.id}`} item={item} />)}
+          {newsTotal > 5 && <Link to="/news" className="btn-secondary w-full">See more</Link>}
+        </section>
+      )}
 
       {home?.hymn && (
         <section className="card p-4">
@@ -178,7 +183,7 @@ export default function HomePage() {
         </section>
       )}
 
-      {banner && (
+      {banner && !(user && (!me || me.premium)) && (
         <a href={banner.link_url || "#"} target="_blank" rel="noreferrer" className="card flex items-center gap-3 p-3" onClick={() => api("/api/sponsors/click", { method: "POST", body: { id: banner.id } }).catch(() => {})}>
           <span className="text-xs font-semibold text-[var(--blue-700)]">Sponsored</span>
           <span className="truncate text-sm">{banner.title}</span>

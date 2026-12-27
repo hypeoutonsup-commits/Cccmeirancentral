@@ -1,28 +1,15 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
-import { highlightParts, queryReady } from "../../hymn-search.js";
-import { createSearchQueue } from "../../search-queue.js";
 import { contentTypeFor, fileProblem, kindFromFile, loadUploadConfig, uploadFile } from "../media";
 import PostCard from "./PostCard";
 import MostLoved from "./MostLoved";
 import YouTubeLinkForm from "./YouTubeLinkForm";
-import YouTubePost from "./YouTubePost";
-import { MediaBlock, usePlaylist } from "./SharedPlayer";
+import { usePlaylist } from "./SharedPlayer";
 import { queueItems } from "../../play-queue.js";
 
-function Highlight({ text, query }) {
-  return (
-    <span>
-      {highlightParts(text, query).map((part, index) => (
-        part.match ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
-      ))}
-    </span>
-  );
-}
-
 export default function HymnsPage() {
-  const { can, user } = useAuth();
+  const { can } = useAuth();
   const isAdmin = can("hymns");
   const [posts, setPosts] = useState([]);
   const [title, setTitle] = useState("");
@@ -30,53 +17,16 @@ export default function HymnsPage() {
   const [hymnNumber, setHymnNumber] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState([]);
-  const [searched, setSearched] = useState(false);
-  const [announce, setAnnounce] = useState("");
-  const queue = useRef(createSearchQueue());
-  const abortRef = useRef(null);
-
   const load = () => api("/api/posts?category=hymn&limit=20").then((data) => setPosts(data.posts || [])).catch(() => setPosts([]));
 
-  const playable = queueItems(searched ? results : posts, searched ? "hymn-search" : "hymns");
+  const playable = queueItems(posts, "hymns");
 
-  usePlaylist(searched ? "hymn-search" : "hymns", playable);
+  usePlaylist("hymns", playable);
 
   useEffect(() => {
     load();
     loadUploadConfig().then((config) => setUploadMessage(config.uploads_enabled ? "" : config.upload_message)).catch(() => {});
   }, []);
-
-  useEffect(() => {
-    if (!user) return undefined;
-    if (!queryReady(query)) {
-      queue.current.next();
-      abortRef.current?.abort();
-      setSearched(false);
-      setResults([]);
-      setAnnounce("");
-      return undefined;
-    }
-    const timer = setTimeout(() => {
-      const id = queue.current.next();
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      api(`/api/hymns/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
-        .then((data) => {
-          if (!queue.current.accept(id)) return;
-          setResults(data.hymns || []);
-          setSearched(true);
-          setAnnounce(`${data.count || 0} songs found`);
-        })
-        .catch((error) => {
-          if (error.name === "AbortError" || !queue.current.accept(id)) return;
-          setAnnounce("Could not search songs");
-        });
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [query, user]);
 
   const uploadHymn = async (event) => {
     const file = event.target.files?.[0];
@@ -116,23 +66,6 @@ export default function HymnsPage() {
     <div className="space-y-3 px-4 pb-24">
       <h2 className="font-bold text-[var(--blue-700)]">Hymns</h2>
       <MostLoved place="hymns" />
-      {user && (
-        <div>
-          <label htmlFor="hymn-search" className="block text-sm font-medium">Search songs</label>
-          <input
-            id="hymn-search"
-            type="search"
-            aria-label="Search songs"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="mt-1 min-h-11 w-full rounded-xl border px-3 text-sm"
-            style={{ minHeight: 44 }}
-            autoComplete="off"
-          />
-          {!queryReady(query) && <p className="mt-1 text-sm text-[var(--muted)]">Type at least 3 letters</p>}
-          <p className="sr-only" aria-live="polite">{announce}</p>
-        </div>
-      )}
       {isAdmin && (
         <div className="card space-y-2 p-4">
           <label htmlFor="hymn-title" className="block text-sm font-medium">Title</label>
@@ -163,25 +96,10 @@ export default function HymnsPage() {
           />
         </div>
       )}
-      {searched && results.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No songs found</p>}
-      {searched && results.map((hymn) => (
-        hymn.media_type === "youtube" && hymn.youtube_id ? (
-          <YouTubePost key={hymn.id} id={hymn.id} listId="hymn-search" />
-        ) : (
-        <article key={hymn.id} className="card p-4">
-          <p className="font-medium"><Highlight text={hymn.title} query={query} /></p>
-          {hymn.hymn_number && <p className="text-sm text-[var(--muted)]">Hymn <Highlight text={hymn.hymn_number} query={query} /></p>}
-          {hymn.body && <p className="mt-1 text-sm"><Highlight text={hymn.body} query={query} /></p>}
-          {(hymn.media_type === "audio" || hymn.media_type === "video") && hymn.media_url && (
-            <MediaBlock id={hymn.id} src={hymn.media_url} type={hymn.media_type} poster={hymn.thumb_url} title={hymn.title} listId="hymn-search" />
-          )}
-        </article>
-        )
-      ))}
-      {!searched && posts.map((post) => (
+      {posts.map((post) => (
         <PostCard key={post.id} post={post} listId="hymns" onChange={() => load()} />
       ))}
-      {!searched && posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
+      {posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
     </div>
   );
 }

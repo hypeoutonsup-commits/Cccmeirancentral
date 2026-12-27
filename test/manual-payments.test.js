@@ -176,7 +176,7 @@ test("validates amounts, text, plans, and payment-specific fields", async () => 
   assert.equal(foreign.status, 404);
 
   const tithe = await start("Tithe", "other");
-  assert.equal((await request("POST", `/api/manual-payments/${tithe.id}/submit`, { token: "other", body: details("Tithe", { purpose: "Roof" }) })).status, 400);
+  assert.equal((await request("POST", `/api/manual-payments/${tithe.id}/submit`, { token: "other", body: details("Tithe", { purpose: "x".repeat(301) }) })).status, 400);
 
   const premium = await start("Premium", "other");
   for (const extra of [{ plan_months: 2 }, { plan_months: 3, amount: "3000" }]) {
