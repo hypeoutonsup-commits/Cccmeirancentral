@@ -3,6 +3,8 @@ import { getRedirectResult, onAuthStateChanged, signOut } from "firebase/auth";
 import { auth, authPersistence } from "../firebase/config";
 import { GOOGLE_REDIRECT_FLAG } from "../firebase/auth";
 import { api } from "../apiClient";
+import { clearPersonalOfflineData } from "../offline/lessons";
+import { clearUserState } from "../offline/state";
 
 const AuthContext = createContext();
 
@@ -64,7 +66,7 @@ export function AuthProvider({ children }) {
             localStorage.removeItem("ccc-practice-runs");
           }
         } catch (error) {
-          console.error("Could not load account role:", error);
+          if (!error.offline) console.error("Could not load account role:", error);
           if (!cancelled) {
             setRole("member");
             setMe(null);
@@ -83,8 +85,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = async () => {
+    const uid = user?.uid;
     try {
       await signOut(auth);
+      await clearPersonalOfflineData(uid).catch(() => {});
+      clearUserState(uid);
     } catch (error) {
       console.error("Authentication failed completely:", error);
     }

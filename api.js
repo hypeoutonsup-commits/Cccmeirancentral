@@ -30,6 +30,7 @@ import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
 import { handleManualPayments } from "./manual-payments.js";
+import { attachTimeHeaders, handleOfflineDaily, recordOnlineCommit, trackAuthenticated } from "./offline-daily.js";
 import { handleSponsorship } from "./sponsorship.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
@@ -164,7 +165,9 @@ async function requireUser(req) {
     throw error;
   }
   const identity = await verifyIdToken(token);
-  return ensureUser(identity);
+  const user = ensureUser(identity);
+  trackAuthenticated(req, user);
+  return user;
 }
 
 function requireAdmin(user) {
@@ -307,6 +310,7 @@ function commitDaily(userId) {
        SET streak_current = ?, streak_longest = ?, total_commits = ?, last_commit_at = ?
        WHERE id = ?`
     ).run(streak, longest, total, serverNow, userId);
+    recordOnlineCommit(db, user, serverNow);
     return dailyStatus(db.prepare("SELECT * FROM users WHERE id = ?").get(userId));
   });
 }
@@ -496,6 +500,10 @@ export async function handleApi(req, res) {
   const method = req.method || "GET";
 
   try {
+    attachTimeHeaders(req, res);
+    if (publicApi(method, path, url) && String(req.headers.authorization || "").startsWith("Bearer ")) {
+      await optionalUser(req);
+    }
     publicAppUrl(req);
     if (method === "GET" && path === "/api/config") {
       return json(res, 200, {
@@ -510,6 +518,7 @@ export async function handleApi(req, res) {
 
     if (!publicApi(method, path, url)) await requireUser(req);
 
+    if (await handleOfflineDaily(req, res, { requireUser, readBody, dailyStatus })) return;
     if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;

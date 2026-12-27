@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { auth } from "../firebase/config";
+import { offlineHeaders } from "../offline/state";
 
 export function useAuthUrl(src) {
   const direct = src && !src.startsWith("/media/") && !src.startsWith("/api/") ? src : "";
@@ -19,7 +20,10 @@ export function useAuthUrl(src) {
     (async () => {
       const headers = {};
       const user = auth.currentUser;
-      if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+      if (user) {
+      headers.authorization = `Bearer ${await user.getIdToken()}`;
+      Object.assign(headers, offlineHeaders(user.uid));
+    }
       if (src.startsWith("/media/") && (src.endsWith("/view") || src.endsWith("/thumb"))) {
         const ticket = await fetch(`${src.replace(/\/(view|thumb)$/, "/play")}${src.endsWith("/thumb") ? "?field=thumb" : ""}`, { headers });
         if (!ticket.ok) return;
@@ -53,7 +57,10 @@ export default function AuthMedia({ as = "img", src, poster, mediaRef, ...props 
 export async function openAuthFile(path, fileName) {
   const headers = {};
   const user = auth.currentUser;
-  if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+  if (user) {
+      headers.authorization = `Bearer ${await user.getIdToken()}`;
+      Object.assign(headers, offlineHeaders(user.uid));
+    }
   const response = await fetch(path, { headers });
   if (!response.ok) throw new Error("Could not open this file");
   const blob = await response.blob();

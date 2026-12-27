@@ -233,16 +233,20 @@ export function loadBible() {
   if (!loading) {
     loading = (async () => {
       let cache = null;
-      try {
-        if (typeof caches !== "undefined") cache = await caches.open("ccc-kjv-v1");
-      } catch {
-        cache = null;
-      }
       let response = null;
       try {
-        response = cache ? await cache.match(BIBLE_URL) : null;
+        if (typeof caches !== "undefined") {
+          const names = await caches.keys();
+          const shell = names.filter((name) => name.startsWith("ccc-shell-"));
+          for (const name of [...shell, ...names.filter((name) => name === "ccc-kjv-v1")]) {
+            const current = await caches.open(name);
+            response = await current.match(BIBLE_URL);
+            if (response) break;
+          }
+          if (!response) cache = await caches.open(shell[shell.length - 1] || "ccc-kjv-v1");
+        }
       } catch {
-        response = null;
+        cache = null;
       }
       if (!response) {
         response = await fetch(BIBLE_URL);

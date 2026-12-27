@@ -1,7 +1,10 @@
 {
+  "id": "/",
   "name": "CCC Meiran Central Parish",
   "short_name": "CCC Meiran",
+  "description": "Celestial Church of Christ, Meiran Central Parish",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#F2F6FF",
   "theme_color": "#0A2A66",

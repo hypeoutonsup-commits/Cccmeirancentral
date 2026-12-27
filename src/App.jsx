@@ -33,6 +33,17 @@ import GlobalSearch from "./components/GlobalSearch";
 import MemberPage from "./pages/MemberPage";
 import BecomeSponsorPage from "./pages/BecomeSponsorPage";
 import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
+import OfflineStatus, { OfflinePage, useOnline } from "./components/OfflineStatus";
+
+const OFFLINE_PAGES = ["/daily", "/more", "/worldwide/constitution", "/worldwide/order-of-service"];
+
+function offlineFeature(pathname) {
+  if (pathname === "/game") return "The Game page";
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return "The admin panel";
+  if (pathname === "/donate" || pathname === "/premium") return "The payments page";
+  if (pathname === "/community") return "Community posting";
+  return "";
+}
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -78,6 +89,7 @@ function Shell() {
   const navigate = useNavigate();
   const { user, me, loading } = useAuth();
   const sponsors = useSponsors();
+  const online = useOnline();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
@@ -136,6 +148,16 @@ function Shell() {
     else if (item.type === "payment") navigate("/profile");
   };
 
+  if (loading && !online) {
+    return (
+      <div className="app-shell">
+        <main id="main" className="app-content">
+          <OfflinePage />
+        </main>
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="app-shell">
@@ -193,9 +215,12 @@ function Shell() {
             ))}
           </div>
         )}
+        <OfflineStatus />
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
+          ) : !online && !OFFLINE_PAGES.includes(location.pathname.replace(/\/+$/, "") || "/") ? (
+            <OfflinePage feature={offlineFeature(location.pathname.replace(/\/+$/, ""))} />
           ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
           ) : (

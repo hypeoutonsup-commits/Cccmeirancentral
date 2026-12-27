@@ -7,6 +7,7 @@ import { AdminChurchInformation, AdminMostLovedSettings } from "../components/Ad
 import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 import AdminSponsors from "../components/AdminSponsors";
+import AdminDailyCommits from "../components/AdminDailyCommits";
 import { AdminSponsorshipPage } from "./BecomeSponsorPage";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"];
@@ -664,6 +665,7 @@ export default function AdminPage() {
                 <button type="button" className="btn-secondary" onClick={() => api("/api/admin/storage-check", { method: "POST", body: {} }).then(setStorageCheck).catch((error) => say(`Could not save: ${error.message}`))}>Storage check</button>
                 {storageCheck?.steps?.map((step) => <p key={step.step} className="text-sm">{step.step}: {step.ok ? "ok" : step.detail}</p>)}
               </div>
+              {(isMaster || can("suspend")) && <AdminDailyCommits />}
               <div className="card space-y-2 p-4">
                 <h2 className="font-medium">Members</h2>
                 {members.filter((member) => !member.deleted).map((member) => (

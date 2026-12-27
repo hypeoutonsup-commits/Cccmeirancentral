@@ -1,0 +1,141 @@
+import { api } from "../apiClient";
+import { readData, updateData, writeData } from "./storage";
+import { dayInZone, emit, estimatedTime, getAnchor, isOffline, observeClock, resetClock, setPending, uniqueId } from "./state";
+
+const queueKey = (uid) => `queue:${uid}`;
+const statusKey = (uid) => `daily-status:${uid}`;
+
+export async function getQueue(uid) {
+  if (!uid) return [];
+  return readData(queueKey(uid), []);
+}
+
+export async function saveDailyStatus(uid, status) {
+  if (!uid || !status) return;
+  const content = await readData("daily-content");
+  const zone = content?.timezone || "Africa/Lagos";
+  const server = Date.parse(status.server_now || "") || Date.now();
+  await writeData(statusKey(uid), {
+    streak_current: status.streak_current || 0,
+    streak_longest: status.streak_longest || 0,
+    total_commits: status.total_commits || 0,
+    completed_day: status.can_commit === false ? dayInZone(server, zone) : null,
+  });
+}
+
+export async function readDailyStatus(uid) {
+  return uid ? readData(statusKey(uid)) : null;
+}
+
+export async function downloadDailyContent(uid) {
+  if (!uid || isOffline()) return null;
+  const data = await api("/daily-commit/offline");
+  await writeData("daily-content", { timezone: data.timezone, days: data.days });
+  await saveDailyStatus(uid, data.status);
+  emit("ccc-daily-content");
+  return data;
+}
+
+export async function readDailyContent(uid) {
+  const content = await readData("daily-content");
+  const zone = content?.timezone || "Africa/Lagos";
+  const today = dayInZone(estimatedTime(uid), zone);
+  return {
+    today,
+    timezone: zone,
+    reading: content?.days?.find((day) => day.date === today) || null,
+  };
+}
+
+export async function queueDailyCommit(uid, now = Date.now()) {
+  if (!uid) throw new Error("Please login to complete Daily Commit.");
+  const anchor = getAnchor(uid);
+  if (!anchor) throw new Error("Connect to the internet once before making an offline Daily Commit.");
+  const clock = observeClock(now);
+  const content = await readDailyContent(uid);
+  const status = await readDailyStatus(uid);
+  const claimed = Date.parse(anchor.server_time) + (now - Date.parse(anchor.device_time));
+  const day = dayInZone(claimed, content.timezone);
+  if (status?.completed_day === day) throw new Error("You already made a Daily Commit today.");
+
+  const entry = {
+    id: uniqueId(),
+    device_time: new Date(now).toISOString(),
+    claimed_time: new Date(claimed).toISOString(),
+    anchor,
+    highest_device_time: new Date(clock.highest).toISOString(),
+    tampered: clock.tampered,
+    day,
+  };
+  // Set the flag first so reconnecting requests preserve the previous online time.
+  setPending(uid, true);
+  try {
+    await updateData(queueKey(uid), [], (queue) => {
+      if (queue.some((item) => item.day === day)) throw new Error("You already made a Daily Commit today.");
+      return [...queue, entry];
+    });
+  } catch (error) {
+    const queue = await getQueue(uid).catch(() => []);
+    setPending(uid, queue.length > 0);
+    throw error;
+  }
+  emit("ccc-daily-queued");
+  return entry;
+}
+
+export function syncMessage(results) {
+  const synced = results.filter((item) => item.status === "accepted").length;
+  const rejected = results.filter((item) => item.status === "rejected");
+  let message = `${synced} offline ${synced === 1 ? "commit" : "commits"} synced`;
+  if (rejected.length) {
+    const reasons = [...new Set(rejected.map((item) => item.reason || "The commit could not be accepted."))];
+    message += `. ${rejected.length} rejected: ${reasons.join(" ")}`;
+  }
+  return message;
+}
+
+const running = new Map();
+
+async function runSync(uid) {
+  let queue = await getQueue(uid);
+  if (!queue.length) {
+    setPending(uid, false);
+    return null;
+  }
+  setPending(uid, true);
+  const all = [];
+  while (queue.length && !isOffline()) {
+    const batch = queue.slice(0, 1000);
+    const data = await api("/daily-commit/sync", {
+      method: "POST",
+      body: { commits: batch, device_time: new Date().toISOString() },
+    });
+    const results = data.results || [];
+    const done = new Set(results.map((item) => item.id));
+    if (!done.size) break;
+    all.push(...results);
+    await saveDailyStatus(uid, data.status);
+    queue = await updateData(queueKey(uid), [], (current) => current.filter((item) => !done.has(item.id)));
+  }
+  setPending(uid, queue.length > 0);
+  if (!queue.length) resetClock();
+  if (all.length) {
+    const message = syncMessage(all);
+    emit("ccc-daily-synced", { message, results: all });
+    return message;
+  }
+  return null;
+}
+
+export function syncDailyCommits(uid) {
+  if (!uid || isOffline()) return Promise.resolve(null);
+  if (running.has(uid)) return running.get(uid);
+  const task = (async () => {
+    if (typeof navigator !== "undefined" && navigator.locks?.request) {
+      return navigator.locks.request(`ccc-daily-sync-${uid}`, () => runSync(uid));
+    }
+    return runSync(uid);
+  })().finally(() => running.delete(uid));
+  running.set(uid, task);
+  return task;
+}

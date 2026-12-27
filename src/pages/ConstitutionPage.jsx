@@ -1,8 +1,86 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../apiClient";
+import { useAuth } from "../context/AuthContext";
+import { useOnline } from "../components/OfflineStatus";
+import { removeSavedLesson, saveLesson, savedLessons } from "../offline/lessons";
+
+function OfflineLessons({ course, title }) {
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const [lessons, setLessons] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [message, setMessage] = useState("");
+  const uid = user?.uid;
+
+  useEffect(() => {
+    let cancelled = false;
+    savedLessons(uid, course).then((items) => {
+      if (cancelled) return;
+      setLessons(items);
+      const day = Number(params.get("day")) || 0;
+      const requested = items.find((item) => item.day === day);
+      const latest = [...items].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))[0];
+      setSelected(requested || latest || null);
+      if (day && !requested) setMessage("This lesson has not been saved on this device. Connect to the internet to open it.");
+    }).catch(() => {
+      if (!cancelled) setLessons([]);
+    });
+    return () => { cancelled = true; };
+  }, [uid, course, params]);
+
+  return (
+    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+      <Link to="/daily" className="btn-secondary">Daily Commit</Link>
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
+      <p className="text-sm">You are offline. Saved lessons are read-only.</p>
+      <div role="status" aria-live="polite" className="text-sm">{message}</div>
+      {lessons === null && <p>Loading</p>}
+      {lessons?.length === 0 && (
+        <section className="card p-4">
+          <h2 className="font-semibold">You are offline</h2>
+          <p className="mt-2 text-sm">No lessons from this course are saved on this device yet. Connect to the internet and open a lesson to save it.</p>
+        </section>
+      )}
+      {lessons?.length > 0 && (
+        <div className="space-y-2">
+          {lessons.map((item) => (
+            <button key={item.day} type="button" aria-pressed={selected?.day === item.day} className="card min-h-11 w-full p-3 text-left" onClick={() => { setSelected(item); setMessage(""); }}>
+              Day {item.day}: {item.title}
+            </button>
+          ))}
+        </div>
+      )}
+      {selected && (
+        <article className="card space-y-3 p-4">
+          <h2 className="text-lg font-semibold">Day {selected.day}: {selected.title}</h2>
+          <p className="whitespace-pre-wrap" style={{ fontSize: 20, lineHeight: 1.6 }}>{selected.body}</p>
+          {selected.key_points && (
+            <div>
+              <h3 className="font-semibold">Key points</h3>
+              <p className="whitespace-pre-wrap">{selected.key_points}</p>
+            </div>
+          )}
+          <button type="button" className="btn-secondary" onClick={() => setMessage("Quizzes need an internet connection. Connect to the internet to take this quiz.")}>
+            Take quiz
+          </button>
+        </article>
+      )}
+    </div>
+  );
+}
 
 export default function ConstitutionPage({ course = "constitution" }) {
+  const online = useOnline();
+  if (!online) {
+    return <OfflineLessons course={course} title={course === "constitution" ? "Constitution lessons" : "Order of Service lessons"} />;
+  }
+  return <OnlineConstitutionPage course={course} />;
+}
+
+function OnlineConstitutionPage({ course = "constitution" }) {
+  const { user } = useAuth();
+  const uid = user?.uid;
   const base = course === "constitution" ? "/api/constitution" : `/api/courses/${course}`;
   const title = course === "constitution" ? "Constitution lessons" : "Order of Service lessons";
   const quizLabel = course === "constitution" ? "Constitution quiz" : "Order of Service quiz";
@@ -47,9 +125,13 @@ export default function ConstitutionPage({ course = "constitution" }) {
     const day = requestedDay > 0 ? requestedDay : (data.open_day || 1);
     api(`${base}/${day}`).then((result) => {
       setLesson(result.lesson);
+      saveLesson(uid, course, result.lesson).catch(() => {});
       const saved = Number(localStorage.getItem(`ccc-clause-${course}-${day}`) || 0);
       setClause(saved);
-    }).catch((error) => setMessage(error.message));
+    }).catch((error) => {
+      if (error.status === 403 || error.status === 404) removeSavedLesson(uid, course, day).catch(() => {});
+      setMessage(error.message);
+    });
   }, [data]);
 
   useEffect(() => {
@@ -67,10 +149,12 @@ export default function ConstitutionPage({ course = "constitution" }) {
     try {
       const result = await api(`${base}/${day}`);
       setLesson(result.lesson);
+      saveLesson(uid, course, result.lesson).catch(() => {});
       setQuiz(null);
       setQuizDone(null);
       setClause(Number(localStorage.getItem(`ccc-clause-${course}-${day}`) || 0));
     } catch (error) {
+      if (error.status === 403 || error.status === 404) removeSavedLesson(uid, course, day).catch(() => {});
       setMessage(error.message);
     }
   };

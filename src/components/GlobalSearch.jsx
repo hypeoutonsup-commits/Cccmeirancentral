@@ -121,6 +121,11 @@ export default function GlobalSearch() {
       setLoading(false);
       return undefined;
     }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setData({ groups: {}, offline: true });
+      setLoading(false);
+      return undefined;
+    }
     const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
@@ -243,6 +248,7 @@ export default function GlobalSearch() {
                   </button>
                 ))}
               </div>
+              {data?.offline && <p className="mt-3 text-sm global-search-muted">You are offline. Bible search is available; other search results need an internet connection.</p>}
               <p className="mt-3 text-sm global-search-muted" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
               {!bibleOnly && bibleError && <p className="mt-2 text-sm global-search-muted">{bibleError}</p>}
               {ready(query) && visible.map(([key, label]) => {

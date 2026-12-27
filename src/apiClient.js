@@ -1,16 +1,42 @@
 import { auth } from "./firebase/config";
+import { deviceId, hasPending, isOffline, offlineHeaders, recordServerTime } from "./offline/state";
+
+function offlineError() {
+  const error = new Error("You are offline. Connect to the internet and try again.");
+  error.offline = true;
+  return error;
+}
 
 export async function api(path, { method = "GET", body, signal } = {}) {
+  if (isOffline()) throw offlineError();
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const user = auth.currentUser;
-  if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
-  const response = await fetch(path, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-    signal,
-  });
+  if (user) {
+    try {
+      headers.authorization = `Bearer ${await user.getIdToken()}`;
+    } catch (error) {
+      if (isOffline() || error?.code === "auth/network-request-failed") throw offlineError();
+      throw error;
+    }
+    headers["x-ccc-device"] = deviceId();
+    if (hasPending(user.uid)) headers["x-ccc-offline-pending"] = "1";
+  }
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+    });
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw offlineError();
+  }
+  if (user) {
+    recordServerTime(user.uid, response.headers?.get?.("X-Server-Time"), response.headers?.get?.("X-Daily-Anchor"));
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || "Request failed");
@@ -24,7 +50,10 @@ export async function api(path, { method = "GET", body, signal } = {}) {
 export async function apiImport(path, text, onProgress) {
   const headers = { "content-type": "application/json", "x-import-progress": "1" };
   const user = auth.currentUser;
-  if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+  if (user) {
+    headers.authorization = `Bearer ${await user.getIdToken()}`;
+    Object.assign(headers, offlineHeaders(user.uid));
+  }
   const response = await fetch(path, {
     method: "POST",
     headers,
@@ -66,7 +95,10 @@ export async function apiImport(path, text, onProgress) {
 export async function apiImportFile(path, file, onProgress) {
   const headers = { "x-import-progress": "1" };
   const user = auth.currentUser;
-  if (user) headers.authorization = `Bearer ${await user.getIdToken()}`;
+  if (user) {
+    headers.authorization = `Bearer ${await user.getIdToken()}`;
+    Object.assign(headers, offlineHeaders(user.uid));
+  }
   const body = new FormData();
   body.append("file", file, file.name);
   const response = await fetch(path, { method: "POST", headers, body });

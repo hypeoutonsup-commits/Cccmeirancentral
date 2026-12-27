@@ -3,11 +3,8 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import { BIBLE_BOOKS, loadBible } from "../bible";
-
-const DAILY_VERSE = {
-  reference: "Psalm 122:1",
-  text: "I was glad when they said unto me, Let us go into the house of the Lord."
-};
+import { useOnline } from "../components/OfflineStatus";
+import { getQueue, queueDailyCommit, readDailyContent, readDailyStatus, saveDailyStatus, syncDailyCommits } from "../offline/daily";
 
 function formatCountdown(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -19,6 +16,7 @@ function formatCountdown(ms) {
 
 export default function DailyCommitPage() {
   const { user } = useAuth();
+  const online = useOnline();
   const [params, setParams] = useSearchParams();
   const requestedBook = params.get("book");
   const linked = BIBLE_BOOKS.some(([name]) => name === requestedBook);
@@ -29,9 +27,15 @@ export default function DailyCommitPage() {
   const [showBible, setShowBible] = useState(false);
   const [bibleBook, setBibleBook] = useState("Genesis");
   const [bibleChapter, setBibleChapter] = useState(1);
+  const [reading, setReading] = useState(null);
+  const [pending, setPending] = useState([]);
+  const [today, setToday] = useState("");
+  const [message, setMessage] = useState("");
+  const uid = user?.uid;
 
   const applyStatus = (next) => {
     setStatus(next);
+    if (uid) saveDailyStatus(uid, next).catch(() => {});
     const serverNow = new Date(next.server_now).getTime();
     setOffset(serverNow - Date.now());
     if (next.next_available_at) {
@@ -41,14 +45,58 @@ export default function DailyCommitPage() {
     }
   };
 
+  const loadLocal = async () => {
+    if (!uid) return;
+    try {
+      const [content, queue, saved] = await Promise.all([readDailyContent(uid), getQueue(uid), readDailyStatus(uid)]);
+      setReading(content.reading);
+      setToday(content.today);
+      setPending(queue);
+      if (navigator.onLine === false) {
+        setStatus(saved ? { ...saved, can_commit: saved.completed_day !== content.today, next_available_at: null } : null);
+      }
+    } catch {
+      // The online page still works if local storage is unavailable.
+    }
+  };
+
   const refresh = () => {
     if (!user) return;
-    api("/daily-commit/status").then(applyStatus).catch(() => setStatus(null));
+    loadLocal();
+    if (navigator.onLine === false) return;
+    api("/daily-commit/status").then(applyStatus).catch(() => {
+      readDailyStatus(uid).then((saved) => {
+        if (saved) setStatus({ ...saved, can_commit: saved.completed_day !== today });
+        else setStatus(null);
+      }).catch(() => setStatus(null));
+    });
   };
 
   useEffect(() => {
     refresh();
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, online]);
+
+  useEffect(() => {
+    const changed = () => refresh();
+    window.addEventListener("ccc-daily-content", changed);
+    window.addEventListener("ccc-daily-synced", changed);
+    return () => {
+      window.removeEventListener("ccc-daily-content", changed);
+      window.removeEventListener("ccc-daily-synced", changed);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, online]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      readDailyContent(uid).then((content) => {
+        if (today && content.today !== today) refresh();
+      }).catch(() => {});
+    }, 30000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, today]);
 
   useEffect(() => {
     if (!status || status.can_commit || !status.next_available_at) return undefined;
@@ -59,17 +107,35 @@ export default function DailyCommitPage() {
       if (left <= 0) refresh();
     }, 1000);
     return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, offset, user]);
 
+  const saveOffline = async () => {
+    await queueDailyCommit(uid);
+    await loadLocal();
+    setMessage("Your Daily Commit is saved on this device. It will sync automatically when you are online.");
+  };
+
   const markRead = async () => {
-    if (!user || busy || (status && !status.can_commit)) return;
+    if (!user || busy || locked) return;
     setBusy(true);
+    setMessage("");
     try {
-      const next = await api("/daily-commit", { method: "POST" });
-      applyStatus(next);
+      if (navigator.onLine === false) {
+        await saveOffline();
+      } else {
+        try {
+          if (uid && (await getQueue(uid).catch(() => [])).length) await syncDailyCommits(uid);
+          const next = await api("/daily-commit", { method: "POST" });
+          applyStatus(next);
+        } catch (error) {
+          if (error.offline) await saveOffline();
+          else throw error;
+        }
+      }
     } catch (error) {
       if (error.status === 409) applyStatus(error.data);
-      else alert(error.message);
+      else setMessage(error.message);
     } finally {
       setBusy(false);
     }
@@ -83,7 +149,8 @@ export default function DailyCommitPage() {
     }
   }, [linked, requestedBook, params]);
 
-  const locked = Boolean(status && !status.can_commit);
+  const pendingToday = pending.some((item) => item.day === today);
+  const locked = Boolean((status && !status.can_commit) || pendingToday);
 
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
@@ -91,9 +158,17 @@ export default function DailyCommitPage() {
         <>
           <div className="card mb-4 p-5">
             <p className="text-xs font-semibold text-[var(--blue-700)]">Today’s Reference</p>
-            <p className="mt-1 font-medium">{DAILY_VERSE.reference}</p>
-            <p className="scripture mt-2 text-sm">“{DAILY_VERSE.text}”</p>
-            <p className="mt-3 text-xs text-[var(--muted)]">This verse expresses joy in gathering to worship God.</p>
+            {reading ? (
+              <>
+                <p className="mt-1 font-medium">{reading.reference}</p>
+                <p className="scripture mt-2 text-sm">“{reading.text}”</p>
+                <p className="mt-3 text-xs text-[var(--muted)]">{reading.explanation}</p>
+              </>
+            ) : (
+              <p className="mt-2 text-sm text-[var(--muted)]">
+                {online ? "Loading today’s reading…" : "Today’s reading is not saved on this device. Connect to the internet to download it."}
+              </p>
+            )}
           </div>
 
           <div className="mb-4 rounded-2xl bg-[var(--blue-50)] p-4 text-center">
@@ -104,9 +179,12 @@ export default function DailyCommitPage() {
 
           {!user && <p className="mb-3 text-center text-sm text-[var(--muted)]">Please login to complete Daily Commit.</p>}
           <button type="button" onClick={markRead} disabled={!user || busy || locked} className="btn-primary mb-3 w-full">
-            {locked ? "Completed ✓" : busy ? "Saving…" : "Mark as Read Today"}
+            {pendingToday ? "Saved on this device ✓" : locked ? "Completed ✓" : busy ? "Saving…" : online ? "Mark as Read Today" : "Daily Commit"}
           </button>
-          {locked && <p className="mb-3 text-center text-sm text-[var(--blue-700)]">Available again in {formatCountdown(remaining)}</p>}
+          <p role="status" aria-live="polite" className="mb-3 text-center text-sm text-[var(--blue-700)]">
+            {message || (pending.length ? `${pending.length} offline ${pending.length === 1 ? "commit is" : "commits are"} waiting to sync.` : "")}
+          </p>
+          {locked && status?.next_available_at && <p className="mb-3 text-center text-sm text-[var(--blue-700)]">Available again in {formatCountdown(remaining)}</p>}
           <button type="button" onClick={() => setShowBible(true)} className="btn-secondary w-full">Open Full Bible</button>
         </>
       ) : (

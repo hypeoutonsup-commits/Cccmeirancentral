@@ -79,7 +79,7 @@ function serveFile(res, filePath) {
       return;
     }
     const ext = path.extname(filePath);
-    const cache = ext === ".html" || filePath.endsWith(`${path.sep}sw.js`) ? "no-cache" : "public, max-age=31536000, immutable";
+    const cache = ext === ".html" || ext === ".webmanifest" || filePath.endsWith(`${path.sep}sw.js`) ? "no-cache" : "public, max-age=31536000, immutable";
     res.writeHead(200, {
       "content-type": types[ext] || "application/octet-stream",
       "cache-control": cache,
@@ -107,6 +107,8 @@ const server = http.createServer((req, res) => {
     pathname.startsWith("/api/") ||
     pathname === "/daily-commit" ||
     pathname === "/daily-commit/status" ||
+    pathname === "/daily-commit/offline" ||
+    pathname === "/daily-commit/sync" ||
     pathname.startsWith("/media/") ||
     pathname === "/.well-known/assetlinks.json"
   ) {

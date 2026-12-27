@@ -2,11 +2,13 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { PremiumEntry } from "../components/Premium";
+import { InstallButton } from "../components/OfflineStatus";
 
 export default function MorePage() {
   const { isAdmin, user } = useAuth();
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
+      <InstallButton />
       <Link to="/game" className="card block min-h-11 p-4">Game</Link>
       <Link to="/community?tab=Message" className="card block min-h-11 p-4">Message</Link>
       <Link to="/community?tab=Events" className="card block min-h-11 p-4">Events</Link>
