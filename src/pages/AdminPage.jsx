@@ -6,6 +6,8 @@ import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
+import AdminSponsors from "../components/AdminSponsors";
+import { AdminSponsorshipPage } from "./BecomeSponsorPage";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"];
 
@@ -56,7 +58,6 @@ export default function AdminPage() {
   const [needForm, setNeedForm] = useState({ title: "", description: "", goal: "" });
   const [needs, setNeeds] = useState([]);
   const [sponsors, setSponsors] = useState([]);
-  const [sponsorForm, setSponsorForm] = useState({ title: "", kind: "video", image_url: "", media_url: "", youtube_id: "", link_url: "", duration: "" });
   const [home, setHome] = useState({});
   const [birthdays, setBirthdays] = useState({ drafts: [], templates: [] });
   const [editDraft, setEditDraft] = useState({});
@@ -174,7 +175,7 @@ export default function AdminPage() {
   const toggle = (id) => setOpen((current) => (current === id ? "" : id));
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+    <div className="admin-panel mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <div aria-live="polite" className="sr-only">{live}</div>
       {live && <p className="text-sm">{live}</p>}
       {!open && <h1 className="text-2xl font-semibold text-[var(--blue-900)]">Admin Panel</h1>}
@@ -205,7 +206,7 @@ export default function AdminPage() {
 
           {open === "payments" && can("payments") && <AdminPayments />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
-          {open === "church-information" && <AdminChurchInformation />}
+          {open === "church-information" && <><AdminChurchInformation /><AdminSponsorshipPage /></>}
           {open === "settings" && isMaster && <AdminMostLovedSettings />}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}
@@ -377,32 +378,7 @@ export default function AdminPage() {
             </div>
           )}
 
-          {open === "sponsors" && (
-            <div className="space-y-3">
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/sponsors", { method: "POST", body: sponsorForm })); }}>
-                <Field id="sponsor-title" label="Title"><input id="sponsor-title" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.title} onChange={(e) => setSponsorForm({ ...sponsorForm, title: e.target.value })} /></Field>
-                <Field id="sponsor-kind" label="Kind">
-                  <select id="sponsor-kind" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.kind} onChange={(e) => setSponsorForm({ ...sponsorForm, kind: e.target.value })}>
-                    <option value="banner">Banner</option>
-                    <option value="video">Video</option>
-                  </select>
-                </Field>
-                <Field id="sponsor-image" label="Image URL"><input id="sponsor-image" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.image_url} onChange={(e) => setSponsorForm({ ...sponsorForm, image_url: e.target.value })} /></Field>
-                <Field id="sponsor-media" label="Video URL"><input id="sponsor-media" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.media_url} onChange={(e) => setSponsorForm({ ...sponsorForm, media_url: e.target.value })} /></Field>
-                <Field id="sponsor-link" label="Learn more link"><input id="sponsor-link" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.link_url} onChange={(e) => setSponsorForm({ ...sponsorForm, link_url: e.target.value })} /></Field>
-                <Field id="sponsor-duration" label="Video seconds"><input id="sponsor-duration" className="min-h-11 w-full rounded-xl border px-3" value={sponsorForm.duration} onChange={(e) => setSponsorForm({ ...sponsorForm, duration: e.target.value })} /></Field>
-                <button type="submit" className="btn-primary">Save sponsor</button>
-              </form>
-              {sponsors.map((sponsor) => (
-                <article key={sponsor.id} className="card space-y-2 p-4">
-                  <h2 className="font-medium">{sponsor.title}</h2>
-                  <p className="text-sm">{sponsor.kind}. {sponsor.impressions} views. {sponsor.clicks} clicks.</p>
-                  <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/sponsors", { method: "POST", body: { ...sponsor, active: !sponsor.active } }))}>{sponsor.active ? "Pause" : "Resume"}</button>
-                  <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Delete this sponsor?", action: () => run(() => api(`/api/admin/sponsors/${sponsor.id}`, { method: "DELETE" })) })}>Delete</button>
-                </article>
-              ))}
-            </div>
-          )}
+          {open === "sponsors" && <AdminSponsors sponsors={sponsors} run={run} setConfirm={setConfirm} />}
 
           {open === "birthdays" && (
             <div className="space-y-3">

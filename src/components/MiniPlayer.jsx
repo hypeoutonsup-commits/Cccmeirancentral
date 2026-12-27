@@ -36,7 +36,7 @@ export default function MiniPlayer({ track, onClose }) {
   if (!track) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-20 z-40 mx-auto max-w-[720px] px-4 md:bottom-4">
+    <div className="mini-player fixed inset-x-0 bottom-20 z-40 mx-auto max-w-[720px] px-4 lg:bottom-4">
       <div className="card flex items-center gap-3 p-3">
         <audio ref={audioRef} preload="auto" />
         <div className="min-w-0 flex-1">

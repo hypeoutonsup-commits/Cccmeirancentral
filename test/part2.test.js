@@ -135,7 +135,7 @@ test("sponsor placement is once per day and hidden for new or premium members", 
   grantAdmin("admin-1", "admin@example.com");
   await request("POST", "/api/admin/sponsors", {
     token: "admin",
-    body: { title: "Parish friend", kind: "video", media_url: "https://example.com/sponsor.mp4", link_url: "https://example.com" },
+    body: { category_confirmed: true, title: "Parish friend", kind: "video", media_url: "https://example.com/sponsor.mp4", link_url: "https://example.com" },
   });
   await request("GET", "/api/me", { token: "member" });
   getDb().prepare("UPDATE users SET created_at = ?, first_login_at = ?, premium_until = NULL WHERE id = 'member-1'").run("2020-01-01T00:00:00.000Z", "2020-01-01T00:00:00.000Z");

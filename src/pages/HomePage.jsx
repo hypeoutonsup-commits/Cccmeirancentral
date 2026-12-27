@@ -192,15 +192,12 @@ export default function HomePage() {
         </section>
       )}
 
-      {(content.address || content.service_times) && (
-        <section className="card p-4">
-          <p className="text-xs font-semibold text-[var(--blue-700)]">Visit us</p>
-          {content.watchword && <p className="scripture mt-1 text-sm">{content.watchword}</p>}
-          {content.address && <p className="mt-1 text-sm text-[var(--muted)]">{content.address}</p>}
-          {content.service_times && <p className="mt-1 text-sm">{content.service_times}</p>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {content.directions_url && <a className="btn-secondary" href={content.directions_url} target="_blank" rel="noreferrer">Directions</a>}
-          </div>
+      {content.watchword && <p className="scripture px-1 text-sm">{content.watchword}</p>}
+
+      {content.address && (
+        <section className="card p-4" aria-labelledby="visit-us-heading">
+          <h2 id="visit-us-heading" className="text-xs font-semibold text-[var(--blue-700)]">Visit us</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">{content.address}</p>
         </section>
       )}
     </div>

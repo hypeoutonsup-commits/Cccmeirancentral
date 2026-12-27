@@ -31,6 +31,8 @@ import ConstitutionPage from "./pages/ConstitutionPage";
 import HallOfFamePage from "./pages/HallOfFamePage";
 import GlobalSearch from "./components/GlobalSearch";
 import MemberPage from "./pages/MemberPage";
+import BecomeSponsorPage from "./pages/BecomeSponsorPage";
+import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -75,6 +77,7 @@ function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, me, loading } = useAuth();
+  const sponsors = useSponsors();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
@@ -148,16 +151,16 @@ function Shell() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${sponsors.strip ? " has-sponsor-strip" : ""}${location.pathname.replace(/\/+$/, "") === "/admin" ? " app-shell-admin" : ""}${sponsors.eligible && sponsors.desktop && !sponsors.hidden && location.pathname.replace(/\/+$/, "") !== "/admin" ? " has-desktop-column" : ""}`}>
       <a className="skip-link" href="#main">Skip to main content</a>
       <aside className="sidebar">
         <div className="mb-6 px-2">
           <Wordmark compact />
         </div>
-        <nav className="space-y-1">
+        <nav className="space-y-1" aria-label="Main menu">
           {links.map((link) => (
-            <NavLink key={link.to} to={link.to} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${isActive ? "bg-white text-[var(--blue-700)]" : "text-white"}`}>
-              <link.icon size={20} /> {link.label}
+            <NavLink key={link.to} to={link.to} end={link.to === "/"} className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${isActive ? "bg-white text-[var(--blue-700)]" : "text-white"}`}>
+              <link.icon size={20} aria-hidden="true" /> {link.label}
             </NavLink>
           ))}
         </nav>
@@ -180,7 +183,7 @@ function Shell() {
           )}
         </header>
         {openNotes && (
-          <div className="card mx-4 mt-2 p-3">
+          <div className="app-notifications card mx-4 mt-2 p-3">
             {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No notifications yet.</p>}
             {notes.map((item) => (
               <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)}>
@@ -193,7 +196,7 @@ function Shell() {
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
-          ) : !user && !["/login", "/game"].includes(location.pathname) ? (
+          ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
           ) : (
           <Routes>
@@ -213,6 +216,7 @@ function Shell() {
             <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
             <Route path="/supporters" element={<SupportersPage />} />
+            <Route path="/become-a-sponsor" element={<BecomeSponsorPage />} />
             <Route path="/about" element={<Navigate to="/" replace />} />
             <Route path="/about/*" element={<Navigate to="/" replace />} />
             <Route path="/about-us" element={<Navigate to="/" replace />} />
@@ -236,16 +240,26 @@ function Shell() {
           </Routes>
           )}
         </main>
+        <DesktopSponsorColumn />
       </div>
 
-      <nav className="bottom-nav">
+      <SponsorStrip />
+      <nav className="bottom-nav" aria-label="Main menu">
         {links.map((link) => (
-          <NavLink key={link.to} to={link.to} className={({ isActive }) => `flex min-h-11 min-w-11 flex-col items-center justify-center px-2 text-xs ${isActive ? "font-medium text-[var(--blue-700)]" : "text-[var(--muted)]"}`}>
-            <link.icon size={22} /> {link.label}
+          <NavLink key={link.to} to={link.to} end={link.to === "/"} className={({ isActive }) => `flex min-h-11 min-w-11 flex-col items-center justify-center px-2 text-xs ${isActive ? "font-medium text-[var(--blue-700)]" : "text-[var(--muted)]"}`}>
+            <link.icon size={22} aria-hidden="true" /> {link.label}
           </NavLink>
         ))}
       </nav>
     </div>
+  );
+}
+
+function SponsoredShell() {
+  return (
+    <SponsorProvider>
+      <Shell />
+    </SponsorProvider>
   );
 }
 
@@ -254,7 +268,7 @@ export default function App() {
     <AuthProvider>
       <PlayerProvider>
         <Router>
-          <Shell />
+          <SponsoredShell />
         </Router>
       </PlayerProvider>
     </AuthProvider>

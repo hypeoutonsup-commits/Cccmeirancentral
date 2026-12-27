@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { validateSponsor } from "./sponsorship.js";
 import { getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { storageProvider } from "./storage.js";
@@ -774,26 +775,31 @@ export async function handlePart2(req, res) {
   if (method === "POST" && path === "/api/admin/sponsors") {
     const user = await requireUser(req);
     requirePermission(user, "sponsors");
-    const body = await readJson(req);
-    if (body.kind === "video" && Number(body.duration) > 60) {
-      json(res, 400, { error: "Sponsor videos can be at most 60 seconds" });
+    const input = await readJson(req);
+    const body = validateSponsor(input);
+    if (input.id !== undefined && input.id !== null && input.id !== "" && typeof input.id !== "string") {
+      json(res, 400, { error: "Invalid sponsor" });
       return true;
     }
-    const id = body.id || crypto.randomUUID();
-    const existing = body.id ? getDb().prepare("SELECT id FROM sponsors WHERE id = ?").get(body.id) : null;
+    const id = input.id || crypto.randomUUID();
+    const existing = input.id ? getDb().prepare("SELECT id FROM sponsors WHERE id = ?").get(id) : null;
+    if (input.id && !existing) {
+      json(res, 404, { error: "Sponsor not found" });
+      return true;
+    }
     if (existing) {
       getDb()
         .prepare(
-          `UPDATE sponsors SET title = ?, kind = ?, image_url = ?, media_url = ?, youtube_id = ?, link_url = ?, start_at = ?, end_at = ?, active = ? WHERE id = ?`
+          `UPDATE sponsors SET title = ?, kind = ?, image_url = ?, media_url = ?, youtube_id = ?, link_url = ?, start_at = ?, end_at = ?, active = ?, category_confirmed = 1 WHERE id = ?`
         )
-        .run(body.title || "", body.kind === "video" ? "video" : "banner", body.image_url || "", body.media_url || "", body.youtube_id || "", body.link_url || "", body.start_at || "", body.end_at || "", body.active === false ? 0 : 1, id);
+        .run(body.title, body.kind, body.image_url, body.media_url, body.youtube_id, body.link_url, body.start_at, body.end_at, body.active, id);
     } else {
       getDb()
         .prepare(
-          `INSERT INTO sponsors (id, title, kind, image_url, media_url, youtube_id, link_url, start_at, end_at, active, impressions, clicks, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, ?)`
+          `INSERT INTO sponsors (id, title, kind, image_url, media_url, youtube_id, link_url, start_at, end_at, active, impressions, clicks, created_at, category_confirmed)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 1)`
         )
-        .run(id, body.title || "Sponsor", body.kind === "video" ? "video" : "banner", body.image_url || "", body.media_url || "", body.youtube_id || "", body.link_url || "", body.start_at || "", body.end_at || "", nowIso());
+        .run(id, body.title, body.kind, body.image_url, body.media_url, body.youtube_id, body.link_url, body.start_at, body.end_at, body.active, nowIso());
     }
     audit(user.id, existing ? "edit_sponsor" : "create_sponsor", id);
     json(res, 200, { id });

@@ -55,6 +55,7 @@ function migrate(database) {
   applyMigration(database, "012_celestial_about_full", "012_celestial_about_full.sql");
   applyMigration(database, "013_celestial_about_sections", "013_celestial_about_sections.sql");
   applyMigration(database, "014_manual_payments", "014_manual_payments.sql");
+  applyMigration(database, "015_sponsor_strip", "015_sponsor_strip.sql");
 }
 
 export function withTransaction(fn) {

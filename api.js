@@ -30,6 +30,7 @@ import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
 import { handleManualPayments } from "./manual-payments.js";
+import { handleSponsorship } from "./sponsorship.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
@@ -469,6 +470,7 @@ function publicApi(method, path, url) {
   if (method === "GET" && path === "/api/contests/unsubscribe") return true;
   if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
   if (method === "GET" && path === "/api/practice/sponsor") return true;
+  if (method === "GET" && (path === "/api/sponsors/strip" || path === "/api/sponsorship")) return true;
   if (method === "GET" && path.startsWith("/media/") && path.includes("/file") && url.searchParams.get("token")) return true;
   if ((method === "GET" || method === "HEAD") && path.startsWith("/media/") && path.endsWith("/stream") && url.searchParams.get("ticket")) return true;
   return false;
@@ -508,6 +510,7 @@ export async function handleApi(req, res) {
 
     if (!publicApi(method, path, url)) await requireUser(req);
 
+    if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
 

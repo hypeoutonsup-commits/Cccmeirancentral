@@ -17,6 +17,7 @@ export default function MorePage() {
       <Link to="/settings" className="card block min-h-11 p-4">Settings</Link>
       <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
       <Link to="/hall-of-fame" className="card block min-h-11 p-4">Hall of Fame</Link>
+      <Link to="/become-a-sponsor" className="card block min-h-11 p-4">Become a sponsor</Link>
       <Link to="/contact" className="card block min-h-11 p-4">Contact Us</Link>
       <Link to="/terms" className="card block min-h-11 p-4">Terms of Use</Link>
       <Link to="/guidelines" className="card block min-h-11 p-4">Community Guidelines</Link>
