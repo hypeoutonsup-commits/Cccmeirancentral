@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, timeLabel } from "../apiClient";
 import Avatar from "../components/Avatar";
+import { PremiumBadge, PremiumEntry, premiumDate } from "../components/Premium";
 
 const banners = {
   "blue-900": "bg-[var(--blue-900)]",
@@ -66,16 +67,17 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
-      <div className={`mb-4 rounded-2xl p-5 text-center text-white ${banners[profile?.profile_banner] || banners["blue-700"]}`}>
+      <div className={`mb-4 rounded-2xl p-5 text-center text-white ${banners[profile?.profile_banner] || banners["blue-700"]} ${profile?.premium ? "profile-premium" : ""}`}>
         <div className="mb-2 flex justify-center">
           <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} />
         </div>
         <p className="font-medium">
           {profile?.display_name || user.displayName}
-          {profile?.premium && <span className="ml-1 text-[var(--gold)]">♛</span>}
+          <PremiumBadge premium={profile?.premium} />
           {profile?.winner_badge && <span className="ml-2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-xs text-[var(--blue-900)]">{profile.winner_badge.label} medal</span>}
         </p>
-        {profile?.premium && <p className="text-sm">Premium Supporter</p>}
+        {profile?.premium && <p className="text-sm">Premium member since {premiumDate(profile.premium_since)}</p>}
+        <div className="mt-3 flex justify-center"><PremiumEntry /></div>
       </div>
       <div className="space-y-2">
         {pinned && (

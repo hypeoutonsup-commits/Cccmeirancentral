@@ -1,9 +1,10 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { PremiumEntry } from "../components/Premium";
 
 export default function MorePage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
       <Link to="/game" className="card block min-h-11 p-4">Game</Link>
@@ -11,7 +12,8 @@ export default function MorePage() {
       <Link to="/community?tab=Events" className="card block min-h-11 p-4">Events</Link>
       <Link to="/donate?tab=Needs" className="card block min-h-11 p-4">Needs</Link>
       <Link to="/profile" className="card block min-h-11 p-4">Profile</Link>
-      <Link to="/premium" className="card block min-h-11 p-4">Premium</Link>
+      {user && <div className="card flex min-h-11 items-center p-4"><PremiumEntry /></div>}
+      {user && <Link to="/supporters" className="card block min-h-11 p-4">Supporters</Link>}
       <Link to="/settings" className="card block min-h-11 p-4">Settings</Link>
       <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
       <Link to="/hall-of-fame" className="card block min-h-11 p-4">Hall of Fame</Link>

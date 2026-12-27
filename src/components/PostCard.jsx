@@ -6,6 +6,7 @@ import { publicShareUrl } from "../publicUrl";
 import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
 import Avatar from "./Avatar";
+import { PremiumBadge } from "./Premium";
 import AmenIcon from "./AmenIcon";
 import AuthMedia, { openAuthFile } from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
@@ -95,7 +96,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
         <div>
           <p className="font-medium">
             {local.author_name}
-            {local.premium && <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span>}
+            <PremiumBadge premium={local.premium} />
             {local.winner_badge && <span className="ml-2 rounded-full px-2 py-0.5 text-xs" style={{ background: local.winner_badge.place === 1 ? "var(--gold)" : local.winner_badge.place === 2 ? "var(--silver)" : "#E7C7A1", color: "var(--blue-900)" }}>{local.winner_badge.label} medal</span>}
             {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
           </p>
@@ -172,7 +173,10 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
         <div className="mt-3 space-y-2 border-t border-[var(--blue-100)] pt-3">
           {replies.map((reply) => (
             <article key={reply.id} className="rounded-2xl bg-[var(--blue-50)] p-3">
-              <p className="text-sm font-medium">{reply.author_name}</p>
+              <div className="flex items-center gap-2">
+                <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
+                <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
+              </div>
               <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
               <p className="mt-1 text-sm">{reply.body}</p>
             </article>

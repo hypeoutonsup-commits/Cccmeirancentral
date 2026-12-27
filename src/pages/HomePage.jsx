@@ -7,6 +7,7 @@ import { MediaBlock, usePlaylist } from "../components/SharedPlayer";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import useLivePoll from "../hooks/useLivePoll";
+import { PremiumHome } from "../components/Premium";
 
 function greetingFor(name) {
   const hour = new Date().getHours();
@@ -119,6 +120,8 @@ export default function HomePage() {
           <Link to="/daily" className="btn-primary">{daily?.can_commit === false ? formatCountdown(remaining) : "Daily Commit"}</Link>
         </div>
       </section>
+
+      <PremiumHome />
 
       <div className="grid grid-cols-4 gap-2">
         <Link to="/donate" className="card flex min-h-11 items-center justify-center text-sm text-[var(--blue-700)]">Give</Link>

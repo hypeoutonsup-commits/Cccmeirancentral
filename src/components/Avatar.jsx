@@ -2,7 +2,7 @@ import React from "react";
 import { initials } from "../apiClient";
 
 export default function Avatar({ name, photo, size = 40, premium = false, birthday = false }) {
-  const ring = birthday ? "avatar-birthday" : premium ? "avatar-premium" : "";
+  const ring = premium ? "avatar-premium" : birthday ? "avatar-birthday" : "";
   const image = photo ? (
     <img src={photo} alt="" width={size} height={size} className="rounded-full object-cover" style={{ width: size, height: size }} />
   ) : (

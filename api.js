@@ -29,6 +29,7 @@ import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsF
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
+import { handleManualPayments } from "./manual-payments.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
@@ -507,6 +508,7 @@ export async function handleApi(req, res) {
 
     if (!publicApi(method, path, url)) await requireUser(req);
 
+    if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
 
     seedGame();
@@ -529,6 +531,8 @@ export async function handleApi(req, res) {
         role: roleOf(user),
         permissions: permissionsFor(user),
         premium: isPremium(user),
+        premium_until: user.premium_until || null,
+        premium_since: user.premium_since || null,
         terms_accepted: Boolean(user.terms_accepted_at),
         onboarding_completed: Boolean(user.onboarding_completed_at),
         birthday_decor_off: Boolean(user.birthday_decor_off),
@@ -589,6 +593,7 @@ export async function handleApi(req, res) {
         role: roleOf(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
+        premium_since: user.premium_since || null,
         profile_banner: user.profile_banner || "blue-700",
         pinned_post_id: user.pinned_post_id || "",
         birth_month: user.birth_month || null,
@@ -1272,7 +1277,7 @@ export async function handleApi(req, res) {
       const user = await requireUser(req);
       requireMaster(user);
       const { listAdmins } = await import("./permissions.js");
-      return json(res, 200, { admins: listAdmins(), permissions: ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend"] });
+      return json(res, 200, { admins: listAdmins(), permissions: ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"] });
     }
 
     if (method === "POST" && path === "/api/admin/admins") {

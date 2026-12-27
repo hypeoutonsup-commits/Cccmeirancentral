@@ -15,7 +15,7 @@ import PostPage from "./pages/PostPage";
 import AnnouncementPage from "./pages/AnnouncementPage";
 import EventPage from "./pages/EventPage";
 import NewsPage from "./pages/NewsPage";
-import PremiumPage from "./pages/PremiumPage";
+import PremiumPage, { SupportersPage } from "./pages/PremiumPage";
 import HeaderLogo from "./components/HeaderLogo";
 import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
@@ -129,6 +129,7 @@ function Shell() {
     else if (item.type === "contest") navigate("/game");
     else if (item.type === "constitution") navigate("/worldwide/constitution");
     else if (item.type === "prayer") navigate("/profile");
+    else if (item.type === "payment") navigate("/profile");
   };
 
   if (loading) {
@@ -210,6 +211,7 @@ function Shell() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
+            <Route path="/supporters" element={<SupportersPage />} />
             <Route path="/about" element={<Navigate to="/" replace />} />
             <Route path="/about/*" element={<Navigate to="/" replace />} />
             <Route path="/about-us" element={<Navigate to="/" replace />} />

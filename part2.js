@@ -269,7 +269,10 @@ function needView(row) {
   const confirmed = getDb()
     .prepare("SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM donations WHERE need_id = ? AND status = 'confirmed'")
     .get(row.id);
-  const raised = confirmed.count > 0 ? confirmed.total : Number(row.raised_amount || row.raised || 0);
+  const manual = getDb()
+    .prepare("SELECT COALESCE(SUM(amount_minor), 0) AS total FROM manual_payments WHERE type = 'Need' AND need_id = ? AND status = 'confirmed' AND currency = 'NGN'")
+    .get(row.id);
+  const raised = (confirmed.count > 0 ? confirmed.total : Number(row.raised_amount || row.raised || 0)) + manual.total / 100;
   const target = Number(row.target_amount || row.goal || 0);
   const percent = target > 0 ? Math.min(100, Math.round((raised / target) * 100)) : 0;
   return {
@@ -1208,7 +1211,7 @@ export async function handlePart2(req, res) {
       .prepare(
         `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
          FROM notifications
-         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer')
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment')
          ORDER BY created_at DESC LIMIT 50`
       )
       .all(user.id);

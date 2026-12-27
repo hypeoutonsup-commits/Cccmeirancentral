@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
+import { PremiumBadge } from "../components/Premium";
 import PostCard from "../components/PostCard";
 
 export default function PostPage() {
@@ -88,7 +89,7 @@ export default function PostPage() {
             <div className="flex items-center gap-3">
               <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
               <div>
-                <p className="text-sm font-medium">{reply.author_name}{reply.premium && <span className="ml-1 text-[var(--gold)]">♛</span>}</p>
+                <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
                 <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
               </div>
             </div>

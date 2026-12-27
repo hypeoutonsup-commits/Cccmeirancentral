@@ -544,3 +544,52 @@ body {
     bottom: 24px;
   }
 }
+
+.premium-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: #f3e3b8;
+  color: #0a2a66;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.profile-premium {
+  border: 2px solid var(--gold);
+  box-shadow: 0 0 0 3px rgba(198, 161, 91, 0.2);
+}
+
+.premium-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  background: #fff8e7;
+  color: #0a2a66;
+  font-size: 0.875rem;
+}
+
+.premium-home-card {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.1rem 0.25rem 0.1rem 0.9rem;
+  border: 1px solid #d8c18f;
+  border-radius: 0.9rem;
+  background: #fffdf7;
+}
+
+.premium-benefit {
+  border-top: 3px solid var(--gold);
+}

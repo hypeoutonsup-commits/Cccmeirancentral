@@ -235,7 +235,7 @@ function visibleMember(id, viewer) {
   const blocked = blockedFor(viewer.id);
   if (blocked.has(id)) return null;
   return getDb().prepare(
-    `SELECT id, display_name, photo_url FROM users
+    `SELECT id, display_name, photo_url, premium_until, premium_since FROM users
      WHERE id = ? AND (suspended_at IS NULL OR suspended_at = '')
        AND (deleted_at IS NULL OR deleted_at = '')
        AND TRIM(COALESCE(display_name, '')) != ''`
@@ -419,7 +419,8 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     }
     const member = visibleMember(id, user);
     if (!member || member.id === "church-account") fail(404, "Member not found");
-    json(res, 200, { member: { display_name: member.display_name, photo_url: member.photo_url || "" } });
+    const premium = Boolean(member.premium_until && new Date(member.premium_until).getTime() > Date.now());
+    json(res, 200, { member: { display_name: member.display_name, photo_url: member.photo_url || "", premium, premium_since: premium ? member.premium_since || null : null } });
     return true;
   }
 

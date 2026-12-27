@@ -5,8 +5,9 @@ import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
+import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 
-const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer"];
+const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"];
 
 function Field({ id, label, children, error }) {
   return (
@@ -162,6 +163,8 @@ export default function AdminPage() {
     can("sponsors") && ["sponsors", "Sponsors"],
     can("birthdays") && ["birthdays", "Birthdays"],
     can("prayer") && ["prayer", "Private prayer"],
+    can("payments") && ["payments", "Payments and Premium"],
+    can("payments") && ["payment-settings", "Payments settings"],
     (isMaster || can("about") || can("home_content")) && ["church-information", "Church information"],
     isMaster && ["settings", "Settings"],
     isMaster && ["admins", "Admins"],
@@ -200,6 +203,8 @@ export default function AdminPage() {
             </form>
           )}
 
+          {open === "payments" && can("payments") && <AdminPayments />}
+          {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
           {open === "church-information" && <AdminChurchInformation />}
           {open === "settings" && isMaster && <AdminMostLovedSettings />}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
@@ -659,7 +664,7 @@ export default function AdminPage() {
                 {PERMISSIONS.map((key) => (
                   <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
                     <input type="checkbox" checked={Boolean(ticks[key])} onChange={(e) => setTicks({ ...ticks, [key]: e.target.checked })} />
-                    {key === "videos" ? "Message" : key.replaceAll("_", " ")}
+                    {key === "videos" ? "Message" : key === "payments" ? "Can manage payments" : key.replaceAll("_", " ")}
                   </label>
                 ))}
                 <button type="submit" className="btn-primary">Save admin</button>
@@ -667,7 +672,7 @@ export default function AdminPage() {
               {admins.map((admin) => (
                 <article key={admin.email} className="card space-y-2 p-4">
                   <h2 className="font-medium">{admin.email}</h2>
-                  <p className="text-sm">{admin.permissions.map((key) => (key === "videos" ? "Message" : key)).join(", ") || "No permissions yet"}</p>
+                  <p className="text-sm">{admin.permissions.map((key) => (key === "videos" ? "Message" : key === "payments" ? "Can manage payments" : key)).join(", ") || "No permissions yet"}</p>
                   <button type="button" className="btn-secondary" onClick={() => { setAdminEmail(admin.email); const next = {}; for (const key of PERMISSIONS) next[key] = admin.permissions.includes(key); setTicks(next); }}>Edit</button>
                   <button type="button" className="btn-secondary" onClick={() => setConfirm({ title: "Remove this admin?", action: () => run(() => api("/api/admin/admins", { method: "DELETE", body: { email: admin.email } })) })}>Remove</button>
                 </article>

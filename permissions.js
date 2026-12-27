@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   "birthdays",
   "suspend",
   "prayer",
+  "payments",
 ];
 
 const PENDING = "_pending";
