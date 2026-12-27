@@ -277,7 +277,7 @@ test("global search groups visible content and excludes private or hidden conten
   assert.ok(typo.data.groups.hymns.some((item) => item.id === "s-hymn"));
 
   const profile = await request("GET", "/api/members/other", { token: "member" });
-  assert.deepEqual(profile.data.member, { display_name: "Zionpraise Member", photo_url: "https://example.com/avatar.png" });
+  assert.deepEqual(profile.data.member, { display_name: "Zionpraise Member", photo_url: "https://example.com/avatar.png", premium: false, premium_since: null });
   assert.equal((await request("GET", "/api/members/third", { token: "member" })).status, 404);
   assert.equal((await request("GET", "/api/members/other")).status, 401);
 });

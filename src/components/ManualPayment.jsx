@@ -26,9 +26,17 @@ export function CopyButton({ value, label }) {
   const [status, setStatus] = useState("");
   const copy = async () => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(value);
+          copied = true;
+        }
+      } catch {
+        copied = false;
+      }
+      if (!copied) {
+        const previous = document.activeElement;
         const area = document.createElement("textarea");
         area.value = value;
         area.setAttribute("readonly", "");
@@ -38,6 +46,7 @@ export function CopyButton({ value, label }) {
         area.select();
         const ok = document.execCommand("copy");
         area.remove();
+        previous?.focus?.();
         if (!ok) throw new Error("copy");
       }
       setStatus("Copied");
@@ -248,8 +257,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
           <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
             <p className="text-sm font-medium">Your reference number</p>
             <p className="text-4xl font-bold tracking-widest text-[var(--blue-900)]">
-              <span aria-hidden="true">{draft.reference}</span>
-              <span className="sr-only">{draft.reference.split("").join(" ")}</span>
+              {draft.reference}
             </p>
             <p className="font-medium">Remark: {draft.remark}</p>
             <CopyButton value={draft.remark} label={`reference ${draft.remark}`} />
