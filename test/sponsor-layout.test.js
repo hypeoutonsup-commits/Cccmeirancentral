@@ -432,6 +432,8 @@ before(async () => {
     `,
     api: `
       export const api = (...args) => globalThis.__parishEnv.api(...args);
+      export const connectionError = () => Object.assign(new Error("Connection"), { connection: true });
+      export const runAction = (key, attempt) => attempt();
       export const timeLabel = () => "";
       export const initials = (name) => String(name || "").slice(0, 1);
     `,

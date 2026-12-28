@@ -478,10 +478,17 @@ test("a normal browser tab saves no offline packs and queues no offline work", a
   assert.deepEqual(requests, ["/daily-commit/offline?days=1"]);
 
   state.online = false;
-  await assert.rejects(daily.queueDailyCommit("member"), /Install the app to use CCC offline/);
-  await assert.rejects(game.startOfflineGame("member", {}), /Install the app to use CCC offline/);
+  await assert.rejects(daily.queueDailyCommit("member"), /only in the installed app/);
+  await assert.rejects(game.startOfflineGame("member", {}), /only in the installed app/);
   assert.equal(await game.readGamePack("member"), null);
-  await assert.rejects(openPage().loadBible(), /Install the app to use CCC offline/);
+  let loaded = false;
+  openPage().loadBible().then(() => { loaded = true; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(loaded, false, "the Bible keeps trying quietly");
+  state.online = true;
+  window.dispatchEvent(new Event("online"));
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.equal(loaded, true);
 });
 
 test("work queued by the installed app still syncs when the site is opened in a tab", async () => {
@@ -492,7 +499,7 @@ test("work queued by the installed app still syncs when the site is opened in a 
     sent = options.body.commits;
     return { results: [{ id: "c1", status: "accepted" }], status: {} };
   };
-  assert.equal(await client.daily.syncDailyCommits("member"), "1 offline commit synced");
+  assert.equal(await client.daily.syncDailyCommits("member"), "");
   assert.equal(sent.length, 1);
   assert.deepEqual(store.get("queue:member"), []);
 });

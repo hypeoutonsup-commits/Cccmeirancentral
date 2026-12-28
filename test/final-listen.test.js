@@ -14,7 +14,6 @@ import {
   nextVerse,
   splitSpeech,
 } from "../src/listen.js";
-import { setServerReachable } from "../src/offline/state.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const bible = [
@@ -94,7 +93,6 @@ beforeEach(() => {
   controllers = [];
   locks = [];
   storage = new Map();
-  setServerReachable(true);
 
   synth = new EventTarget();
   Object.assign(synth, {
@@ -138,7 +136,6 @@ beforeEach(() => {
 
 after(() => {
   for (const controller of controllers) controller.detach();
-  setServerReachable(true);
   for (const [name, descriptor] of originalGlobals) {
     if (descriptor) Object.defineProperty(globalThis, name, descriptor);
     else delete globalThis[name];
@@ -249,13 +246,13 @@ test("Every KJV verse is split into short chunks without losing text", () => {
   assert.ok(splitSpeech("a".repeat(300)).every((chunk) => chunk.length <= 140));
 });
 
-test("Offline listening uses a local English voice or shows a clear message", () => {
+test("Without a connection listening prefers a voice on the phone and never shows an offline message", () => {
   navigator.onLine = false;
-  synth.voices = [remoteEnglish, french];
+  synth.voices = [french];
   const c = create();
   c.play();
   assert.equal(c.getSnapshot().status, "stopped");
-  assert.match(c.getSnapshot().error, /offline.*no offline English voice/i);
+  assert.match(c.getSnapshot().error, /No English voice is available on this device/);
   assert.equal(synth.spoken.length, 0);
 
   synth.voices = [remoteEnglish, localEnglish];
@@ -265,18 +262,13 @@ test("Offline listening uses a local English voice or shows a clear message", ()
   c.stop();
 
   navigator.onLine = true;
-  setServerReachable(false);
   synth.voices = [remoteEnglish];
-  c.play();
-  assert.match(c.getSnapshot().error, /offline/i);
-
-  setServerReachable(true);
   c.play();
   assert.equal(synth.current.voice, remoteEnglish);
   navigator.onLine = false;
   window.dispatchEvent(new Event("offline"));
-  assert.equal(c.getSnapshot().status, "stopped");
-  assert.match(c.getSnapshot().error, /offline/i);
+  assert.equal(c.getSnapshot().status, "playing");
+  assert.equal(c.getSnapshot().error, "");
 });
 
 test("Listen reports unsupported browsers and waits for asynchronously loaded voices", async () => {

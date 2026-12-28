@@ -121,7 +121,8 @@ test("lesson quiz hides the answer, and saves the best score", async () => {
     token: "member",
     body: { session_id: started.data.session_id, token, option: 0 },
   });
-  assert.equal(again.status, 409);
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.data, answered.data);
   const progress = getDb().prepare("SELECT best_quiz_score FROM constitution_progress WHERE user_id = 'member-1' AND day = 1").get();
   assert.equal(progress.best_quiz_score, answered.data.score);
   const course = getDb().prepare("SELECT best_quiz_score, quiz_passed FROM course_progress WHERE course_key = 'constitution' AND user_id = 'member-1' AND day = 1").get();

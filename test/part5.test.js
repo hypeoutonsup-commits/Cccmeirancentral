@@ -292,7 +292,7 @@ test("manifest and service worker cache the app shell and activate updates on re
   }
   const component = fs.readFileSync(path.join(root, "src", "components", "OfflineStatus.jsx"), "utf8");
   assert.match(component, /Update available\. Tap to refresh/);
-  assert.match(component, /You are offline/);
+  assert.doesNotMatch(component, /You are offline/);
 });
 
 test("service worker never caches private data, admin pages, payments, or tokens", async () => {
@@ -486,7 +486,7 @@ test("local queue stores commits and clock changes, then syncs and clears accept
   await assert.rejects(() => client.queueDailyCommit(uid, time + 1000), /already made/);
 
   const message = await client.syncDailyCommits(uid);
-  assert.equal(message, "1 offline commit synced");
+  assert.equal(message, "", "an accepted commit syncs silently");
   assert.equal((await client.getQueue(uid)).length, 0);
   assert.equal(client.hasPending(uid), false);
 
@@ -495,7 +495,7 @@ test("local queue stores commits and clock changes, then syncs and clears accept
   const reversed = await client.queueDailyCommit(uid, now);
   assert.equal(reversed.tampered, true);
   const rejected = await client.syncDailyCommits(uid);
-  assert.match(rejected, /0 offline commits synced\. 1 rejected: The phone clock was set back\./);
+  assert.match(rejected, /A Daily Commit could not be counted because the date or time on this phone looked wrong/);
 });
 
 test("only opened lesson reading content is saved for offline reading", async () => {

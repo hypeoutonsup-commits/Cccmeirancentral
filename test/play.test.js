@@ -131,7 +131,7 @@ test("topic mix is respected", async () => {
 test("server rejects a late answer", async () => {
   await ready();
   const started = await request("POST", "/api/practice/start", { body: { guest_id: "guest-late" } });
-  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 5000).toISOString(), started.data.session_id);
+  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 10_000).toISOString(), started.data.session_id);
   const late = await request("POST", "/api/game/answer", { body: { session_id: started.data.session_id, option_index: 0, guest_id: "guest-late" } });
   assert.equal(late.status, 409);
   assert.equal(late.data.timed_out, true);
@@ -141,7 +141,7 @@ test("practice counter marks every 20th completed run", async () => {
   await ready();
   getDb().prepare("UPDATE users SET practice_runs = 19, created_at = '2020-01-01T00:00:00.000Z', first_login_at = '2020-01-01T00:00:00.000Z' WHERE id = 'member-1'").run();
   const started = await request("POST", "/api/practice/start", { token: "member", body: {} });
-  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 5000).toISOString(), started.data.session_id);
+  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 10_000).toISOString(), started.data.session_id);
   const finished = await request("POST", "/api/game/answer", { token: "member", body: { session_id: started.data.session_id, option_index: 0 } });
   assert.equal(finished.data.finished, true);
   const user = getDb().prepare("SELECT practice_runs FROM users WHERE id = 'member-1'").get();
@@ -179,7 +179,12 @@ test("contest entry window, late join, cap, and one attempt", async () => {
   const late = await request("POST", "/api/contests/play", { token: "other", body: { contest_id: live } });
   assert.equal(late.status, 200);
   const again = await request("POST", "/api/contests/play", { token: "other", body: { contest_id: live } });
-  assert.equal(again.status, 409);
+  assert.equal(again.status, 200);
+  assert.equal(again.data.session_id, late.data.session_id, "a repeated Play returns the same first question");
+  const missed = late.data.question.options.findIndex((_, index) => index !== correctIndex(late.data.session_id));
+  await request("POST", "/api/game/answer", { token: "other", body: { session_id: late.data.session_id, option_index: missed } });
+  const replay = await request("POST", "/api/contests/play", { token: "other", body: { contest_id: live } });
+  assert.equal(replay.status, 409);
 
   const capped = await makeContest({ title: "Capped", max_participants: 1 });
   const first = await request("POST", "/api/contests/enter", { token: "member", body: { contest_id: capped } });
@@ -246,25 +251,22 @@ test("bulk import reports line errors and accepts 500 questions", async () => {
   assert.ok(found.data.questions.length >= 1);
 });
 
-test("constitution lessons unlock after 24 hours and keep a streak", async () => {
+test("constitution lessons unlock when the previous lesson is finished and keep a streak", async () => {
   await ready();
   await seedWorldwide();
   const first = await request("GET", "/api/constitution", { token: "member" });
   assert.equal(first.status, 200);
   assert.equal(first.data.lessons[0].unlocked, true);
   assert.equal(first.data.lessons[1].unlocked, false);
+  const locked = await request("GET", "/api/constitution/2", { token: "member" });
+  assert.equal(locked.status, 403);
   const marked = await request("POST", "/api/constitution/read", { token: "member", body: { day: 1 } });
   assert.equal(marked.status, 200);
   assert.equal(marked.data.streak, 1);
-  const locked = await request("GET", "/api/constitution/2", { token: "member" });
-  assert.equal(locked.status, 403);
-  const past = new Date(Date.now() - 25 * 36e5).toISOString();
-  getDb().prepare("UPDATE constitution_progress SET read_at = ? WHERE user_id = 'member-1' AND day = 1").run(past);
-  getDb().prepare("UPDATE constitution_state SET last_read_at = ? WHERE user_id = 'member-1'").run(past);
-  getDb().prepare("UPDATE course_progress SET read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1' AND day = 1").run(past);
-  getDb().prepare("UPDATE course_state SET last_read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1'").run(past);
   const open = await request("GET", "/api/constitution/2", { token: "member" });
   assert.equal(open.status, 200);
+  const past = new Date(Date.now() - 25 * 36e5).toISOString();
+  getDb().prepare("UPDATE course_state SET last_read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1'").run(past);
   const second = await request("POST", "/api/constitution/read", { token: "member", body: { day: 2 } });
   assert.equal(second.status, 200);
   assert.equal(second.data.streak, 2);

@@ -17,7 +17,6 @@ const { handleApi } = await import("../api.js");
 const { getDb } = await import("../db.js");
 const { seedWorldwide } = await import("../worldwide.js");
 const { chooseQuestion, settingsMix } = await import("../game.js");
-const { passMark } = await import("../courses.js");
 
 const users = {
   member: { uid: "member-1", email: "member@example.com", name: "Member One", picture: "" },
@@ -94,8 +93,6 @@ test("Africa/Lagos calendar day opens at midnight and keeps one grace day", () =
   assert.equal(nextStreak(4, "2026-12-21T10:00:00.000Z", new Date("2026-12-24T10:00:00.000Z")), 1);
   assert.equal(nextStreak(4, "2026-12-24T08:00:00.000Z", new Date("2026-12-24T20:00:00.000Z")), 4);
   assert.equal(calendarDaysBetween("2026-12-25T00:01:00+01:00", "2026-12-24T23:59:00+01:00"), 1);
-  assert.equal(passMark(10), 7);
-  assert.equal(passMark(5), 4);
 });
 
 test("daily commit waits for the next Lagos calendar day", async () => {
@@ -155,7 +152,7 @@ test("practice mix stays near 70 percent Bible over 1000 questions", async () =>
   assert.ok(bible >= 640 && bible <= 760, `bible count ${bible}`);
 });
 
-test("clause import updates the same question and a 70 percent quiz unlocks the next lesson", async () => {
+test("clause import updates the same question and finishing the quiz unlocks the next lesson the same day", async () => {
   await seedWorldwide();
   await request("GET", "/api/me", { token: "member" });
   await request("GET", "/api/me", { token: "master" });
@@ -192,7 +189,7 @@ test("clause import updates the same question and a 70 percent quiz unlocks the 
 
   const started = await request("POST", "/api/constitution/quiz/start", { token: "member", body: { day: 1 } });
   assert.equal(started.status, 200);
-  assert.match(started.data.rule, /You need/);
+  assert.equal(started.data.rule, undefined);
   let token = started.data.question.token;
   let answered;
   for (let step = 0; step < 10; step += 1) {
@@ -206,16 +203,8 @@ test("clause import updates the same question and a 70 percent quiz unlocks the 
     if (answered.data.finished) break;
     token = answered.data.question.token;
   }
-  assert.equal(answered.data.passed, true);
-  const marked = await request("POST", "/api/constitution/read", { token: "member", body: { day: 1 } });
-  assert.equal(marked.status, 200);
-  const locked = await request("GET", "/api/constitution/2", { token: "member" });
-  assert.equal(locked.status, 403);
-  const past = new Date(Date.now() - 26 * 36e5).toISOString();
-  getDb().prepare("UPDATE course_progress SET read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1' AND day = 1").run(past);
-  getDb().prepare("UPDATE course_state SET last_read_at = ? WHERE course_key = 'constitution' AND user_id = 'member-1'").run(past);
-  if (calendarDate(past) < calendarDate(new Date())) {
-    const open = await request("GET", "/api/constitution/2", { token: "member" });
-    assert.equal(open.status, 200);
-  }
+  assert.equal(answered.data.finished, true);
+  assert.equal(answered.data.next_day, 2);
+  const open = await request("GET", "/api/constitution/2", { token: "member" });
+  assert.equal(open.status, 200);
 });

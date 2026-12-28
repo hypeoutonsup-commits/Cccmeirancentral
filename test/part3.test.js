@@ -438,6 +438,8 @@ before(async () => {
     `,
     api: `
       export const api = (...args) => globalThis.__parishEnv.api(...args);
+      export const connectionError = () => Object.assign(new Error("Connection"), { connection: true });
+      export const runAction = (key, attempt) => attempt();
       export const timeLabel = () => "";
       export const initials = (name) => String(name || "").slice(0, 1);
     `,
@@ -536,7 +538,6 @@ before(async () => {
             export const GuidelinesPage = make("GuidelinesPage");
             export const PrivacyPage = make("PrivacyPage");
             export const DeleteAccountPage = make("DeleteAccountPage");
-            export const NEEDS_INTERNET = "This page needs an internet connection.";
           `,
           loader: "js", resolveDir: root,
         }));
@@ -789,23 +790,27 @@ function memoryIndexedDb(data) {
   return { open: () => later({}, db) };
 }
 
-test("Explain works online and offline, with and without a saved explanation", async () => {
+test("Explain uses the saved explanation when the connection is lost, without any offline message", async () => {
   const originalApi = env.api;
   const originalMatchMedia = window.matchMedia;
   const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-  const offlineText = "Explanation not available yet. Connect to the internet to get it.";
   const saved = new Map([["John 3:16", { reference: "John 3:16", explanation: "Admin meaning", source: "admin", label: "admin-written", updated_at: "2026-12-01" }]]);
   let enabled = true;
   let installed = true;
   let generated = 0;
   const setOnline = (onLine) => {
     setGlobal("navigator", { onLine });
-    window.dispatchEvent(new Event("ccc-connectivity"));
+    window.dispatchEvent(new Event(onLine ? "online" : "offline"));
   };
   setGlobal("indexedDB", memoryIndexedDb(new Map()));
   window.matchMedia = (query) => ({ matches: installed && query === "(display-mode: standalone)", addEventListener() {}, removeEventListener() {} });
   env.api = async (url, options = {}) => {
-    if (navigator.onLine === false) throw Object.assign(new Error("You are offline"), { offline: true });
+    if (navigator.onLine === false) {
+      if (options.retry === false) throw Object.assign(new Error("Connection"), { connection: true });
+      return new Promise((resolve) => {
+        window.addEventListener("online", () => resolve(env.api(url, options)), { once: true });
+      });
+    }
     if (url === "/api/explanations/status") return { enabled };
     if (url.startsWith("/api/explanations/saved?")) {
       return { explanation: saved.get(new URL(url, "http://localhost").searchParams.get("reference")) || null };
@@ -846,16 +851,14 @@ test("Explain works online and offline, with and without a saved explanation", a
     await settle(r, 30);
     assert.match(r.text(), /New meaning of John 3:17/);
     r = await open("John 3:18");
-    await r.click("Explain John 3:18");
+    r.find((n) => n.type === "button" && n.props["aria-label"] === "Explain John 3:18")[0].props.onClick();
     await settle(r, 30);
-    assert.ok(r.text().includes(offlineText));
+    assert.doesNotMatch(r.text(), /offline|internet|not available/i);
 
-    // A browser tab does not use saved copies.
+    // A browser tab does not use saved copies. The request keeps trying instead.
     installed = false;
     r = await open("John 3:17");
-    await r.click("Explain John 3:17");
-    await settle(r, 30);
-    assert.ok(r.text().includes(offlineText));
+    assert.doesNotMatch(r.text(), /offline|internet|New meaning/i);
     assert.equal(generated, 1);
 
     // Without a provider the button remains only for verses that have an explanation.

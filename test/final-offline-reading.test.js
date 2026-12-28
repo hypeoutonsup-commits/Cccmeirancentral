@@ -75,7 +75,6 @@ before(async () => {
       contents: `
         export * from "./src/offline/content.js";
         export * from "./src/offline/state.js";
-        export * from "./src/offline/routes.js";
         export * from "./src/offline/storage.js";
         export { saveLesson } from "./src/offline/lessons.js";
       `,
@@ -136,12 +135,8 @@ test("offline reading saves the latest 50 items per feed and opened content with
   assert.doesNotMatch(stored, /should-not-be-saved|Private reply|\/media\/audio/);
   assert.equal(requests.some((url) => url.startsWith("/media/") || url.includes("/api/worldwide/file/")), false);
 
-  const source = fs.readFileSync(path.join(root, "src/pages/SavedContentPage.jsx"), "utf8");
-  assert.match(source, /Showing saved content, last updated/);
-  assert.match(source, /Saved content is read-only/);
-  assert.doesNotMatch(source, /method:\s*["'](POST|PUT|DELETE)|<audio|<video|<iframe/);
-  assert.equal(client.offlineRoute("/community"), "saved");
-  assert.equal(client.offlineRoute("/worldwide/about"), "saved");
+  assert.equal((await client.savedResponse("member", "/api/posts/older")).post.title, "Older opened post");
+  assert.equal(await client.savedResponse("other", "/api/posts/older"), null);
 });
 
 test("offline search covers saved content and lessons and excludes people", async () => {
@@ -155,24 +150,16 @@ test("offline search covers saved content and lessons and excludes people", asyn
   assert.equal(Object.values(other).flat().length, 0);
 });
 
-test("online-only pages and admin routes are identified while offline", () => {
-  for (const route of ["/donate", "/premium", "/contests", "/payments"]) {
-    assert.equal(client.offlineRoute(route), "online-only", route);
-  }
-  assert.equal(client.offlineRoute("/admin"), "admin");
-  assert.equal(client.offlineRoute("/admin/settings"), "admin");
-  assert.equal(client.offlineRoute("/bible"), "available");
-  const app = fs.readFileSync(path.join(root, "src/App.jsx"), "utf8");
-  assert.match(app, /Admin tools need internet/);
-  const saved = fs.readFileSync(path.join(root, "src/pages/SavedContentPage.jsx"), "utf8");
-  assert.match(saved, /This needs internet to show correct information/);
+test("Admin tools follow navigator.onLine only", () => {
   const more = fs.readFileSync(path.join(root, "src/pages/MorePage.jsx"), "utf8");
-  assert.match(more, /online && isAdmin && <Link to="\/admin"/);
+  assert.match(more, /isAdmin && <Link to="\/admin"/);
   const auth = fs.readFileSync(path.join(root, "src/context/AuthContext.jsx"), "utf8");
   assert.match(auth, /const isAdmin = online &&/);
+  const online = fs.readFileSync(path.join(root, "src/hooks/useOnline.js"), "utf8");
+  assert.doesNotMatch(online, /ping|fetch|ccc-/);
 });
 
-test("a failed server ping marks the device offline and a successful ping restores it", async () => {
+test("a failed server ping never marks the device offline", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () => {
     if (!serverUp) throw new TypeError("Failed to fetch");
@@ -181,7 +168,7 @@ test("a failed server ping marks the device offline and a successful ping restor
   try {
     serverUp = false;
     assert.equal(await client.pingServer(), false);
-    assert.equal(client.isOffline(), true);
+    assert.equal(client.isOffline(), false);
     serverUp = true;
     assert.equal(await client.pingServer(), true);
     assert.equal(client.isOffline(), false);

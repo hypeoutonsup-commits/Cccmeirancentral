@@ -175,7 +175,7 @@ test("correct answer stays hidden until a wrong or late answer", async () => {
   assertNoReveal(hit.data.question);
 
   const lateStart = await request("POST", "/api/practice/start", { body: { guest_id: "guest-late-g", guest_key: "guest-late-g" } });
-  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 5000).toISOString(), lateStart.data.session_id);
+  getDb().prepare("UPDATE game_sessions SET deadline_at = ? WHERE id = ?").run(new Date(Date.now() - 10_000).toISOString(), lateStart.data.session_id);
   const late = await request("POST", "/api/game/answer", {
     body: { session_id: lateStart.data.session_id, option_index: 0, guest_id: "guest-late-g", guest_key: "guest-late-g" },
   });
@@ -219,7 +219,8 @@ test("lesson quiz reveals the answer only after a miss", async () => {
     token: "member",
     body: { session_id: started.data.session_id, token: started.data.question.token, option: wrong },
   });
-  assert.equal(reused.status, 409);
+  assert.equal(reused.status, 200);
+  assert.deepEqual(reused.data, answered.data, "a repeated answer gets the first result and is not counted again");
 });
 
 test("public app url defaults to the current host", async () => {
