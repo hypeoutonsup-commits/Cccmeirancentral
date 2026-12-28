@@ -3,6 +3,8 @@ import { useAuth } from "../context/AuthContext";
 import { useOnline } from "../hooks/useOnline";
 import { clearOfflineContent, enableOfflineContent, refreshReading, requestPersistence, storageUsage, TOTAL_LIMIT_BYTES } from "../offline/content";
 import { downloadDailyContent } from "../offline/daily";
+import { cancelExplanationDownload, downloadExplanations, explanationUsage } from "../offline/explanations";
+import { useInstalled } from "../hooks/useInstalled";
 import { loadBible } from "../bible";
 
 function formatBytes(bytes) {
@@ -32,14 +34,18 @@ function restoreStatic() {
 export default function OfflineContent() {
   const { user } = useAuth();
   const online = useOnline();
+  const installed = useInstalled();
   const [used, setUsed] = useState(null);
+  const [explanations, setExplanations] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const uid = user?.uid;
 
   const measure = useCallback(() => {
+    if (!installed) return;
     storageUsage().then(setUsed).catch(() => setUsed(null));
-  }, []);
+    explanationUsage().then(setExplanations).catch(() => setExplanations(null));
+  }, [installed]);
 
   useEffect(() => {
     measure();
@@ -60,6 +66,9 @@ export default function OfflineContent() {
       ];
       if (uid) {
         tasks.push(downloadDailyContent(uid));
+        tasks.push(downloadExplanations(uid, { force: true }).then((result) => {
+          if (result.failed) throw new Error("partial");
+        }));
         tasks.push(refreshReading(uid, { manual: true }).then((result) => {
           if (result?.failed) throw new Error("partial");
         }));
@@ -81,6 +90,7 @@ export default function OfflineContent() {
     if (busy) return;
     setBusy(true);
     try {
+      cancelExplanationDownload();
       await clearOfflineContent(uid);
       setMessage("Offline content cleared. Unsynced Daily Commits and Practice progress are kept. Tap Refresh offline content now to download content again.");
     } catch {
@@ -91,12 +101,28 @@ export default function OfflineContent() {
     }
   };
 
+  if (!installed) {
+    return (
+      <section className="card space-y-2 p-4" aria-labelledby="offline-content-heading">
+        <h2 id="offline-content-heading" className="font-semibold">Offline content</h2>
+        <p className="text-sm">
+          Offline content is saved only in the installed app. Install the app, open it from your home screen while you are online, and sign in to download it.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className="card space-y-3 p-4" aria-labelledby="offline-content-heading">
       <h2 id="offline-content-heading" className="font-semibold">Offline content</h2>
       <p className="text-sm">
         Storage used: {used === null ? "Calculating…" : formatBytes(used)} of {formatBytes(TOTAL_LIMIT_BYTES)}
       </p>
+      {explanations && (
+        <p className="text-sm">
+          Bible explanations saved: {explanations.count.toLocaleString()} ({formatBytes(explanations.bytes)})
+        </p>
+      )}
       <div className="flex flex-col gap-2 sm:flex-row">
         <button type="button" className="btn-primary min-h-11" disabled={busy || !online} onClick={refresh}>Refresh offline content now</button>
         <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={clear}>Clear offline content</button>

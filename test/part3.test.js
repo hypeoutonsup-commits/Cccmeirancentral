@@ -473,6 +473,7 @@ before(async () => {
         export { default as HomePage } from "./src/pages/HomePage.jsx";
         export { default as HymnsPage } from "./src/components/HymnsPage.jsx";
         export { default as GlobalSearch } from "./src/components/GlobalSearch.jsx";
+        export { default as ExplainVerse } from "./src/components/ExplainVerse.jsx";
         export { default as DailyCommitPage } from "./src/pages/DailyCommitPage.jsx";
         export { default as BiblePage } from "./src/pages/BiblePage.jsx";
         export { default as ManualPayment } from "./src/components/ManualPayment.jsx";
@@ -690,6 +691,191 @@ test("Bible references parse common abbreviations and open the existing reader",
   assert.match(r.text(), /King James Version/);
   const selected = r.find((n) => n.props["aria-current"] === "true").map((n) => n.props["data-verse"]);
   assert.deepEqual(selected, [4, 5, 6]);
+});
+
+test("tapping a verse reads only that verse and shows Explain beside it, and Play reads on", async () => {
+  const synth = new EventTarget();
+  Object.assign(synth, {
+    spoken: [], speaking: false, pending: false, paused: false,
+    getVoices: () => [{ lang: "en-US", localService: true, default: true }],
+    speak(utterance) { this.spoken.push(utterance); this.speaking = true; },
+    cancel() { this.speaking = false; },
+    resume() {},
+  });
+  const finishVerse = () => { synth.speaking = false; synth.spoken.at(-1).onend(); };
+  window.speechSynthesis = synth;
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  const originalApi = env.api;
+  const asked = [];
+  env.api = async (url, options = {}) => {
+    if (url === "/api/explanations/status") return { enabled: true };
+    if (url === "/api/explanations") {
+      asked.push(options.body.reference);
+      return { reference: options.body.reference, explanation: "Saved meaning", source: "ai", label: "AI-generated" };
+    }
+    return originalApi(url, options);
+  };
+  try {
+    env.pathname = "/bible";
+    env.params = new URLSearchParams("book=Psalms&chapter=117");
+    const r = mount(h(ui.BiblePage));
+    await settle(r, 100);
+    const explain = () => r.find((n) => n.type === "button" && String(n.props["aria-label"]).startsWith("Explain "));
+    assert.equal(explain().length, 0, "Explain appears only for a chosen verse");
+
+    await r.click("Listen to Psalm 117:2 only");
+    await settle(r, 50);
+    assert.equal(synth.spoken.length, 1);
+    assert.match(synth.spoken[0].text, /^For his merciful kindness/);
+    assert.equal(explain().length, 1);
+    assert.equal(explain()[0].props["aria-label"], "Explain Psalm 117:2");
+    const verse = r.find((n) => n.props["data-verse"] === 2)[0];
+    let beside = false;
+    walk([verse], (n) => { if (n.props?.["aria-label"] === "Explain Psalm 117:2") beside = true; });
+    assert.equal(beside, true);
+
+    finishVerse();
+    await settle(r, 50);
+    assert.equal(synth.spoken.length, 1, "reading stops after one verse");
+
+    await r.click("Explain Psalm 117:2");
+    await settle(r, 50);
+    assert.deepEqual(asked, ["Psalm 117:2"]);
+    assert.match(r.text(), /Saved meaning/);
+
+    // No verse is chosen: Play reads the whole chapter and goes on to Psalm 118.
+    r.unmount();
+    env.params = new URLSearchParams("book=Psalms&chapter=117");
+    synth.spoken.length = 0;
+    const page = mount(h(ui.BiblePage));
+    await settle(page, 100);
+    await page.click("Play reading");
+    await settle(page, 20);
+    assert.match(synth.spoken[0].text, /^O praise the LORD/);
+    finishVerse();
+    await settle(page, 20);
+    assert.deepEqual(page.find((n) => n.props["aria-current"] === "true").map((n) => n.props["data-verse"]), [2]);
+    finishVerse();
+    await settle(page, 20);
+    assert.match(page.text(), /Psalm 118/);
+    assert.match(synth.spoken.at(-1).text, /^O give thanks unto the LORD/);
+    page.unmount();
+  } finally {
+    env.api = originalApi;
+    delete window.speechSynthesis;
+    delete window.SpeechSynthesisUtterance;
+  }
+});
+
+// The few IndexedDB features that saved explanations use.
+function memoryIndexedDb(data) {
+  const later = (request, value) => {
+    queueMicrotask(() => { request.result = value; request.onsuccess?.(); });
+    return request;
+  };
+  const db = {
+    transaction() {
+      const tx = {
+        objectStore: () => ({
+          get: (key) => later({}, structuredClone(data.get(key))),
+          put: (value, key) => { data.set(key, structuredClone(value)); return later({}, key); },
+        }),
+        abort() {},
+      };
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+  return { open: () => later({}, db) };
+}
+
+test("Explain works online and offline, with and without a saved explanation", async () => {
+  const originalApi = env.api;
+  const originalMatchMedia = window.matchMedia;
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const offlineText = "Explanation not available yet. Connect to the internet to get it.";
+  const saved = new Map([["John 3:16", { reference: "John 3:16", explanation: "Admin meaning", source: "admin", label: "admin-written", updated_at: "2026-12-01" }]]);
+  let enabled = true;
+  let installed = true;
+  let generated = 0;
+  const setOnline = (onLine) => {
+    setGlobal("navigator", { onLine });
+    window.dispatchEvent(new Event("ccc-connectivity"));
+  };
+  setGlobal("indexedDB", memoryIndexedDb(new Map()));
+  window.matchMedia = (query) => ({ matches: installed && query === "(display-mode: standalone)", addEventListener() {}, removeEventListener() {} });
+  env.api = async (url, options = {}) => {
+    if (navigator.onLine === false) throw Object.assign(new Error("You are offline"), { offline: true });
+    if (url === "/api/explanations/status") return { enabled };
+    if (url.startsWith("/api/explanations/saved?")) {
+      return { explanation: saved.get(new URL(url, "http://localhost").searchParams.get("reference")) || null };
+    }
+    if (url === "/api/explanations") {
+      const { reference } = options.body;
+      if (!saved.has(reference)) {
+        generated += 1;
+        saved.set(reference, { reference, explanation: `New meaning of ${reference}`, source: "ai", label: "AI-generated", updated_at: "2026-12-02" });
+      }
+      return saved.get(reference);
+    }
+    return originalApi(url, options);
+  };
+  const open = async (reference) => {
+    const r = mount(h(ui.ExplainVerse, { reference }));
+    await settle(r, 30);
+    return r;
+  };
+  try {
+    setOnline(true);
+    let r = await open("John 3:16");
+    await r.click("Explain John 3:16");
+    await settle(r, 30);
+    assert.match(r.text(), /admin-written/);
+    assert.match(r.text(), /Admin meaning/);
+    assert.equal(generated, 0, "a saved explanation is shown without generating another");
+
+    r = await open("John 3:17");
+    await r.click("Explain John 3:17");
+    await settle(r, 30);
+    assert.match(r.text(), /New meaning of John 3:17/);
+    assert.equal(generated, 1);
+
+    setOnline(false);
+    r = await open("John 3:17");
+    await r.click("Explain John 3:17");
+    await settle(r, 30);
+    assert.match(r.text(), /New meaning of John 3:17/);
+    r = await open("John 3:18");
+    await r.click("Explain John 3:18");
+    await settle(r, 30);
+    assert.ok(r.text().includes(offlineText));
+
+    // A browser tab does not use saved copies.
+    installed = false;
+    r = await open("John 3:17");
+    await r.click("Explain John 3:17");
+    await settle(r, 30);
+    assert.ok(r.text().includes(offlineText));
+    assert.equal(generated, 1);
+
+    // Without a provider the button remains only for verses that have an explanation.
+    enabled = false;
+    setOnline(true);
+    r = await open("John 3:19");
+    await settle(r, 50);
+    assert.equal(r.find((n) => n.type === "button").length, 0);
+    r = await open("John 3:16");
+    await settle(r, 50);
+    await r.click("Explain John 3:16");
+    await settle(r, 30);
+    assert.match(r.text(), /Admin meaning/);
+    r.unmount();
+  } finally {
+    env.api = originalApi;
+    window.matchMedia = originalMatchMedia;
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    delete globalThis.indexedDB;
+  }
 });
 
 test("global search shows a Bible group and a Bible filter chip", async () => {

@@ -1,15 +1,18 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { applyUpdate, canInstall, promptInstall, updateAvailable } from "../offline/pwa";
+import { applyUpdate, updateAvailable } from "../offline/pwa";
 import { downloadDailyContent, syncDailyCommits } from "../offline/daily";
 import { getQueue } from "../offline/daily";
 import { isOffline, observeClock, resetClock } from "../offline/state";
 import { loadBible } from "../bible";
 import { useOnline } from "../hooks/useOnline";
+import { useInstalled } from "../hooks/useInstalled";
 import { offlineContentPaused, refreshReading } from "../offline/content";
+import { downloadExplanations } from "../offline/explanations";
+import { InstallBanner, InstallButton } from "./InstallOffline";
 
-export { useOnline };
+export { InstallButton, useOnline };
 
 export function OfflinePage({ feature = "" }) {
   return (
@@ -31,21 +34,10 @@ export function OfflinePage({ feature = "" }) {
   );
 }
 
-export function InstallButton() {
-  const [available, setAvailable] = useState(() => canInstall());
-  useEffect(() => {
-    const update = () => setAvailable(canInstall());
-    window.addEventListener("ccc-pwa", update);
-    update();
-    return () => window.removeEventListener("ccc-pwa", update);
-  }, []);
-  if (!available) return null;
-  return <button type="button" className="btn-primary w-full min-h-11" onClick={() => promptInstall().catch(() => {})}>Install app</button>;
-}
-
 export default function OfflineStatus() {
   const { user } = useAuth();
   const online = useOnline();
+  const installed = useInstalled();
   const [update, setUpdate] = useState(() => updateAvailable());
   const [result, setResult] = useState("");
   const [clockWrong, setClockWrong] = useState(false);
@@ -98,11 +90,13 @@ export default function OfflineStatus() {
         } catch {
           // Offline storage may be unavailable.
         }
-        if (!offlineContentPaused(uid)) {
+        if (!installed) {
+          await downloadDailyContent(uid).catch(() => {});
+        } else if (!offlineContentPaused(uid)) {
           await Promise.allSettled([downloadDailyContent(uid), loadBible()]);
           if (!cancelled && !isOffline() && Date.now() - lastReadingRefresh >= 15 * 60 * 1000) {
             lastReadingRefresh = Date.now();
-            refreshReading(uid).catch(() => {});
+            refreshReading(uid).then(() => downloadExplanations(uid)).catch(() => {});
           }
         }
       } finally {
@@ -130,13 +124,14 @@ export default function OfflineStatus() {
       window.clearInterval(clockTimer);
       window.clearInterval(refreshTimer);
     };
-  }, [uid]);
+  }, [uid, installed]);
 
   return (
     <div className="px-4">
       <div role="status" aria-live="polite" aria-atomic="true">
-        {!online && <p className="mt-3 rounded-xl bg-[var(--blue-50)] p-3 text-sm text-[var(--blue-900)]">You are offline. The Bible, Daily Commit, and saved lessons are still available.</p>}
+        {!online && installed && <p className="mt-3 rounded-xl bg-[var(--blue-50)] p-3 text-sm text-[var(--blue-900)]">You are offline. The Bible, Daily Commit, and saved lessons are still available.</p>}
       </div>
+      {!online && !installed && <InstallBanner />}
       <div role="status" aria-live="polite" aria-atomic="true">
         {result && (
           <div className="mt-3 flex items-start justify-between gap-2 rounded-xl bg-[var(--blue-50)] p-3 text-sm text-[var(--blue-900)]">

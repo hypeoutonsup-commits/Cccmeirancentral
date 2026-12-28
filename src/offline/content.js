@@ -1,6 +1,7 @@
 import { api } from "../apiClient";
 import { listData, readData, removeData, updateData, writeData } from "./storage";
 import { emit, isOffline } from "./state";
+import { isInstalled } from "./installed";
 import { savedLessons } from "./lessons";
 import { CELESTIAL_ABOUT_LINKS } from "../../celestial-about.js";
 
@@ -99,7 +100,7 @@ export function feedFor(category) {
 }
 
 export async function captureReading(uid, path, method, data) {
-  if (!uid || method !== "GET" || !data || typeof indexedDB === "undefined") return;
+  if (!uid || method !== "GET" || !data || typeof indexedDB === "undefined" || !isInstalled()) return;
   if (paused(uid)) return;
   const url = new URL(path, "http://localhost");
   const p = url.pathname;
@@ -150,7 +151,7 @@ export async function captureReading(uid, path, method, data) {
 }
 
 export async function readReading(uid, name) {
-  if (!uid) return null;
+  if (!uid || !isInstalled()) return null;
   return readData(prefix(uid) + name, null);
 }
 
@@ -186,7 +187,7 @@ export async function requestPersistence() {
 const refreshing = new Map();
 
 export function refreshReading(uid, { manual = false } = {}) {
-  if (!uid || isOffline()) return Promise.resolve({ failed: 0 });
+  if (!uid || isOffline() || !isInstalled()) return Promise.resolve({ failed: 0 });
   if (refreshing.has(uid)) return refreshing.get(uid);
   if (manual) setPaused(uid, false);
   if (paused(uid)) return Promise.resolve({ failed: 0 });
@@ -286,6 +287,7 @@ export async function clearOfflineContent(uid) {
     key.startsWith("reading:") ||
     key.startsWith("lessons:") ||
     key.startsWith("game-pack:") ||
+    key.startsWith("explanations:") ||
     key === "daily-content"
   );
   if (typeof caches !== "undefined") {
@@ -298,7 +300,7 @@ export async function clearOfflineContent(uid) {
           if (path === "/index.html" || path.startsWith("/assets/")) continue;
           await cache.delete(request);
         }
-      } else if (name === "ccc-kjv-v1") {
+      } else if (name === "ccc-bible" || name === "ccc-kjv-v1") {
         await caches.delete(name);
       }
     }
@@ -368,7 +370,7 @@ function excerpt(text, query) {
 export async function searchSavedContent(uid, raw) {
   const groups = { posts: [], hymns: [], messages: [], lessons: [], people: [] };
   const query = String(raw || "").trim();
-  if (!uid || !query) return groups;
+  if (!uid || !query || !isInstalled()) return groups;
   const q = query.toLowerCase();
   const seen = new Set();
   const add = (group, id, title, body, link) => {

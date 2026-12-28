@@ -135,6 +135,8 @@ before(async () => {
     listeners: new Set(),
   };
   globalThis.window = new EventTarget();
+  // Offline features work only in the installed app.
+  window.matchMedia = (query) => ({ matches: query === "(display-mode: standalone)" });
   window.setInterval = setInterval;
   window.clearInterval = clearInterval;
   globalThis.localStorage = {

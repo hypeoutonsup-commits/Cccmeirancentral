@@ -9,6 +9,7 @@ import { MediaBlock } from "./SharedPlayer";
 import YouTubePost from "./YouTubePost";
 import { bibleQueryReady, loadBible, parseBibleReference, searchBible } from "../bible";
 import { isOffline } from "../offline/state";
+import { INSTALL_MESSAGE, isInstalled } from "../offline/installed";
 import { searchSavedContent } from "../offline/content";
 
 const GROUPS = [
@@ -267,7 +268,9 @@ export default function GlobalSearch() {
               </div>
               {data?.offline && (
                 <p className="mt-3 text-sm global-search-muted">
-                  You are offline. Search covers saved content, the Bible, and saved lessons. People search needs an internet connection.
+                  {isInstalled()
+                    ? "You are offline. Search covers saved content, the Bible, and saved lessons. People search needs an internet connection."
+                    : `You are offline. ${INSTALL_MESSAGE}.`}
                 </p>
               )}
               <p className="mt-3 text-sm global-search-muted" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>

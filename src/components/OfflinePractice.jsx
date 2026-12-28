@@ -11,8 +11,11 @@ import {
 } from "../offline/game";
 import { isOffline } from "../offline/state";
 import { formatBytes } from "../offline/gameRules";
+import { useInstalled } from "../hooks/useInstalled";
+import InstallOffline from "./InstallOffline";
 
 export default function OfflinePractice({ uid = null, online }) {
+  const installed = useInstalled();
   const [pack, setPack] = useState(null);
   const [progress, setProgress] = useState(null);
   const [pending, setPending] = useState(0);
@@ -251,11 +254,12 @@ export default function OfflinePractice({ uid = null, online }) {
     if (run?.status !== "finished") setShowScore(false);
   }, [run?.id, run?.status]);
 
+  if (!installed && !online) return <InstallOffline />;
   if (!loaded) return online ? null : <p className="px-4 text-center" role="status">Loading offline practice</p>;
 
   if (!visible || !run) {
     if (online) {
-      if (!run) {
+      if (!run || !installed) {
         return pending || progress?.message ? (
           <div className="mt-4 text-sm" role="status">
             {pending > 0 ? `${pending} offline practice ${pending === 1 ? "entry is" : "entries are"} waiting to sync.` : progress.message}

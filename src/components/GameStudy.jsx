@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../apiClient";
 import { readGamePack } from "../offline/game";
+import { useInstalled } from "../hooks/useInstalled";
+import InstallOffline from "./InstallOffline";
 import { filterStudy, formatBytes, TOPIC_LABELS } from "../offline/gameRules";
 
 const PAGE_SIZE = 20;
 
 export default function GameStudy({ uid = null, online }) {
+  const installed = useInstalled();
   const [content, setContent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -16,45 +19,45 @@ export default function GameStudy({ uid = null, online }) {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      let saved = null;
-      try {
-        saved = await readGamePack(uid);
-      } catch {
-        // Online Study can still load from the server.
-      }
-      if (cancelled) return;
-      if (saved) {
-        setContent(saved);
-        setLoading(false);
-      }
       if (online) {
         try {
           const data = await api("/api/game/study");
-          if (!cancelled) {
-            setContent({ ...data, compressed_bytes: saved?.compressed_bytes });
-            setError("");
-          }
+          if (cancelled) return;
+          setContent(data);
+          setError("");
+          setLoading(false);
+          return;
         } catch {
-          if (!cancelled && !saved) setError("Could not load Study questions. Connect to the internet and try again.");
+          // The saved pack is used below when the server cannot be reached.
         }
-      } else if (!saved) {
+      }
+      const saved = await readGamePack(uid).catch(() => null);
+      if (cancelled) return;
+      if (saved) {
+        setContent(saved);
+        setError("");
+      } else if (online) {
+        setError("Could not load Study questions. Connect to the internet and try again.");
+      } else if (installed) {
         setError("No Study questions are saved yet. Connect to the internet once to download them.");
       }
       if (!cancelled) setLoading(false);
     }
     load();
-    const changed = () => { load(); };
+    const changed = () => { if (!online) load(); };
     window.addEventListener("ccc-game-pack", changed);
     return () => {
       cancelled = true;
       window.removeEventListener("ccc-game-pack", changed);
     };
-  }, [uid, online]);
+  }, [uid, online, installed]);
 
   const filtered = useMemo(() => filterStudy(content, topic, search), [content, topic, search]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+
+  if (!online && !installed && !content) return <InstallOffline />;
 
   return (
     <section className="space-y-4 px-4" aria-labelledby="study-title">

@@ -4,6 +4,8 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { useOnline } from "../components/OfflineStatus";
 import { removeSavedLesson, saveLesson, savedLessons } from "../offline/lessons";
+import { isInstalled } from "../offline/installed";
+import InstallOffline from "../components/InstallOffline";
 import { SavedLabel } from "./SavedContentPage";
 
 function OfflineLessons({ course, title }) {
@@ -74,6 +76,7 @@ function OfflineLessons({ course, title }) {
 
 export default function ConstitutionPage({ course = "constitution" }) {
   const online = useOnline();
+  if (!online && !isInstalled()) return <InstallOffline />;
   if (!online) {
     return <OfflineLessons course={course} title={course === "constitution" ? "Constitution lessons" : "Order of Service lessons"} />;
   }

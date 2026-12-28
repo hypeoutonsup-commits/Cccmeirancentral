@@ -1,14 +1,15 @@
 import { readData, removeData, updateData } from "./storage";
+import { isInstalled } from "./installed";
 
 const keyFor = (uid, course) => `lessons:${uid}:${course}`;
 
 export async function savedLessons(uid, course) {
-  if (!uid) return [];
+  if (!uid || !isInstalled()) return [];
   return readData(keyFor(uid, course), []);
 }
 
 export async function saveLesson(uid, course, lesson) {
-  if (!uid || !lesson) return;
+  if (!uid || !lesson || !isInstalled()) return;
   try {
     if (localStorage.getItem(`ccc-offline-cleared-${uid}`) === "1") return;
   } catch {

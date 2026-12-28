@@ -84,7 +84,7 @@ function memoryCaches() {
 }
 
 const bibleUrl = fs.readdirSync(path.join(root, "public")).find((name) => /^kjv-.*\.json\.gz$/.test(name));
-const publicFiles = ["/index.html", "/assets/app.js", "/manifest.webmanifest", "/icon-192.png", `/${bibleUrl}`];
+const publicFiles = ["/index.html", "/assets/app.js", "/manifest.webmanifest", "/icon-192.png"];
 
 function worker(caches, version = "one") {
   const listeners = new Map();
@@ -209,6 +209,8 @@ before(async () => {
     removeItem: (key) => local.delete(key),
   };
   globalThis.window = new EventTarget();
+  // Offline features work only in the installed app.
+  window.matchMedia = (query) => ({ matches: query === "(display-mode: standalone)" });
   globalThis.__part5Api = async (url, options = {}) => {
     const result = await request(options.method || "GET", url, { body: options.body, pending: local.get("ccc-pending-member") === "1" });
     if (result.status >= 400) throw new Error(result.data.error);
@@ -325,6 +327,7 @@ test("Bible search works offline from the cached KJV", async () => {
   const sw = worker(caches, "bible");
   await sw.dispatch("install");
   await sw.dispatch("activate");
+  await (await caches.open("ccc-bible")).put(`/${bibleUrl}`, await sw.fetchFile(`/${bibleUrl}`));
   sw.state.offline = true;
   const originalFetch = globalThis.fetch;
   globalThis.caches = caches;

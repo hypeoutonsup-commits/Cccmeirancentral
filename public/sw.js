@@ -5,6 +5,23 @@ const ENABLED = !VERSION.startsWith("__CCC_");
 const PREFIX = "ccc-shell-";
 const CACHE = PREFIX + VERSION;
 const ALLOWED = new Set(PRECACHE);
+const BIBLE_CACHE = "ccc-bible";
+const BIBLE_FILE = /^\/kjv-[a-f0-9]+\.json\.gz$/;
+
+// Earlier versions kept the Bible with the app files. Keep that copy for the installed app.
+async function keepSavedBible(names) {
+  if ((await caches.keys()).includes(BIBLE_CACHE)) return;
+  for (const name of names) {
+    const cache = await caches.open(name);
+    for (const request of await cache.keys()) {
+      const path = new URL(typeof request === "string" ? request : request.url).pathname;
+      if (!BIBLE_FILE.test(path)) continue;
+      const target = await caches.open(BIBLE_CACHE);
+      await target.put(path, await cache.match(request));
+      return;
+    }
+  }
+}
 
 self.addEventListener("install", (event) => {
   if (!ENABLED) {
@@ -16,7 +33,7 @@ self.addEventListener("install", (event) => {
     for (const file of PRECACHE) {
       let response = null;
       // Reuse unchanged hashed files from an earlier version to save data.
-      if (file.startsWith("/assets/") || /^\/kjv-[a-f0-9]+\.json\.gz$/.test(file)) {
+      if (file.startsWith("/assets/")) {
         response = await caches.match(file);
       }
       if (!response) {
@@ -37,10 +54,10 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     if (ENABLED) {
-      const keys = await caches.keys();
-      await Promise.all(keys
-        .filter((name) => (name.startsWith(PREFIX) && name !== CACHE) || name === "ccc-kjv-v1")
-        .map((name) => caches.delete(name)));
+      const old = (await caches.keys())
+        .filter((name) => (name.startsWith(PREFIX) && name !== CACHE) || name === "ccc-kjv-v1");
+      if (old.length) await keepSavedBible(old).catch(() => {});
+      await Promise.all(old.map((name) => caches.delete(name)));
     }
     await self.clients.claim();
   })());

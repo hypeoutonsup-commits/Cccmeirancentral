@@ -1,7 +1,9 @@
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase/config";
 import { readData, removeData, updateData, updateMany, writeData } from "./storage";
-import { emit, isOffline, offlineHeaders, uniqueId } from "./state";
+import { offlineRequest } from "./request";
+import { emit, isOffline, uniqueId } from "./state";
+import { isInstalled, requireInstalled } from "./installed";
 import { answerOfflineRun, createOfflineRun } from "./gameRules";
 
 const owner = (uid) => (uid ? `member:${encodeURIComponent(uid)}` : "guest");
@@ -22,30 +24,6 @@ function emptyProgress() {
 const generations = new Map();
 const generation = (uid) => generations.get(owner(uid)) || 0;
 
-async function request(path, uid, { method = "GET", body } = {}) {
-  if (isOffline()) throw Object.assign(new Error("You are offline"), { offline: true });
-  const user = auth.currentUser;
-  if ((user?.uid || null) !== (uid || null)) throw new Error("The signed-in account changed");
-  const headers = {};
-  if (user) {
-    headers.authorization = `Bearer ${await user.getIdToken()}`;
-    Object.assign(headers, offlineHeaders(user.uid));
-  }
-  if (body !== undefined) headers["content-type"] = "application/json";
-  if ((auth.currentUser?.uid || null) !== (uid || null)) throw new Error("The signed-in account changed");
-  const response = await fetch(path, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error || "Request failed"), { status: response.status, data });
-  }
-  return response;
-}
-
 export async function decodeGamePack(bytes) {
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
   return JSON.parse(await new Response(stream).text());
@@ -60,12 +38,13 @@ const refreshing = new Map();
 export function refreshGamePack(uid) {
   const id = normalizeUid(uid);
   const key = owner(id);
+  if (!isInstalled()) return Promise.resolve(null);
   if (isOffline()) return readGamePack(id).catch(() => null);
   if (refreshing.has(key)) return refreshing.get(key);
   const started = generation(id);
   const task = (async () => {
     try {
-      const response = await request("/api/game/offline-pack", id);
+      const response = await offlineRequest("/api/game/offline-pack", id);
       const bytes = new Uint8Array(await response.arrayBuffer());
       const pack = await decodeGamePack(bytes);
       if (!validPack(pack)) throw new Error("The downloaded game pack is invalid");
@@ -95,6 +74,7 @@ export function refreshGamePack(uid) {
 
 export async function readGamePack(uid) {
   const id = uid || null;
+  if (!isInstalled()) return null;
   const saved = await readData(packKey(id));
   if (!saved?.compressed) return null;
   try {
@@ -142,6 +122,7 @@ function recordServed(progress, run, now) {
 
 export async function startOfflineGame(uid, pack) {
   const id = uid || null;
+  requireInstalled();
   if (!pack) throw new Error("Connect to the internet once to download offline questions.");
   const pk = progressKey(id);
   const qk = queueKey(id);
@@ -174,6 +155,7 @@ export async function submitOfflineAnswer(uid, pack, runId, questionId, optionIn
   const id = uid || null;
   const pk = progressKey(id);
   const qk = queueKey(id);
+  requireInstalled();
   const started = generation(id);
   const now = Date.now();
   let output;
@@ -295,7 +277,7 @@ async function runSync(uid) {
       levels += count;
       if (levels >= 100) break;
     }
-    const response = await request("/api/game/offline-sync", uid, {
+    const response = await offlineRequest("/api/game/offline-sync", uid, {
       method: "POST",
       body: { user_id: uid, runs: batch },
     });

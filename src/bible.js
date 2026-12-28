@@ -1,3 +1,6 @@
+import { INSTALL_MESSAGE, isInstalled } from "./offline/installed.js";
+import { isOffline } from "./offline/state.js";
+
 export const BIBLE_BOOKS = [
   ["Genesis", "gen ge gn"],
   ["Exodus", "ex exod exo"],
@@ -68,6 +71,7 @@ export const BIBLE_BOOKS = [
 ];
 
 export const BIBLE_URL = "/kjv-c607da40c0.json.gz";
+export const BIBLE_CACHE = "ccc-bible";
 
 function keyOf(value) {
   return String(value || "")
@@ -229,21 +233,27 @@ function searchWords(bible, query) {
 
 let loading = null;
 
+/**
+ * Loads the KJV. The installed app keeps a copy for offline use. The file name contains a hash of
+ * its text, so the saved copy is always identical to the live one.
+ */
 export function loadBible() {
   if (!loading) {
     loading = (async () => {
       let cache = null;
       let response = null;
+      const installed = isInstalled();
+      if (!installed && isOffline()) throw new Error(`${INSTALL_MESSAGE}.`);
       try {
-        if (typeof caches !== "undefined") {
-          const names = await caches.keys();
-          const shell = names.filter((name) => name.startsWith("ccc-shell-"));
-          for (const name of [...shell, ...names.filter((name) => name === "ccc-kjv-v1")]) {
-            const current = await caches.open(name);
-            response = await current.match(BIBLE_URL);
-            if (response) break;
+        if (installed && typeof caches !== "undefined") {
+          cache = await caches.open(BIBLE_CACHE);
+          response = await cache.match(BIBLE_URL);
+          if (response) {
+            cache = null;
+          } else {
+            // A copy saved by an earlier version of the app.
+            response = await caches.match(BIBLE_URL);
           }
-          if (!response) cache = await caches.open(shell[shell.length - 1] || "ccc-kjv-v1");
         }
       } catch {
         cache = null;
@@ -251,12 +261,12 @@ export function loadBible() {
       if (!response) {
         response = await fetch(BIBLE_URL);
         if (!response.ok) throw new Error("Could not load the Bible. Try again.");
-        if (cache) {
-          try {
-            await cache.put(BIBLE_URL, response.clone());
-          } catch {
-            // The Bible still works for this session if browser storage is full.
-          }
+      }
+      if (cache) {
+        try {
+          await cache.put(BIBLE_URL, response.clone());
+        } catch {
+          // The Bible still works for this session if browser storage is full.
         }
       }
       const bytes = new Uint8Array(await response.arrayBuffer());

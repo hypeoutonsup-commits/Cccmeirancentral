@@ -7,6 +7,11 @@ import { useOnline } from "../components/OfflineStatus";
 import OfflinePractice from "../components/OfflinePractice";
 import GameStudy from "../components/GameStudy";
 import { isOffline } from "../offline/state";
+import { INSTALL_MESSAGE, isInstalled } from "../offline/installed";
+
+function offlinePracticeMessage() {
+  return isInstalled() ? "You are offline. Start offline practice to continue." : `You are offline. ${INSTALL_MESSAGE}.`;
+}
 
 function guestId() {
   let id = localStorage.getItem("ccc-guest-id");
@@ -184,7 +189,7 @@ export default function GamePage() {
   const answer = async (optionIndex) => {
     if (!session || answering.current) return;
     if (isOffline()) {
-      setNotice(session.mode === "contest" ? "Contests need internet" : "You are offline. Start offline practice to continue.");
+      setNotice(session.mode === "contest" ? "Contests need internet" : offlinePracticeMessage());
       return;
     }
     answering.current = true;
@@ -232,7 +237,7 @@ export default function GamePage() {
     } catch (error) {
       if (error.offline) {
         setSession(null);
-        setNotice("You are offline. Start offline practice to continue.");
+        setNotice(offlinePracticeMessage());
         return;
       }
       throw error;

@@ -35,6 +35,8 @@ import MemberPage from "./pages/MemberPage";
 import BecomeSponsorPage from "./pages/BecomeSponsorPage";
 import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
 import OfflineStatus, { OfflinePage, useOnline } from "./components/OfflineStatus";
+import InstallOffline from "./components/InstallOffline";
+import { useInstalled } from "./hooks/useInstalled";
 import SavedContentPage from "./pages/SavedContentPage";
 import { NEEDS_INTERNET, offlineRoute } from "./offline/routes";
 
@@ -88,6 +90,7 @@ function Shell() {
   const { user, me, loading } = useAuth();
   const sponsors = useSponsors();
   const online = useOnline();
+  const installed = useInstalled();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
@@ -150,7 +153,7 @@ function Shell() {
     return (
       <div className="app-shell">
         <main id="main" className="app-content">
-          <OfflinePage />
+          {installed ? <OfflinePage /> : <InstallOffline standalone />}
         </main>
       </div>
     );
@@ -217,6 +220,8 @@ function Shell() {
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
+          ) : !online && !installed && !["/bible", "/daily", "/game", "/more"].includes(location.pathname.replace(/\/+$/, "")) ? (
+            <InstallOffline />
           ) : !online && offlineRoute(location.pathname) === "admin" ? (
             <section className="mx-auto w-full max-w-[720px] px-4 py-6">
               <div className="card space-y-3 p-5">

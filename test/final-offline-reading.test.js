@@ -30,6 +30,8 @@ const posts = (prefix, count, category = "general") => Array.from({ length: coun
 before(async () => {
   globalThis.indexedDB = {};
   globalThis.window = new EventTarget();
+  // Offline features work only in the installed app.
+  window.matchMedia = (query) => ({ matches: query === "(display-mode: standalone)" });
   globalThis.localStorage = {
     getItem: (key) => local.has(key) ? local.get(key) : null,
     setItem: (key, value) => local.set(key, String(value)),

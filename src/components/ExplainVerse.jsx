@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { isOffline } from "../offline/state";
+import { readSavedExplanation, rememberExplanation } from "../offline/explanations";
 import { useOnline } from "./OfflineStatus";
 
-const OFFLINE_MESSAGE = "Explanations need internet. The Bible text is still available.";
+const OFFLINE_MESSAGE = "Explanation not available yet. Connect to the internet to get it.";
+const REPORT_OFFLINE_MESSAGE = "Connect to the internet to report this explanation.";
 const STATUS_KEY = "ccc-explanations-enabled";
 const listeners = new Set();
 let statusRequest = null;
@@ -54,6 +56,22 @@ function useAvailability(uid, online) {
   return enabled;
 }
 
+// Without an AI provider, Explain is still useful for verses that already have a saved explanation.
+function useHasSaved(reference, uid, online, needed) {
+  const [found, setFound] = useState(false);
+  useEffect(() => {
+    if (!needed || !uid) return undefined;
+    let cancelled = false;
+    setFound(false);
+    (online
+      ? api(`/api/explanations/saved?reference=${encodeURIComponent(reference)}`).then((data) => data.explanation)
+      : readSavedExplanation(reference)
+    ).then((item) => { if (!cancelled) setFound(Boolean(item)); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [reference, uid, online, needed]);
+  return needed && found;
+}
+
 export default function ExplainVerse({ reference }) {
   const auth = useAuth();
   const uid = auth?.user?.uid || "";
@@ -73,13 +91,20 @@ function Explanation({ reference, uid }) {
   const [reported, setReported] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
   const offline = !online || isOffline();
+  const hasSaved = useHasSaved(reference, uid, !offline, enabled === false);
 
-  if (enabled === false) return null;
+  if (enabled === false && !hasSaved && !result) return null;
   if (enabled === null && !offline) return null;
+
+  const showSaved = async () => {
+    const saved = await readSavedExplanation(reference).catch(() => null);
+    if (saved) setResult(saved);
+    setMessage(saved ? "" : OFFLINE_MESSAGE);
+  };
 
   const explain = async () => {
     if (isOffline()) {
-      setMessage(OFFLINE_MESSAGE);
+      await showSaved();
       return;
     }
     if (!uid) {
@@ -91,8 +116,9 @@ function Explanation({ reference, uid }) {
     try {
       const data = await api("/api/explanations", { method: "POST", body: { reference } });
       setResult(data);
+      rememberExplanation(data).catch(() => {});
     } catch (error) {
-      if (error.offline || isOffline()) setMessage(OFFLINE_MESSAGE);
+      if (error.offline || isOffline()) await showSaved();
       else if ([400, 401, 403].includes(error.status)) setMessage(error.message);
       else if (error.status === 429 && error.message?.includes("daily limit")) setMessage(error.message);
       else setMessage("Try again later");
@@ -105,7 +131,7 @@ function Explanation({ reference, uid }) {
   const report = async (event) => {
     event.preventDefault();
     if (isOffline()) {
-      setMessage(OFFLINE_MESSAGE);
+      setMessage(REPORT_OFFLINE_MESSAGE);
       return;
     }
     setReportBusy(true);
@@ -119,7 +145,7 @@ function Explanation({ reference, uid }) {
       setReporting(false);
       setMessage("Thank you. Your report was sent to the church administrators.");
     } catch (error) {
-      setMessage(error.offline || isOffline() ? OFFLINE_MESSAGE : "Try again later");
+      setMessage(error.offline || isOffline() ? REPORT_OFFLINE_MESSAGE : "Try again later");
     } finally {
       setReportBusy(false);
     }
@@ -133,26 +159,20 @@ function Explanation({ reference, uid }) {
         onClick={explain}
         disabled={busy}
         aria-label={`Explain ${reference}`}
-        aria-expanded={Boolean(result && !offline)}
+        aria-expanded={Boolean(result)}
         aria-controls={`${id}-content`}
       >
         {busy ? "Loading explanation…" : "Explain"}
       </button>
       <div id={`${id}-content`} aria-live="polite" aria-atomic="true">
-        {offline ? (
-          <p className="text-[var(--muted)]">{OFFLINE_MESSAGE}</p>
-        ) : (
-          <>
-            {result && (
-              <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
-                <p className="text-xs font-semibold">{result.label}</p>
-                <p className="whitespace-pre-wrap break-words">{result.explanation}</p>
-              </div>
-            )}
-            {message && <p className="mt-2">{message}</p>}
-            {!uid && message && <Link to="/login" className="underline">Login</Link>}
-          </>
+        {result && (
+          <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
+            <p className="text-xs font-semibold">{result.label}</p>
+            <p className="whitespace-pre-wrap break-words">{result.explanation}</p>
+          </div>
         )}
+        {message && <p className="mt-2">{message}</p>}
+        {!uid && message && <Link to="/login" className="underline">Login</Link>}
       </div>
       {!offline && result && !reported && (
         reporting ? (

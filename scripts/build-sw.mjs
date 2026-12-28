@@ -20,7 +20,8 @@ const files = list(dist)
     if (file === "/index.html") return true;
     return file.startsWith("/assets/") || fs.existsSync(path.join(root, "public", file.slice(1)));
   })
-  .filter((file) => /\.(html|js|css|png|jpg|jpeg|svg|webp|ico|woff2?|webmanifest|gz)$/.test(file))
+  // The Bible is left out so a browser tab never downloads it for offline use. The installed app saves it itself.
+  .filter((file) => /\.(html|js|css|png|jpg|jpeg|svg|webp|ico|woff2?|webmanifest)$/.test(file))
   .sort();
 
 const template = fs.readFileSync(path.join(root, "public", "sw.js"), "utf8");

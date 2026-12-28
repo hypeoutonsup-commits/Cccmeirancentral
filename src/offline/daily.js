@@ -1,5 +1,6 @@
 import { api } from "../apiClient";
 import { readData, updateData, writeData } from "./storage";
+import { isInstalled, requireInstalled } from "./installed";
 import { dayInZone, emit, estimatedTime, getAnchor, isOffline, observeClock, resetClock, setPending, uniqueId } from "./state";
 
 const queueKey = (uid) => `queue:${uid}`;
@@ -11,7 +12,7 @@ export async function getQueue(uid) {
 }
 
 export async function saveDailyStatus(uid, status) {
-  if (!uid || !status) return;
+  if (!uid || !status || !isInstalled()) return;
   const content = await readData("daily-content");
   const zone = content?.timezone || "Africa/Lagos";
   const server = Date.parse(status.server_now || "") || Date.now();
@@ -24,16 +25,31 @@ export async function saveDailyStatus(uid, status) {
 }
 
 export async function readDailyStatus(uid) {
-  return uid ? readData(statusKey(uid)) : null;
+  return uid && isInstalled() ? readData(statusKey(uid)) : null;
 }
 
 let explanationRefresh = null;
+// The latest content from the server. Saved copies are used only when this could not be loaded.
+let live = null;
+const loading = new Map();
 
-export async function downloadDailyContent(uid, attempt = 0) {
-  if (!uid || isOffline()) return null;
-  const data = await api("/daily-commit/offline");
-  await writeData("daily-content", { timezone: data.timezone, days: data.days });
-  await saveDailyStatus(uid, data.status);
+export function downloadDailyContent(uid, attempt = 0) {
+  if (!uid || isOffline()) return Promise.resolve(null);
+  if (!loading.has(uid)) {
+    loading.set(uid, download(uid, attempt).finally(() => loading.delete(uid)));
+  }
+  return loading.get(uid);
+}
+
+async function download(uid, attempt) {
+  // A browser tab loads only today's reading and does not save it.
+  const installed = isInstalled();
+  const data = await api(installed ? "/daily-commit/offline" : "/daily-commit/offline?days=1");
+  live = { timezone: data.timezone, days: data.days };
+  if (installed) {
+    await writeData("daily-content", live);
+    await saveDailyStatus(uid, data.status);
+  }
   emit("ccc-daily-content");
   clearTimeout(explanationRefresh);
   explanationRefresh = null;
@@ -47,18 +63,21 @@ export async function downloadDailyContent(uid, attempt = 0) {
 }
 
 export async function readDailyContent(uid) {
-  const content = await readData("daily-content");
-  const zone = content?.timezone || "Africa/Lagos";
-  const today = dayInZone(estimatedTime(uid), zone);
+  const dayOf = (content) => dayInZone(estimatedTime(uid), content?.timezone || "Africa/Lagos");
+  const readingOf = (content) => content?.days?.find((day) => day.date === dayOf(content)) || null;
+  if (uid && !isOffline() && !readingOf(live)) await downloadDailyContent(uid).catch(() => {});
+  let content = live;
+  if (!readingOf(content) && isInstalled()) content = await readData("daily-content").catch(() => null) || content;
   return {
-    today,
-    timezone: zone,
-    reading: content?.days?.find((day) => day.date === today) || null,
+    today: dayOf(content),
+    timezone: content?.timezone || "Africa/Lagos",
+    reading: readingOf(content),
   };
 }
 
 export async function queueDailyCommit(uid, now = Date.now()) {
   if (!uid) throw new Error("Please login to complete Daily Commit.");
+  requireInstalled();
   const anchor = getAnchor(uid);
   if (!anchor) throw new Error("Connect to the internet once before making an offline Daily Commit.");
   const clock = observeClock(now);

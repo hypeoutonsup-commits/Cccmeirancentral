@@ -5,7 +5,9 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import { BIBLE_BOOKS, loadBible, referenceLabel } from "../bible";
 import ExplainVerse from "../components/ExplainVerse";
+import InstallOffline from "../components/InstallOffline";
 import { useOnline } from "../components/OfflineStatus";
+import { INSTALL_MESSAGE, isInstalled } from "../offline/installed";
 import { getQueue, queueDailyCommit, readDailyContent, readDailyStatus, saveDailyStatus, syncDailyCommits } from "../offline/daily";
 
 function formatCountdown(ms) {
@@ -54,7 +56,7 @@ export default function DailyCommitPage() {
       setReading(content.reading);
       setToday(content.today);
       setPending(queue);
-      if (navigator.onLine === false) {
+      if (navigator.onLine === false && isInstalled()) {
         setStatus(saved ? { ...saved, can_commit: saved.completed_day !== content.today, next_available_at: null } : null);
       }
     } catch {
@@ -162,6 +164,8 @@ export default function DailyCommitPage() {
     return <Navigate to={`/bible?${params.toString()}`} replace />;
   }
 
+  if (!online && !isInstalled() && !reading && !status) return <InstallOffline />;
+
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       {!showBible ? (
@@ -178,7 +182,11 @@ export default function DailyCommitPage() {
               </>
             ) : (
               <p className="mt-2 text-sm text-[var(--muted)]">
-                {online ? "Loading today’s reading…" : "Today’s reading is not saved on this device. Connect to the internet to download it."}
+                {online
+                  ? "Loading today’s reading…"
+                  : isInstalled()
+                    ? "Today’s reading is not saved on this device. Connect to the internet to download it."
+                    : `${INSTALL_MESSAGE}.`}
               </p>
             )}
           </div>
