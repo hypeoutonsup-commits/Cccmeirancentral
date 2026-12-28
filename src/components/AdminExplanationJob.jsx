@@ -47,7 +47,7 @@ export default function AdminExplanationJob() {
 
   const load = useCallback(() => api(URL_JOB).then((next) => {
     setData(next);
-    setTo((current) => current || { book: 0, chapter: next.books[0].chapters });
+    setTo((current) => current || { book: next.books.length - 1, chapter: next.books[next.books.length - 1].chapters });
     setCap((current) => (current === "" ? String(next.daily_cap) : current));
   }), []);
 
@@ -114,7 +114,7 @@ export default function AdminExplanationJob() {
     <section className="card space-y-3 p-4" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="text-lg font-semibold">Generate explanations</h2>
       <p className="text-sm">
-        Generates missing explanations verse by verse in the background. Saved explanations, including those written by administrators, are never changed.
+        Generates missing explanations from Genesis onward, book by book, chapter by chapter, and verse by verse. Verses that already have an explanation are skipped, so Start continues from the next verse that still needs one. Saved explanations, including those written by administrators, are never changed.
       </p>
       {!data && !error && <p role="status" className="text-sm">Loading…</p>}
       {data && !data.enabled && (
@@ -129,7 +129,7 @@ export default function AdminExplanationJob() {
           <input id={`${id}-cap`} type="number" min="1" max="100000" step="1" required className={inputClass} value={cap}
             aria-describedby={`${id}-cap-help`} onChange={(e) => setCap(e.target.value)} />
           <p id={`${id}-cap-help`} className="text-sm text-[var(--muted)]">
-            {count(data.used_today)} of {count(data.daily_cap)} used today. Keep the cap below your AI provider's daily limit so members can still use Explain.
+            Generated today: {count(data.used_today)} / {count(data.daily_cap)}. The count also stays within {count(data.daily_cap)} in any 24 hours. Next reset: {time(data.resets_at)}.
           </p>
           <button type="submit" className="btn-secondary min-h-11" disabled={busy}>Save daily cap</button>
         </form>
@@ -140,11 +140,13 @@ export default function AdminExplanationJob() {
           <h3 className="font-medium">{STATUS[job.status]}: {job.range}</h3>
           <progress className="h-3 w-full accent-[var(--blue-900)]" max={job.total || 1} value={job.processed} aria-label={`Progress for ${job.range}`}>{job.percent}%</progress>
           <p className="text-sm">{count(job.processed)} of {count(job.total)} verses ({job.percent}%)</p>
+          {job.position && <p className="text-sm">Now at {job.position}</p>}
+          {data && <p className="text-sm">Generated today: {count(data.used_today)} / {count(data.daily_cap)}</p>}
           <p className="text-sm text-[var(--muted)]">
             {count(job.created)} generated, {count(job.already_saved)} already saved, {count(job.failed)} could not be generated
           </p>
           {job.message && <p role="status" className="text-sm">{job.message}</p>}
-          {job.wait_until && job.wait_reason && <p className="text-sm">Next try: {time(job.wait_until)}</p>}
+          {job.wait_until && job.wait_reason && <p className="text-sm">{job.wait_reason === "cap" ? "Continues" : "Next try"}: {time(job.wait_until)}</p>}
           {open && (
             <div className="flex flex-wrap gap-2">
               {running

@@ -1,11 +1,13 @@
 import { getDb, withTransaction } from "./db.js";
-import { calendarDate } from "./calendar.js";
 import { bundledBible } from "./bible-reference.js";
 import { referenceLabel } from "./src/bible.js";
 import { explainReference, fail, providerConfig, savedExplanation } from "./explanations.js";
 
-// About ten requests a minute, which leaves room for members under common free limits.
-export const PACE_MS = 6000;
+// One verse every 10 seconds, about 6 requests a minute, under the provider's 15 a minute.
+export const PACE_MS = 10_000;
+export const DEFAULT_DAILY_CAP = 450;
+const DAY_MS = 24 * 60 * 60_000;
+const PACIFIC = "America/Los_Angeles";
 const IDLE_MS = 30_000;
 const FIRST_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
@@ -18,15 +20,33 @@ let lastRequest = 0;
 
 const iso = (time) => new Date(time).toISOString();
 
-function nextDay(now) {
-  const today = calendarDate(new Date(now));
+function pacificDate(now) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: PACIFIC, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date(now));
+}
+
+/** Midnight Pacific, when the provider's daily quota resets. */
+function nextPacificMidnight(now) {
+  const today = pacificDate(now);
   let low = now;
   let high = now + 26 * 60 * 60_000;
-  // Finds the first moment of the next church calendar day without assuming a fixed offset.
   while (high - low > 1000) {
     const middle = Math.floor((low + high) / 2);
-    if (calendarDate(new Date(middle)) === today) low = middle;
+    if (pacificDate(middle) === today) low = middle;
     else high = middle;
+  }
+  return high;
+}
+
+function pacificDayStart(now) {
+  const today = pacificDate(now);
+  let low = now - 26 * 60 * 60_000;
+  let high = now;
+  while (high - low > 1000) {
+    const middle = Math.floor((low + high) / 2);
+    if (pacificDate(middle) === today) high = middle;
+    else low = middle;
   }
   return high;
 }
@@ -36,11 +56,43 @@ export function bibleOutline() {
 }
 
 function dailyCap() {
-  return getDb().prepare("SELECT bulk_daily_cap FROM verse_explanation_settings WHERE id = 1").get()?.bulk_daily_cap ?? 200;
+  return getDb().prepare("SELECT bulk_daily_cap FROM verse_explanation_settings WHERE id = 1").get()?.bulk_daily_cap ?? DEFAULT_DAILY_CAP;
+}
+
+function requestsSince(since) {
+  return getDb().prepare("SELECT requested_at FROM explanation_job_requests WHERE requested_at > ? ORDER BY requested_at")
+    .all(new Date(since).toISOString())
+    .map((row) => Date.parse(row.requested_at));
 }
 
 function usedToday(now) {
-  return getDb().prepare("SELECT count FROM explanation_job_usage WHERE calendar_day = ?").get(calendarDate(new Date(now)))?.count || 0;
+  return requestsSince(pacificDayStart(now) - 1).filter((time) => pacificDate(time) === pacificDate(now)).length;
+}
+
+function usedRolling(now) {
+  return requestsSince(now - DAY_MS).length;
+}
+
+/** When the next background request is allowed by the daily cap, or 0 when one is allowed now. */
+function capOpensAt(now) {
+  const cap = dailyCap();
+  const today = requestsSince(pacificDayStart(now) - 1).filter((time) => pacificDate(time) === pacificDate(now));
+  const rolling = requestsSince(now - DAY_MS);
+  let opens = 0;
+  if (today.length >= cap) opens = Math.max(opens, nextPacificMidnight(now));
+  if (rolling.length >= cap) opens = Math.max(opens, rolling[rolling.length - cap] + DAY_MS);
+  return opens;
+}
+
+function lastRequestAt() {
+  const row = getDb().prepare("SELECT requested_at FROM explanation_job_requests ORDER BY id DESC LIMIT 1").get();
+  return row ? Date.parse(row.requested_at) : 0;
+}
+
+function recordRequest(now) {
+  const db = getDb();
+  db.prepare("INSERT INTO explanation_job_requests (requested_at) VALUES (?)").run(iso(now));
+  db.prepare("DELETE FROM explanation_job_requests WHERE requested_at <= ?").run(iso(now - 2 * DAY_MS));
 }
 
 function activeJob() {
@@ -49,6 +101,12 @@ function activeJob() {
 
 function chapterLabel(book, chapter) {
   return referenceLabel({ book: bundledBible()[book][0], chapter });
+}
+
+function verseLabel(book, chapter, verse) {
+  const bible = bundledBible();
+  if (!bible[book]?.[1]?.[chapter - 1]?.[verse - 1]) return "";
+  return referenceLabel({ book: bible[book][0], chapter, verse });
 }
 
 function serialize(job) {
@@ -68,6 +126,7 @@ function serialize(job) {
     failed: job.failed,
     wait_until: job.status === "running" ? job.wait_until : null,
     wait_reason: job.status === "running" ? job.wait_reason : "",
+    position: job.status === "finished" ? "" : verseLabel(job.next_book, job.next_chapter, job.next_verse),
     message: job.message,
     created_at: job.created_at,
     updated_at: job.updated_at,
@@ -80,6 +139,8 @@ export function jobStatus(now = Date.now()) {
     enabled: Boolean(providerConfig()),
     daily_cap: dailyCap(),
     used_today: usedToday(now),
+    used_rolling: usedRolling(now),
+    resets_at: new Date(nextPacificMidnight(now)).toISOString(),
     saved: getDb().prepare("SELECT COUNT(*) AS n FROM verse_explanations").get().n,
     job: serialize(job),
   };
@@ -235,16 +296,21 @@ export async function runExplanationStep(now = Date.now()) {
   if (saved) job.tries = 0;
 
   const cap = dailyCap();
-  if (usedToday(now) >= cap) {
-    return wait(job, nextDay(now) - now, "cap", `Today's cap of ${cap} was reached. The job continues tomorrow.`, now);
+  const opens = capOpensAt(now);
+  if (opens > now) {
+    return wait(
+      job,
+      opens - now,
+      "cap",
+      `Generated today: ${usedToday(now)} / ${cap}. The daily limit was reached. Generation continues when the next window opens.`,
+      now
+    );
   }
-  const sinceLast = now - lastRequest;
-  if (sinceLast >= 0 && sinceLast < PACE_MS) return PACE_MS - sinceLast;
+  const last = Math.max(lastRequest, lastRequestAt());
+  const sinceLast = now - last;
+  if (last && sinceLast >= 0 && sinceLast < PACE_MS) return PACE_MS - sinceLast;
   lastRequest = now;
-  getDb().prepare(
-    `INSERT INTO explanation_job_usage (calendar_day, count) VALUES (?, 1)
-     ON CONFLICT(calendar_day) DO UPDATE SET count = count + 1`
-  ).run(calendarDate(new Date(now)));
+  recordRequest(now);
 
   try {
     // This never replaces an explanation that is already saved.
