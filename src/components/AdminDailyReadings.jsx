@@ -240,10 +240,11 @@ export default function AdminDailyReadings() {
         <button type="button" className="btn-secondary min-h-11" disabled={busy || !data} onClick={() => exportFile("xlsx")}>Export Excel</button>
       </div>
 
-      {!data && !error && <p role="status" className="text-sm">Loading readings…</p>}
-      {data && !readings.length && <p className="text-sm">No readings found.</p>}
+      {!query.trim() && <p className="text-sm text-[var(--muted)]">Search to show matching readings.</p>}
+      {query.trim() && !data && !error && <p role="status" className="text-sm">Loading readings…</p>}
+      {query.trim() && data && !readings.length && <p className="text-sm">No readings found.</p>}
 
-      {readings.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((row) => (
+      {query.trim() && readings.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((row) => (
         <article key={row.reading_key} className="space-y-2 rounded-xl border p-3">
           {editing && editing.id === row.id ? (
             <form className="space-y-2" onSubmit={(event) => {
@@ -284,7 +285,7 @@ export default function AdminDailyReadings() {
         </article>
       ))}
 
-      {pages > 1 && (
+      {query.trim() && pages > 1 && (
         <nav aria-label="Daily reading pages" className="flex flex-wrap items-center gap-2">
           <button type="button" className="btn-secondary min-h-11" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>
           <span className="text-sm">Page {current + 1} of {pages}</span>

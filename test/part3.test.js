@@ -986,6 +986,9 @@ test("Premium members see their status and payment history and open plans with E
   await r.flush();
   assert.match(r.text(), /Support our growth by going Premium/);
   assert.match(r.text(), /No advertisements/);
+  assert.match(r.text(), /Bible Explain: 10 new explanations a day/);
+  assert.match(r.text(), /Free members get 3 a day/);
+  assert.match(r.text(), /Download the completed Bible explanations/);
   assert.doesNotMatch(r.text(), /Practice with no sponsor videos/);
 
   const db = getDb();
@@ -1008,6 +1011,7 @@ test("Premium members see their status and payment history and open plans with E
   r = mount(h(ui.PremiumPage));
   await r.flush();
   assert.match(r.text(), /You are a Premium member\. Your membership ends on 1 January 2099\./);
+  assert.match(r.text(), /Bible Explain: 10 new explanations a day/);
   assert.doesNotMatch(r.text(), /Support our growth|What you get|Choose your plan|Confirm your transfer/);
   const history = r.find((n) => n.props["aria-labelledby"] === "premium-history")[0];
   const statuses = [];

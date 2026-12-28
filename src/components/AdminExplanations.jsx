@@ -1,75 +1,23 @@
-import React, { useCallback, useEffect, useId, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { api } from "../apiClient";
 
 const inputClass = "min-h-11 w-full rounded-xl border px-3";
 const PAGE_SIZE = 20;
 
 export function ExplanationLimitSettings() {
-  const id = useId();
-  const [limit, setLimit] = useState("15");
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    api("/api/admin/explanations?limit=1")
-      .then((data) => {
-        setLimit(String(data.daily_limit));
-        setLoaded(true);
-      })
-      .catch((err) => setError(err.message));
-  }, []);
-
-  const save = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
-    setError("");
-    try {
-      const data = await api("/api/admin/explanations/settings", {
-        method: "PUT",
-        body: { daily_limit: limit === "" ? null : Number(limit) },
-      });
-      setLimit(String(data.daily_limit));
-      setMessage("Daily limit saved");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
-    <form onSubmit={save} className="space-y-2">
-      <label htmlFor={id} className="block text-sm font-medium">Daily limit for new explanations per member</label>
-      <input
-        id={id}
-        type="number"
-        min="0"
-        max="10000"
-        step="1"
-        required
-        className={inputClass}
-        value={limit}
-        disabled={!loaded || busy}
-        aria-describedby={`${id}-help`}
-        onChange={(event) => setLimit(event.target.value)}
-      />
-      <p id={`${id}-help`} className="text-sm text-[var(--muted)]">
-        The limit resets each day in the church's time zone. Reading an already saved explanation does not use this limit. Set it to 0 to stop members from generating new explanations.
+    <div className="space-y-2">
+      <h2 className="font-medium">Bible Explain allowance</h2>
+      <p className="text-sm text-[var(--muted)]">
+        While explanations are still being generated, free members can create 3 new explanations a day and Premium members can create 10. After every verse has an explanation, free members can open 50 explanations a day and Premium members can open as many as they like. Premium members can also download the finished set. Each day is counted in both UTC and Pacific time, so a member is not locked out by one clock alone.
       </p>
-      {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
-      <p role="status" aria-live="polite" className="text-sm">{message}</p>
-      <button type="submit" className="btn-secondary min-h-11" disabled={!loaded || busy}>Save daily limit</button>
-    </form>
+    </div>
   );
 }
 
 export default function AdminExplanations() {
   const [data, setData] = useState(null);
   const [query, setQuery] = useState("");
-  const [reported, setReported] = useState(false);
   const [page, setPage] = useState(0);
   const [draft, setDraft] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -80,9 +28,9 @@ export default function AdminExplanations() {
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: String(PAGE_SIZE), page: String(page) });
     if (query.trim()) params.set("q", query.trim());
-    if (reported) params.set("reported", "1");
+    else params.set("reported", "1");
     return api(`/api/admin/explanations?${params}`);
-  }, [query, reported, page]);
+  }, [query, page]);
 
   useEffect(() => {
     let cancelled = false;
@@ -140,17 +88,12 @@ export default function AdminExplanations() {
           </p>
         )
       )}
-      <ExplanationLimitSettings />
-
-      <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="admin-explanation-search" className="mb-1 block text-sm font-medium">Search explanations</label>
-          <input id="admin-explanation-search" type="search" className={inputClass} value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
-        </div>
-        <label className="flex min-h-11 items-center gap-2 text-sm sm:mt-6">
-          <input type="checkbox" checked={reported} onChange={(e) => { setReported(e.target.checked); setPage(0); }} />
-          Reported explanations only
-        </label>
+      <div className="border-t pt-3">
+        <label htmlFor="admin-explanation-search" className="mb-1 block text-sm font-medium">Search explanations</label>
+        <input id="admin-explanation-search" type="search" className={inputClass} value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
+        <p className="mt-1 text-sm text-[var(--muted)]">
+          {query.trim() ? "Search results from every saved explanation." : "Reported explanations are shown until you search."}
+        </p>
       </div>
 
       <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={() => setDraft({ reference: "", explanation: "", mode: "new" })}>
@@ -191,7 +134,9 @@ export default function AdminExplanations() {
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
       {!data && !error && <p role="status" className="text-sm">Loading explanations…</p>}
-      {data && !items.length && <p className="text-sm">No explanations found.</p>}
+      {data && !items.length && (
+        <p className="text-sm">{query.trim() ? "No explanations found." : "No reported explanations."}</p>
+      )}
 
       {items.map((item) => (
         <article key={item.reference} className="space-y-2 rounded-xl border p-3">

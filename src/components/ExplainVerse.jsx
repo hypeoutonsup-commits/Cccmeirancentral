@@ -115,7 +115,7 @@ function Explanation({ reference, uid }) {
       rememberExplanation(data).catch(() => {});
     } catch (error) {
       if ([400, 401, 403].includes(error.status)) setMessage(error.message);
-      else if (error.status === 429 && error.message?.includes("daily limit")) setMessage(error.message);
+      else if (error.status === 429) setMessage(error.message || "You have reached your daily limit. Try again later");
       else setMessage("Try again later");
       checkStatus();
     } finally {

@@ -4,6 +4,8 @@ import { BIBLE_BOOKS, bibleQueryReady, loadBible, parseBibleReference, reference
 import { adjacentChapter, findBibleBook, verseText } from "../listen";
 import ListenControls, { useListen } from "../components/ListenControls";
 import ExplainVerse from "../components/ExplainVerse";
+import { useAuth } from "../context/AuthContext";
+import { api } from "../apiClient";
 
 export function bibleLink({ book, chapter = 1, verse = null, end = null }) {
   const params = new URLSearchParams({ book, chapter: String(chapter) });
@@ -100,6 +102,28 @@ function BibleReader({ bible }) {
   const continueSaved = useRef(true);
   const reader = useRef(null);
   const [scrollTarget, setScrollTarget] = useState(0);
+  const { me, isAdmin } = useAuth();
+  const [downloadReady, setDownloadReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api("/api/explanations/status", { retry: false })
+      .then((data) => { if (!cancelled) setDownloadReady(Boolean(data.complete && (data.download || isAdmin))); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isAdmin, me?.premium]);
+
+  const downloadExplanations = async () => {
+    const data = await api(isAdmin ? "/api/admin/explanations/download" : "/api/explanations/download", { action: true });
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data.explanations, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = data.filename || "verse-reflections.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   const results = useMemo(() => searchBible(bible, submitted), [bible, submitted]);
   const search = params.toString();
@@ -428,6 +452,11 @@ function BibleReader({ bible }) {
           disabled={isolated ? !verses[view.verse - 1] : !verseText(bible, startPosition)}
           title="Listen to the Bible"
         />
+        {downloadReady && (
+          <button type="button" className="btn-secondary mt-3 min-h-11" onClick={() => downloadExplanations().catch(() => {})}>
+            Download verse reflections
+          </button>
+        )}
       </div>
 
       <article ref={reader} className="card scroll-mt-24 p-4" aria-labelledby="bible-chapter-title">

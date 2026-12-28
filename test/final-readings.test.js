@@ -103,6 +103,7 @@ function reset() {
   db.exec(`
     DELETE FROM verse_explanation_reports;
     DELETE FROM verse_explanations;
+    DELETE FROM verse_explanation_clicks;
     DELETE FROM verse_explanation_usage;
     DELETE FROM daily_reading_assignments;
     DELETE FROM daily_reading_assignment_history;
@@ -181,17 +182,20 @@ test("Gemini and Cloudflare use configured models and default models", async () 
   assert.match(calls[0].url, new RegExp(`/models/${explanations.DEFAULT_GEMINI_MODEL}:generateContent$`));
   assert.equal(calls[0].init.headers["x-goog-api-key"], "test-gemini-secret");
 
+  getDb().exec("DELETE FROM verse_explanation_clicks");
   process.env.GEMINI_MODEL = "custom-gemini";
   result = await request("POST", "/api/explanations", { body: { reference: "John 3:17" } });
   assert.equal(result.status, 200);
   assert.match(calls[1].url, /models\/custom-gemini:generateContent$/);
 
+  getDb().exec("DELETE FROM verse_explanation_clicks");
   cloudflare();
   result = await request("POST", "/api/explanations", { body: { reference: "John 3:18" } });
   assert.equal(result.status, 200);
   assert.equal(calls[2].url, `https://api.cloudflare.com/client/v4/accounts/testaccount/ai/run/${explanations.DEFAULT_CLOUDFLARE_MODEL}`);
   assert.equal(calls[2].init.headers.authorization, "Bearer test-cloudflare-secret");
 
+  getDb().exec("DELETE FROM verse_explanation_clicks");
   process.env.CLOUDFLARE_AI_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
   result = await request("POST", "/api/explanations", { body: { reference: "John 3:19" } });
   assert.equal(result.status, 200);
@@ -219,17 +223,17 @@ test("daily explanation limit is enforced per member and configurable by admin",
   assert.equal((await admin("PUT", "/api/admin/explanations/settings", { daily_limit: -1 })).status, 400);
   assert.equal((await admin("PUT", "/api/admin/explanations/settings", { daily_limit: 2 })).status, 200);
 
-  for (const reference of ["Acts 1:1", "Acts 1:2"]) {
+  for (const reference of ["Acts 1:1", "Acts 1:2", "Acts 1:3"]) {
     assert.equal((await request("POST", "/api/explanations", { body: { reference } })).status, 200);
   }
-  const limited = await request("POST", "/api/explanations", { body: { reference: "Acts 1:3" } });
+  const limited = await request("POST", "/api/explanations", { body: { reference: "Acts 1:4" } });
   assert.equal(limited.status, 429);
-  assert.match(limited.data.error, /Try again later/);
+  assert.match(limited.data.error, /daily limit/);
   assert.equal((await request("POST", "/api/explanations", { body: { reference: "Acts 1:1" } })).status, 200);
-  assert.equal((await request("POST", "/api/explanations", { token: "other", body: { reference: "Acts 1:3" } })).status, 200);
+  assert.equal((await request("POST", "/api/explanations", { token: "other", body: { reference: "Acts 1:4" } })).status, 200);
 
-  getDb().prepare("UPDATE verse_explanation_usage SET calendar_day = '2000-01-01' WHERE user_id = 'member'").run();
-  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Acts 1:4" } })).status, 200);
+  getDb().prepare("UPDATE verse_explanation_clicks SET created_at = '2000-01-01T00:00:00.000Z' WHERE user_id = 'member'").run();
+  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Acts 1:5" } })).status, 200);
 });
 
 test("missing provider configuration disables explanations", async () => {
@@ -242,7 +246,7 @@ test("missing provider configuration disables explanations", async () => {
     for (const name of ENV_NAMES) delete process.env[name];
     configure();
     const status = await request("GET", "/api/explanations/status");
-    assert.deepEqual(status.data, { enabled: false });
+    assert.equal(status.data.enabled, false);
     const result = await request("POST", "/api/explanations", { body: { reference: "John 1:1" } });
     assert.equal(result.status, 503);
     const listing = await admin("GET", "/api/admin/explanations");

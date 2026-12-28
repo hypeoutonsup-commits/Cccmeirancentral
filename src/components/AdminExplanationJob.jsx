@@ -130,6 +130,7 @@ export default function AdminExplanationJob() {
             aria-describedby={`${id}-cap-help`} onChange={(e) => setCap(e.target.value)} />
           <p id={`${id}-cap-help`} className="text-sm text-[var(--muted)]">
             Generated today: {count(data.used_today)} / {count(data.daily_cap)}. The count also stays within {count(data.daily_cap)} in any 24 hours. Next reset: {time(data.resets_at)}.
+            {data.current_verse ? ` Current verse: ${data.current_verse}.` : data.complete ? " Every verse has an explanation." : ""}
           </p>
           <button type="submit" className="btn-secondary min-h-11" disabled={busy}>Save daily cap</button>
         </form>
@@ -165,6 +166,18 @@ export default function AdminExplanationJob() {
           <button type="submit" className="btn-primary min-h-11" disabled={busy || !data.enabled}>Generate explanations</button>
         </form>
       )}
+      {data?.complete && <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={() => run(async () => {
+        const file = await api("/api/admin/explanations/download");
+        const url = URL.createObjectURL(new Blob([JSON.stringify(file.explanations, null, 2)], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.filename || "verse-reflections.json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return data;
+      }, "Download started")}>Download completed explanations</button>}
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
     </section>

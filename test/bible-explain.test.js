@@ -63,7 +63,7 @@ before(async () => {
 
 beforeEach(() => {
   const db = getDb();
-  db.exec("DELETE FROM verse_explanations; DELETE FROM explanation_jobs; DELETE FROM explanation_job_requests;");
+  db.exec("DELETE FROM verse_explanations; DELETE FROM verse_explanation_clicks; DELETE FROM explanation_jobs; DELETE FROM explanation_job_requests;");
   db.prepare("UPDATE verse_explanation_settings SET bulk_daily_cap = 450").run();
   process.env.AI_PROVIDER = "gemini";
   process.env.GEMINI_API_KEY = SECRET;
@@ -113,6 +113,7 @@ test("a saved explanation is found by book, chapter, and verse without calling t
 test("background generation walks Genesis onward, waits 10 seconds, and stops at 450 in a rolling day", async () => {
   assert.equal(jobs.PACE_MS, 10_000);
   assert.equal(jobs.jobStatus(clock).daily_cap, 450);
+  assert.equal(jobs.jobStatus(clock).current_verse, "Genesis 1:1");
   getDb().prepare(
     `INSERT INTO verse_explanations (reference_key, reference, explanation, source, book, chapter, verse, verse_end, created_at, updated_at)
      VALUES ('genesis 1:1', 'Genesis 1:1', 'Already saved.', 'admin', 0, 1, 1, 1, ?, ?)`
@@ -140,4 +141,89 @@ test("background generation walks Genesis onward, waits 10 seconds, and stops at
   assert.equal(await jobs.runExplanationStep(clock), jobs.PACE_MS);
   assert.equal(providerCalls.length, 2);
   assert.equal(explanations.explanationLabel("ai"), "Verse Reflection");
+});
+
+test("free members create 3 new explanations a day and Premium members create 10", async () => {
+  for (const reference of ["Genesis 1:1", "Genesis 1:2", "Genesis 1:3"]) {
+    assert.equal((await request("POST", "/api/explanations", { body: { reference } })).status, 200);
+  }
+  const limited = await request("POST", "/api/explanations", { body: { reference: "Genesis 1:4" } });
+  assert.equal(limited.status, 429);
+  assert.match(limited.data.error, /daily limit/);
+  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Genesis 1:1" } })).status, 200);
+  assert.equal(providerCalls.length, 3);
+
+  getDb().prepare("UPDATE users SET premium_until = ? WHERE id = 'member'").run("2099-01-01T00:00:00.000Z");
+  for (let verse = 4; verse <= 10; verse += 1) {
+    assert.equal((await request("POST", "/api/explanations", { body: { reference: `Genesis 1:${verse}` } })).status, 200);
+  }
+  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Genesis 1:11" } })).status, 429);
+  getDb().prepare("UPDATE users SET premium_until = NULL WHERE id = 'member'").run();
+});
+
+test("a failed generation does not use a member's daily Explain allowance", async () => {
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith("https://generativelanguage.googleapis.com/")) return new Response("failure", { status: 500 });
+    return previous(input, init);
+  };
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      assert.equal((await request("POST", "/api/explanations", { body: { reference: "Genesis 1:1" } })).status, 503);
+    }
+  } finally {
+    globalThis.fetch = previous;
+  }
+  assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM verse_explanation_clicks WHERE user_id = 'member'").get().n, 0);
+  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Genesis 1:1" } })).status, 200);
+});
+
+test("after every verse is explained, free members read 50 a day and Premium members can download", async () => {
+  const { bundledBible } = await import("../bible-reference.js");
+  assert.equal(explanations.bibleVerseCount(), 31102);
+  assert.equal((await request("GET", "/api/explanations/download")).status, 409);
+
+  const books = bundledBible();
+  const insert = getDb().prepare(
+    `INSERT OR IGNORE INTO verse_explanations (reference_key, reference, explanation, source, book, chapter, verse, verse_end, created_at, updated_at)
+     VALUES (?, ?, 'Saved.', 'admin', ?, ?, ?, ?, ?, ?)`
+  );
+  const now = new Date().toISOString();
+  let saved = 0;
+  for (let book = 0; book < books.length; book += 1) {
+    for (let chapter = 1; chapter <= books[book][1].length; chapter += 1) {
+      for (let verse = 1; verse <= books[book][1][chapter - 1].length; verse += 1) {
+        saved += 1;
+        insert.run(`b${book}c${chapter}v${verse}`, `Book ${book} ${chapter}:${verse}`, book, chapter, verse, verse, now, now);
+      }
+    }
+  }
+  assert.equal(saved, 31102);
+  assert.equal(explanations.explanationsComplete(), true);
+
+  const status = await request("GET", "/api/explanations/status");
+  assert.equal(status.data.complete, true);
+  assert.equal(status.data.download, false);
+  assert.equal((await request("GET", "/api/explanations/download")).status, 403);
+
+  const insertView = getDb().prepare("INSERT INTO verse_explanation_clicks (user_id, kind, created_at) VALUES ('member', 'view', ?)");
+  const stamp = new Date().toISOString();
+  for (let i = 0; i < 50; i += 1) insertView.run(stamp);
+  const blocked = await request("POST", "/api/explanations", { body: { reference: "Genesis 1:1" } });
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.data.error, /daily limit/);
+
+  getDb().prepare("UPDATE users SET premium_until = ? WHERE id = 'member'").run("2099-01-01T00:00:00.000Z");
+  const premiumStatus = await request("GET", "/api/explanations/status");
+  assert.equal(premiumStatus.data.download, true);
+  assert.equal((await request("POST", "/api/explanations", { body: { reference: "Genesis 1:2" } })).status, 200);
+  const file = await request("GET", "/api/explanations/download");
+  assert.equal(file.status, 200);
+  assert.equal(file.data.count, 31102);
+  assert.equal(file.data.explanations[0].book, "Genesis");
+  assert.equal(file.data.explanations[0].chapter, 1);
+  assert.equal(file.data.explanations[0].verse, 1);
+  assert.equal((await request("GET", "/api/admin/explanations/download", { token: "master" })).status, 200);
+  getDb().prepare("UPDATE users SET premium_until = NULL WHERE id = 'member'").run();
 });

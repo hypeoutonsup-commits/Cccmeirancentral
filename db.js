@@ -67,6 +67,7 @@ function migrate(database) {
   applyMigration(database, "019_explanation_jobs", "019_explanation_jobs.sql");
   applyMigration(database, "020_part7", "020_part7.sql");
   applyMigration(database, "021_bible_explain", "021_bible_explain.sql");
+  applyMigration(database, "022_explain_quota", "022_explain_quota.sql");
   prepareExplanations(database);
 }
 

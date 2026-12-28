@@ -11,6 +11,8 @@ const BENEFITS = [
   "No advertisements",
   "2 lives in contests",
   "A \"Premium member since\" line",
+  "Bible Explain: 10 new explanations a day while the Bible set is being generated, and unlimited reading after every verse is finished. Free members get 3 a day while generation continues, and 50 readings a day after completion.",
+  "Download the completed Bible explanations after every verse is finished",
 ];
 
 function Purchase({ plan, setPlan, onSubmitted, extending = false }) {
@@ -74,6 +76,11 @@ function PremiumStatus() {
       <section className="card space-y-3 p-4">
         <h1 className="text-2xl font-semibold text-[var(--blue-900)]">Premium membership</h1>
         <p className="text-sm font-medium">You are a Premium member. Your membership ends on {premiumDate(me.premium_until)}.</p>
+        <ul className="space-y-2 text-sm">
+          {BENEFITS.filter((benefit) => benefit.startsWith("Bible Explain") || benefit.startsWith("Download")).map((benefit) => (
+            <li key={benefit}>{benefit}</li>
+          ))}
+        </ul>
         <button
           type="button"
           className="btn-primary"

@@ -1,7 +1,7 @@
 import { getDb, withTransaction } from "./db.js";
 import { bundledBible } from "./bible-reference.js";
 import { referenceLabel } from "./src/bible.js";
-import { explainReference, fail, providerConfig, savedExplanation } from "./explanations.js";
+import { explainReference, explanationsComplete, fail, providerConfig, savedExplanation } from "./explanations.js";
 
 // One verse every 10 seconds, about 6 requests a minute, under the provider's 15 a minute.
 export const PACE_MS = 10_000;
@@ -109,6 +109,24 @@ function verseLabel(book, chapter, verse) {
   return referenceLabel({ book: bible[book][0], chapter, verse });
 }
 
+function nextMissingVerse() {
+  const saved = new Set(
+    getDb().prepare("SELECT book, chapter, verse FROM verse_explanations WHERE verse IS NOT NULL AND verse_end = verse")
+      .all()
+      .map((row) => `${row.book}:${row.chapter}:${row.verse}`)
+  );
+  const bible = bundledBible();
+  for (let book = 0; book < bible.length; book += 1) {
+    for (let chapter = 1; chapter <= bible[book][1].length; chapter += 1) {
+      const verses = bible[book][1][chapter - 1].length;
+      for (let verse = 1; verse <= verses; verse += 1) {
+        if (!saved.has(`${book}:${chapter}:${verse}`)) return verseLabel(book, chapter, verse);
+      }
+    }
+  }
+  return "";
+}
+
 function serialize(job) {
   if (!job) return null;
   const processed = job.created + job.already_saved + job.failed;
@@ -142,6 +160,8 @@ export function jobStatus(now = Date.now()) {
     used_rolling: usedRolling(now),
     resets_at: new Date(nextPacificMidnight(now)).toISOString(),
     saved: getDb().prepare("SELECT COUNT(*) AS n FROM verse_explanations").get().n,
+    complete: explanationsComplete(),
+    current_verse: serialize(job)?.position || nextMissingVerse(),
     job: serialize(job),
   };
 }

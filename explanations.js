@@ -1,8 +1,12 @@
 import { getDb, withTransaction } from "./db.js";
-import { calendarDate } from "./calendar.js";
-import { resolveBibleReference } from "./bible-reference.js";
-import { parseBibleReference } from "./src/bible.js";
+import { bundledBible, resolveBibleReference } from "./bible-reference.js";
+import { parseBibleReference, referenceLabel } from "./src/bible.js";
+import { isPremium } from "./part2.js";
 import { stripPastorNote } from "./explanation-text.js";
+
+export const FREE_GENERATE_LIMIT = 3;
+export const PREMIUM_GENERATE_LIMIT = 10;
+export const FREE_VIEW_LIMIT = 50;
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
@@ -210,33 +214,117 @@ export function markExplanationChanged(key) {
   revisions.set(key, (revisions.get(key) || 0) + 1);
 }
 
-function reserve(userId) {
-  const day = calendarDate(new Date());
-  withTransaction((db) => {
-    const limit = db.prepare("SELECT daily_limit FROM verse_explanation_settings WHERE id = 1").get()?.daily_limit ?? 15;
-    const used = db.prepare("SELECT count FROM verse_explanation_usage WHERE user_id = ? AND calendar_day = ?").get(userId, day)?.count || 0;
-    if (used >= limit) fail(429, "You have reached your daily limit for new explanations. Try again later");
-    db.prepare(
-      `INSERT INTO verse_explanation_usage (user_id, calendar_day, count) VALUES (?, ?, 1)
-       ON CONFLICT(user_id, calendar_day) DO UPDATE SET count = count + 1`
-    ).run(userId, day);
+function dayIn(now, timeZone) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
+}
+
+function dayStart(now, timeZone) {
+  const today = dayIn(now, timeZone);
+  let low = now - 26 * 60 * 60_000;
+  let high = now;
+  while (high - low > 1000) {
+    const middle = Math.floor((low + high) / 2);
+    if (dayIn(middle, timeZone) === today) high = middle;
+    else low = middle;
+  }
+  return high;
+}
+
+export function bibleVerseCount() {
+  return bundledBible().reduce((sum, [, chapters]) => sum + chapters.reduce((count, verses) => count + verses.length, 0), 0);
+}
+
+export function explanationsComplete() {
+  const saved = getDb().prepare(
+    "SELECT COUNT(*) AS n FROM verse_explanations WHERE verse IS NOT NULL AND verse_end = verse"
+  ).get().n;
+  return saved >= bibleVerseCount();
+}
+
+function memberPremium(userId) {
+  return isPremium(getDb().prepare("SELECT premium_until FROM users WHERE id = ?").get(userId) || {});
+}
+
+function clicksSince(userId, kind, since) {
+  return getDb().prepare(
+    "SELECT COUNT(*) AS n FROM verse_explanation_clicks WHERE user_id = ? AND kind = ? AND created_at >= ?"
+  ).get(userId, kind, new Date(since).toISOString()).n;
+}
+
+/** A click stays open while either the UTC day or the Pacific day still has room. */
+function allowanceOpen(userId, kind, limit, now) {
+  const utc = clicksSince(userId, kind, dayStart(now, "UTC"));
+  const pacific = clicksSince(userId, kind, dayStart(now, "America/Los_Angeles"));
+  return utc < limit || pacific < limit;
+}
+
+function recordClick(userId, kind, now) {
+  const db = getDb();
+  db.prepare("INSERT INTO verse_explanation_clicks (user_id, kind, created_at) VALUES (?, ?, ?)").run(userId, kind, new Date(now).toISOString());
+  db.prepare("DELETE FROM verse_explanation_clicks WHERE created_at < ?").run(new Date(now - 3 * 24 * 60 * 60_000).toISOString());
+}
+
+function reserveGeneration(userId, now = Date.now()) {
+  return withTransaction(() => {
+    const limit = memberPremium(userId) ? PREMIUM_GENERATE_LIMIT : FREE_GENERATE_LIMIT;
+    if (!allowanceOpen(userId, "generate", limit, now)) {
+      fail(429, "You have reached your daily limit for new explanations. Try again later");
+    }
+    recordClick(userId, "generate", now);
+    return getDb().prepare("SELECT last_insert_rowid() AS id").get().id;
   });
+}
+
+function refundClick(id) {
+  if (id) getDb().prepare("DELETE FROM verse_explanation_clicks WHERE id = ?").run(id);
+}
+
+function reserveView(userId, now = Date.now()) {
+  if (!explanationsComplete() || memberPremium(userId)) return;
+  if (!allowanceOpen(userId, "view", FREE_VIEW_LIMIT, now)) {
+    fail(429, "You have reached your daily limit for reading explanations. Try again later");
+  }
+  recordClick(userId, "view", now);
+}
+
+export function explanationDownload(user, { admin = false } = {}) {
+  if (!explanationsComplete()) fail(409, "The full Bible explanation set is not finished yet");
+  if (!admin && !isPremium(user)) fail(403, "Premium members can download the completed explanations");
+  const rows = getDb().prepare(
+    "SELECT reference, explanation, book, chapter, verse FROM verse_explanations WHERE verse_end = verse ORDER BY book, chapter, verse"
+  ).all();
+  return {
+    filename: "verse-reflections.json",
+    complete: true,
+    count: rows.length,
+    explanations: rows.map((row) => ({
+      book: bundledBible()[row.book]?.[0] || "",
+      chapter: row.chapter,
+      verse: row.verse,
+      reference: row.reference || referenceLabel({ book: bundledBible()[row.book][0], chapter: row.chapter, verse: row.verse }),
+      explanation: stripPastorNote(row.explanation) || row.explanation,
+    })),
+  };
 }
 
 export async function explainReference(reference, { userId = null, regenerate = false, attempts = 2, stricter = false } = {}) {
   const passage = resolveBibleReference(reference);
   const existing = savedExplanation(passage.reference);
-  if (existing && !regenerate) return { ...serializeExplanation(existing), cached: true };
+  if (existing && !regenerate) {
+    if (userId) reserveView(userId);
+    return { ...serializeExplanation(existing), cached: true };
+  }
 
   const pending = inflight.get(passage.key);
   if (pending) {
     const result = await pending;
+    if (userId) reserveView(userId);
     return { ...result, cached: true };
   }
 
   const config = providerConfig();
   if (!config) fail(503, "Explanations are not configured. Try again later");
-  if (userId) reserve(userId);
+  const clickId = userId ? reserveGeneration(userId) : null;
 
   const revision = revisions.get(passage.key) || 0;
   const task = (async () => {
@@ -274,6 +362,9 @@ export async function explainReference(reference, { userId = null, regenerate = 
   inflight.set(passage.key, task);
   try {
     return { ...(await task), cached: false };
+  } catch (error) {
+    refundClick(clickId);
+    throw error;
   } finally {
     if (inflight.get(passage.key) === task) inflight.delete(passage.key);
   }

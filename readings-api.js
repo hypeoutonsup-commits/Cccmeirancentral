@@ -3,9 +3,10 @@ import { getDb } from "./db.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 import { resolveBibleReference } from "./bible-reference.js";
 import {
-  dailyLimit, explainReference, fail, markExplanationChanged, passagePlace, providerConfig,
+  dailyLimit, explainReference, explanationDownload, explanationsComplete, fail, markExplanationChanged, passagePlace, providerConfig,
   savedExplanation, serializeExplanation, stripPastorNote,
 } from "./explanations.js";
+import { isPremium } from "./part2.js";
 import { explanationManifest, explanationPack } from "./explanation-offline.js";
 import {
   bibleOutline, jobStatus, pauseExplanationJob, resumeExplanationJob, setBulkDailyCap,
@@ -51,7 +52,15 @@ export async function handleReadings(req, res, { requireUser, readBody }) {
 
   if (member) {
     if (method === "GET" && path === "/api/explanations/status") {
-      return done(200, { enabled: Boolean(providerConfig()) });
+      const complete = explanationsComplete();
+      return done(200, {
+        enabled: Boolean(providerConfig()),
+        complete,
+        download: complete && isPremium(user),
+      });
+    }
+    if (method === "GET" && path === "/api/explanations/download") {
+      return done(200, explanationDownload(user));
     }
     if (method === "POST" && path === "/api/explanations") {
       const body = await bodyOf(5000);
@@ -129,6 +138,9 @@ export async function handleReadings(req, res, { requireUser, readBody }) {
       });
     }
 
+    if (method === "GET" && path === "/api/admin/explanations/download") {
+      return done(200, explanationDownload(user, { admin: true }));
+    }
     if (method === "GET" && path === "/api/admin/explanations/job") {
       return done(200, { ...jobStatus(), books: bibleOutline() });
     }
