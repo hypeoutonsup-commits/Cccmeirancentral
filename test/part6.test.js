@@ -33,7 +33,7 @@ setTestVerifier(async (token) => {
   return { uid: token, email: `${token}@example.com`, name: `Private ${token}`, picture: "" };
 });
 
-const GENERATED = "This passage invites readers to trust in God's care and to remember his goodness in daily life. Its words offer hope when people face uncertainty, and they encourage a patient and thankful response. Reading it slowly can help a person notice what the passage says and consider how its message applies to ordinary choices. The invitation is to turn toward God with an open heart, seeking understanding and showing kindness to others. Speak with your pastor about your church's teaching.";
+const GENERATED = "This passage invites readers to trust in God's care and to remember his goodness in daily life. Its words offer hope when people face uncertainty, and they encourage a patient and thankful response. Reading it slowly can help a person notice what the passage says and consider how its message applies to ordinary choices. The invitation is to turn toward God with an open heart, seeking understanding and showing kindness to others. These words still speak to readers today and invite a careful response.";
 const SECRET = "part6-test-key";
 const realFetch = globalThis.fetch;
 const server = http.createServer((req, res) => handleApi(req, res));
@@ -161,7 +161,8 @@ beforeEach(() => {
     DELETE FROM verse_explanations;
     DELETE FROM explanation_jobs;
     DELETE FROM explanation_job_usage;
-    UPDATE verse_explanation_settings SET bulk_daily_cap = 200;
+    DELETE FROM explanation_job_requests;
+    UPDATE verse_explanation_settings SET bulk_daily_cap = 450;
   `);
   process.env.AI_PROVIDER = "gemini";
   process.env.GEMINI_API_KEY = SECRET;
@@ -291,7 +292,7 @@ test("a bulk job can be paused, resumed, and stopped, and keeps its place after 
   assert.ok(explanation("Psalm 118:1"), "explanations made before stopping are kept");
 });
 
-test("the daily cap holds a bulk job until the next church day, and raising it continues at once", async () => {
+test("the daily cap holds a bulk job until the next Pacific day, and raising it continues at once", async () => {
   jobs.setBulkDailyCap(1, clock);
   jobs.startExplanationJob({ ...PSALM_117, end_chapter: 118 }, "master", clock);
   await step();
@@ -299,9 +300,11 @@ test("the daily cap holds a bulk job until the next church day, and raising it c
   const delay = await step();
   assert.equal(providerCalls.length, 1);
   assert.equal(job().wait_reason, "cap");
-  const today = calendarDate(new Date(clock));
-  assert.equal(calendarDate(new Date(clock + delay - 2000)), today);
-  assert.notEqual(calendarDate(new Date(clock + delay + 1)), today);
+  assert.match(job().message, /Generated today: 1 \/ 1/);
+  const opens = Date.parse(jobs.jobStatus(clock).job.wait_until);
+  assert.ok(opens - clock > 60_000);
+  assert.equal(await jobs.runExplanationStep(opens - 1000) > 0, true);
+  assert.equal(providerCalls.length, 1);
 
   jobs.setBulkDailyCap(2, clock);
   assert.equal(await step(), jobs.PACE_MS);

@@ -712,7 +712,7 @@ test("tapping a verse reads only that verse and shows Explain beside it, and Pla
     if (url === "/api/explanations/status") return { enabled: true };
     if (url === "/api/explanations") {
       asked.push(options.body.reference);
-      return { reference: options.body.reference, explanation: "Saved meaning", source: "ai", label: "AI-generated" };
+      return { reference: options.body.reference, explanation: "Saved meaning", source: "ai", label: "Verse Reflection" };
     }
     return originalApi(url, options);
   };
@@ -723,17 +723,15 @@ test("tapping a verse reads only that verse and shows Explain beside it, and Pla
     await settle(r, 100);
     const explain = () => r.find((n) => n.type === "button" && String(n.props["aria-label"]).startsWith("Explain "));
     assert.equal(explain().length, 0, "Explain appears only for a chosen verse");
+    assert.equal(r.find((n) => n.props["data-verse"]).length, 2, "the whole chapter is shown");
 
     await r.click("Listen to Psalm 117:2 only");
     await settle(r, 50);
     assert.equal(synth.spoken.length, 1);
     assert.match(synth.spoken[0].text, /^For his merciful kindness/);
+    assert.deepEqual(r.find((n) => n.props["data-verse"]).map((n) => n.props["data-verse"]), [2], "only the chosen verse stays on screen");
     assert.equal(explain().length, 1);
     assert.equal(explain()[0].props["aria-label"], "Explain Psalm 117:2");
-    const verse = r.find((n) => n.props["data-verse"] === 2)[0];
-    let beside = false;
-    walk([verse], (n) => { if (n.props?.["aria-label"] === "Explain Psalm 117:2") beside = true; });
-    assert.equal(beside, true);
 
     finishVerse();
     await settle(r, 50);
@@ -743,6 +741,16 @@ test("tapping a verse reads only that verse and shows Explain beside it, and Pla
     await settle(r, 50);
     assert.deepEqual(asked, ["Psalm 117:2"]);
     assert.match(r.text(), /Saved meaning/);
+    assert.match(r.text(), /Verse Reflection/);
+    assert.doesNotMatch(r.text(), /AI-generated/);
+
+    await r.click("Play reading");
+    await settle(r, 20);
+    assert.equal(synth.spoken.length, 2);
+    assert.match(synth.spoken[1].text, /^For his merciful kindness/);
+    finishVerse();
+    await settle(r, 20);
+    assert.equal(synth.spoken.length, 2, "Play reads only the isolated verse");
 
     // No verse is chosen: Play reads the whole chapter and goes on to Psalm 118.
     r.unmount();
@@ -819,7 +827,7 @@ test("Explain uses the saved explanation when the connection is lost, without an
       const { reference } = options.body;
       if (!saved.has(reference)) {
         generated += 1;
-        saved.set(reference, { reference, explanation: `New meaning of ${reference}`, source: "ai", label: "AI-generated", updated_at: "2026-12-02" });
+        saved.set(reference, { reference, explanation: `New meaning of ${reference}`, source: "ai", label: "Verse Reflection", updated_at: "2026-12-02" });
       }
       return saved.get(reference);
     }

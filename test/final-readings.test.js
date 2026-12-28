@@ -37,7 +37,7 @@ let base;
 let calls = [];
 let providerMode = "ok";
 
-const GENERATED = "This passage invites readers to trust in God's care and to remember his goodness in daily life. Its words offer hope when people face uncertainty, and they encourage a patient and thankful response. Reading it slowly can help a person notice what the passage says and consider how its message applies to ordinary choices. The invitation is to turn toward God with an open heart, seeking understanding and showing kindness to others. Speak with your pastor about your church's teaching.";
+const GENERATED = "This passage invites readers to trust in God's care and to remember his goodness in daily life. Its words offer hope when people face uncertainty, and they encourage a patient and thankful response. Reading it slowly can help a person notice what the passage says and consider how its message applies to ordinary choices. The invitation is to turn toward God with an open heart, seeking understanding and showing kindness to others. These words still speak to readers today and invite a careful response.";
 
 globalThis.fetch = async (input, init = {}) => {
   const url = String(input instanceof Request ? input.url : input);
@@ -153,7 +153,7 @@ test("explanations require login and cache normalized references", async () => {
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.equal(second.status, 200);
   assert.equal(calls.length, 1);
-  assert.equal(first.data.label, "AI-generated");
+  assert.equal(first.data.label, "Verse Reflection");
   assert.equal(first.cache, "no-store");
   const words = first.data.explanation.split(/\s+/).length;
   assert.ok(words >= 80 && words <= 150);
@@ -271,7 +271,7 @@ test("members report explanations and admins edit, replace, and delete them", as
 
   const replaced = await admin("POST", "/api/admin/explanations/replace", { reference: "Romans 5:8" });
   assert.equal(replaced.status, 200);
-  assert.equal(replaced.data.label, "AI-generated");
+  assert.equal(replaced.data.label, "Verse Reflection");
 
   assert.equal((await request("DELETE", "/api/admin/explanations", { body: { reference: "Romans 5:8" } })).status, 403);
   assert.equal((await admin("DELETE", "/api/admin/explanations", { reference: "Romans 5:8" })).status, 200);
@@ -432,7 +432,7 @@ test("daily explanations follow imported, saved or generated, and reflection fal
   const response = await request("GET", "/daily-commit/offline");
   days = response.data.days;
   assert.equal(find("John 3:18").explanation, GENERATED);
-  assert.equal(find("John 3:18").explanation_label, "AI-generated");
+  assert.equal(find("John 3:18").explanation_label, "Verse Reflection");
   assert.equal(calls.length, 1);
   assert.equal(getDb().prepare("SELECT COUNT(*) AS n FROM verse_explanation_usage").get().n, 0);
 });
