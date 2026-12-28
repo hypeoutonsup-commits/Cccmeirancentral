@@ -144,8 +144,8 @@ function BibleReader({ bible }) {
     initializedController.current = controller;
     const saved = controller.getSnapshot();
     if (!parseView(bible, params) && saved.hasSaved) {
-      setView({ book: saved.position.book, chapter: saved.position.chapter, verse: saved.position.verse, end: saved.position.verse });
-      setScrollTarget((value) => value + 1);
+      // Open on the saved chapter with every verse showing. A verse is isolated only when the member chooses one.
+      setView({ book: saved.position.book, chapter: saved.position.chapter, verse: 0, end: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, bible]);
@@ -234,8 +234,17 @@ function BibleReader({ bible }) {
       chunk: 0,
     };
 
+  const isolated = view.verse > 0 && (view.end || view.verse) === view.verse;
+
   const play = () => {
-    if (!controller || !verseText(bible, startPosition)) return;
+    if (!controller) return;
+    // One chosen verse: Play reads only that verse.
+    if (isolated) {
+      continueSaved.current = false;
+      controller.play({ book: view.book, chapter: view.chapter, verse: view.verse, chunk: 0 }, { single: true });
+      return;
+    }
+    if (!verseText(bible, startPosition)) return;
     continueSaved.current = true;
     controller.play(startPosition);
   };
@@ -392,10 +401,11 @@ function BibleReader({ bible }) {
               onChange={(event) => {
                 const verse = Number(event.target.value);
                 if (verse) chooseVerse(verse);
+                else navigateTo({ book: view.book, chapter: view.chapter, verse: 0, end: 0 });
               }}
               className="min-h-11 w-full rounded-lg border bg-white px-2 text-sm"
             >
-              <option value="">Choose a verse</option>
+              <option value="">All Verses</option>
               {verses.map((_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
             </select>
           </div>
@@ -405,26 +415,31 @@ function BibleReader({ bible }) {
 
       <div>
         <p className="mb-2 text-sm text-[var(--muted)]">
-          {verseText(bible, startPosition)
-            ? `Listen from ${referenceLabel({ book: bible[startPosition.book][0], chapter: startPosition.chapter, verse: startPosition.verse })}. Play reads verse by verse and continues to the next chapter and book. Tap a verse number to hear only that verse.`
-            : "Choose an available chapter to listen."}
+          {isolated
+            ? `Play reads only ${referenceLabel({ book: bookName, chapter: view.chapter, verse: view.verse })}. Choose All Verses to read the whole chapter.`
+            : verseText(bible, startPosition)
+              ? `Listen from ${referenceLabel({ book: bible[startPosition.book][0], chapter: startPosition.chapter, verse: startPosition.verse })}. Play reads verse by verse and continues to the next chapter and book. Tap a verse number to hear only that verse.`
+              : "Choose an available chapter to listen."}
         </p>
         <ListenControls
           controller={controller}
           state={state}
           onPlay={play}
-          disabled={!verseText(bible, startPosition)}
+          disabled={isolated ? !verses[view.verse - 1] : !verseText(bible, startPosition)}
           title="Listen to the Bible"
         />
       </div>
 
       <article ref={reader} className="card scroll-mt-24 p-4" aria-labelledby="bible-chapter-title">
         <h2 id="bible-chapter-title" className="mb-3 text-xl font-bold">
-          {referenceLabel({ book: bookName, chapter: view.chapter })}
+          {isolated
+            ? referenceLabel({ book: bookName, chapter: view.chapter, verse: view.verse })
+            : referenceLabel({ book: bookName, chapter: view.chapter })}
         </h2>
         {view.invalid && <p role="alert" className="mb-3 text-sm text-[var(--danger)]">This passage is not available. Choose another book, chapter, or verse.</p>}
         {verses.map((text, index) => {
           const number = index + 1;
+          if (view.verse > 0 && (number < view.verse || number > (view.end || view.verse))) return null;
           const selected = view.verse > 0 && number >= view.verse && number <= (view.end || view.verse);
           const reading = Boolean(spokenHere && spoken.verse === number);
           return (
@@ -450,12 +465,10 @@ function BibleReader({ bible }) {
                 {text}
                 {reading && <span className="sr-only"> (currently reading)</span>}
               </p>
-              {explanationReference && number === (view.end || view.verse) && (
-                <ExplainVerse key={explanationReference} reference={explanationReference} />
-              )}
             </div>
           );
         })}
+        {explanationReference && <ExplainVerse key={explanationReference} reference={explanationReference} />}
       </article>
 
       {chapterNavigation("end of chapter")}
