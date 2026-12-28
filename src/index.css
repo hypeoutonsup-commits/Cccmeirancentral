@@ -261,6 +261,14 @@ body {
   padding: 12px 14px;
 }
 
+.answer-btn[aria-disabled="true"], .btn-primary[aria-disabled="true"], .btn-secondary[aria-disabled="true"] {
+  cursor: default;
+}
+
+.btn-primary[aria-disabled="true"], .btn-secondary[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
 .no-select, .no-select * {
   user-select: none;
   -webkit-user-select: none;
@@ -904,4 +912,12 @@ body {
   .app-main:has(> .app-notifications) > .desktop-sponsor-column {
     grid-row: 3;
   }
+}
+
+.connecting-note {
+  display: block;
+  flex-basis: 100%;
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
 }

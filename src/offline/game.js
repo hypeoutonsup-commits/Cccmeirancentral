@@ -18,7 +18,7 @@ function normalizeUid(uid) {
 }
 
 function emptyProgress() {
-  return { active: null, recent: [], served: {}, runs: 0, best_level: 0, best_score: 0, server: null, message: "" };
+  return { active: null, recent: [], served: {}, runs: 0, best_level: 0, best_score: 0, server: null };
 }
 
 const generations = new Map();
@@ -109,6 +109,7 @@ function enqueue(uid, run, queue, now) {
     answers: run.answers.slice(run.queued_count),
     finished,
     ...(run.abandoned ? { abandoned: true } : {}),
+    ...(run.base && run.queued_count === 0 ? { base: run.base } : {}),
     started_at: iso(run, run.started_at),
     completed_at: iso(run, completed),
   };
@@ -120,10 +121,10 @@ function recordServed(progress, run, now) {
   if (run?.current) progress.served = { ...progress.served, [run.current.id]: now };
 }
 
-export async function startOfflineGame(uid, pack) {
+export async function startOfflineGame(uid, pack, { base = null, skip = null } = {}) {
   const id = uid || null;
   requireInstalled();
-  if (!pack) throw new Error("Connect to the internet once to download offline questions.");
+  if (!pack) throw new Error("No questions are available right now. Please try again.");
   const pk = progressKey(id);
   const qk = queueKey(id);
   const started = generation(id);
@@ -142,7 +143,7 @@ export async function startOfflineGame(uid, pack) {
       }
       progress.recent = [previous.used, ...progress.recent].slice(0, 20);
     }
-    created = createOfflineRun(pack, progress, { id: uniqueId(), now });
+    created = createOfflineRun(pack, progress, { id: uniqueId(), now, base: id ? base : base && { score: base.score }, skip });
     progress.active = created;
     recordServed(progress, created, now);
     return { [pk]: progress, ...(id ? { [qk]: queue } : {}) };
@@ -299,14 +300,9 @@ async function runSync(uid) {
     all.push(...results);
 
     if (started === generation(uid) && (auth.currentUser?.uid || null) === uid) {
-      const accepted = all.filter((item) => item.status === "accepted").length;
-      const rejected = all.filter((item) => item.status === "rejected");
-      let message = `${accepted} offline practice ${accepted === 1 ? "entry" : "entries"} synced`;
-      if (rejected.length) message += `. ${rejected.length} rejected: ${[...new Set(rejected.map((item) => item.reason))].join(". ")}`;
       await updateData(progressKey(uid), emptyProgress(), (saved) => ({
         ...saved,
         server: data.progress || saved.server,
-        message,
       }));
     }
   }

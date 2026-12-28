@@ -1,199 +1,202 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { sendStep } from "../answers";
 import { api } from "../apiClient";
+import AnswerOptions, { resultMessage } from "../components/AnswerOptions";
 import { useAuth } from "../context/AuthContext";
-import { useOnline } from "../components/OfflineStatus";
-import { removeSavedLesson, saveLesson, savedLessons } from "../offline/lessons";
-import { isInstalled } from "../offline/installed";
-import InstallOffline from "../components/InstallOffline";
-import { SavedLabel } from "./SavedContentPage";
+import { removeSavedLesson, saveLesson } from "../offline/lessons";
 
-function OfflineLessons({ course, title }) {
-  const { user } = useAuth();
-  const [params] = useSearchParams();
-  const [lessons, setLessons] = useState(null);
-  const [selected, setSelected] = useState(null);
+const COURSES = {
+  constitution: { base: "/api/constitution", title: "Constitution lessons" },
+  order_of_service: { base: "/api/courses/order_of_service", title: "Order of Service lessons" },
+};
+
+const clauseKey = (course, day) => `ccc-clause-${course}-${day}`;
+
+/** One lesson quiz, from the first question to the score screen. */
+function LessonQuiz({ base, quiz, onFinished, onNext, onReadAgain, onTryAgain, onBack }) {
+  const [question, setQuestion] = useState(quiz.question);
+  const [chosen, setChosen] = useState(null);
+  const [result, setResult] = useState(null);
+  const [score, setScore] = useState(null);
   const [message, setMessage] = useState("");
-  const uid = user?.uid;
+  const [announcement, setAnnouncement] = useState("");
+  const heading = useRef(null);
+  const busy = useRef(false);
+  const open = useRef(null);
 
   useEffect(() => {
-    let cancelled = false;
-    savedLessons(uid, course).then((items) => {
-      if (cancelled) return;
-      setLessons(items);
-      const day = Number(params.get("day")) || 0;
-      const requested = items.find((item) => item.day === day);
-      const latest = [...items].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))[0];
-      setSelected(requested || latest || null);
-      if (day && !requested) setMessage("This lesson has not been saved on this device. Connect to the internet to open it.");
-    }).catch(() => {
-      if (!cancelled) setLessons([]);
-    });
-    return () => { cancelled = true; };
-  }, [uid, course, params]);
+    const controller = new AbortController();
+    open.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [question.token, Boolean(score)]);
+
+  const moveOn = (reply) => {
+    busy.current = false;
+    setChosen(null);
+    setResult(null);
+    setAnnouncement("");
+    if (reply.finished) {
+      setScore(reply);
+      onFinished();
+    } else setQuestion(reply.question);
+  };
+
+  const answer = async (option) => {
+    if (busy.current) return;
+    busy.current = true;
+    const { signal } = open.current;
+    setMessage("");
+    setChosen(option);
+    setAnnouncement(`You chose ${question.options.find((item) => item.index === option)?.text}.`);
+    try {
+      const [reply] = await Promise.all([
+        sendStep(`${base}/quiz/answer`, { session_id: quiz.session_id, token: question.token, option }, { signal, note: true }),
+        new Promise((resolve) => { setTimeout(resolve, 350); }),
+      ]);
+      if (signal.aborted) return;
+      setResult(reply);
+      setAnnouncement(resultMessage(reply));
+      if (reply.correct) setTimeout(() => { if (!signal.aborted) moveOn(reply); }, 600);
+    } catch (error) {
+      if (signal.aborted) return;
+      busy.current = false;
+      setChosen(null);
+      setAnnouncement("");
+      setMessage(error.message);
+    }
+  };
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <Link to="/daily" className="btn-secondary">Daily Commit</Link>
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
-      <p className="text-sm">You are offline. Saved lessons are read-only.</p>
-      {selected && <SavedLabel time={selected.opened_at} />}
-      <div role="status" aria-live="polite" className="text-sm">{message}</div>
-      {lessons === null && <p>Loading</p>}
-      {lessons?.length === 0 && (
-        <section className="card p-4">
-          <h2 className="font-semibold">You are offline</h2>
-          <p className="mt-2 text-sm">No lessons from this course are saved on this device yet. Connect to the internet and open a lesson to save it.</p>
-        </section>
-      )}
-      {lessons?.length > 0 && (
-        <div className="space-y-2">
-          {lessons.map((item) => (
-            <button key={item.day} type="button" aria-pressed={selected?.day === item.day} className="card min-h-11 w-full p-3 text-left" onClick={() => { setSelected(item); setMessage(""); }}>
-              Day {item.day}: {item.title}
-            </button>
-          ))}
-        </div>
-      )}
-      {selected && (
-        <article className="card space-y-3 p-4">
-          <h2 className="text-lg font-semibold">Day {selected.day}: {selected.title}</h2>
-          <p className="whitespace-pre-wrap" style={{ fontSize: 20, lineHeight: 1.6 }}>{selected.body}</p>
-          {selected.key_points && (
-            <div>
-              <h3 className="font-semibold">Key points</h3>
-              <p className="whitespace-pre-wrap">{selected.key_points}</p>
-            </div>
+    <section className="card space-y-3 p-4" aria-labelledby="lesson-quiz-title">
+      <p className="sr-only" role="status" aria-live="assertive" aria-atomic="true">{announcement}</p>
+      {score ? (
+        <>
+          <h2 id="lesson-quiz-title" ref={heading} tabIndex={-1} className="text-lg font-semibold">You got {score.score} of {score.total}</h2>
+          <p>{score.advice}</p>
+          <div className="flex flex-col gap-2">
+            {score.next_day && <button type="button" className="btn-primary" onClick={() => onNext(score.next_day)}>Next lesson</button>}
+            <button type="button" className="btn-secondary" onClick={onReadAgain}>Read this lesson again</button>
+            <button type="button" className="btn-secondary" onClick={onTryAgain}>Try the quiz again</button>
+            <button type="button" className="btn-secondary" onClick={onBack}>Back to lessons</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm">Question {question.question_number} of {question.total}</p>
+          <h2 id="lesson-quiz-title" ref={heading} tabIndex={-1} className="font-semibold">{question.question}</h2>
+          <AnswerOptions options={question.options} chosen={chosen} locked={chosen !== null} result={result} onChoose={answer} className="btn-secondary block w-full text-left" />
+          {result && <p className="text-sm font-medium">{result.correct ? "Correct" : "Not correct"}</p>}
+          {result && !result.correct && (
+            <button type="button" className="btn-primary" onClick={() => moveOn(result)}>{result.finished ? "See my score" : "Next question"}</button>
           )}
-          <button type="button" className="btn-secondary" onClick={() => setMessage("Quizzes need an internet connection. Connect to the internet to take this quiz.")}>
-            Take quiz
-          </button>
-        </article>
+          {message && <p role="alert" className="text-sm text-[var(--danger)]">{message}</p>}
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
-export default function ConstitutionPage({ course = "constitution" }) {
-  const online = useOnline();
-  if (!online && !isInstalled()) return <InstallOffline />;
-  if (!online) {
-    return <OfflineLessons course={course} title={course === "constitution" ? "Constitution lessons" : "Order of Service lessons"} />;
-  }
-  return <OnlineConstitutionPage course={course} />;
-}
-
-function OnlineConstitutionPage({ course = "constitution" }) {
+function Lessons({ course }) {
   const { user } = useAuth();
   const uid = user?.uid;
-  const base = course === "constitution" ? "/api/constitution" : `/api/courses/${course}`;
-  const title = course === "constitution" ? "Constitution lessons" : "Order of Service lessons";
-  const quizLabel = course === "constitution" ? "Constitution quiz" : "Order of Service quiz";
+  const { base, title } = COURSES[course];
   const [data, setData] = useState(null);
   const [lesson, setLesson] = useState(null);
   const [font, setFont] = useState(20);
   const [clause, setClause] = useState(0);
   const [message, setMessage] = useState("");
   const [quiz, setQuiz] = useState(null);
-  const [quizDone, setQuizDone] = useState(null);
-  const [quizReview, setQuizReview] = useState(null);
-  const [quizFlash, setQuizFlash] = useState("");
-  const answering = useRef(false);
   const [searchParams] = useSearchParams();
   const requestedDay = Number(searchParams.get("day")) || 0;
   const lessonRef = useRef(null);
+  const listRef = useRef(null);
+  const focusLesson = useRef(false);
+  const wanted = useRef(0);
 
-  const load = () => api(base).then(setData).catch((error) => setMessage(error.message));
+  const load = () => api(base).then((next) => {
+    setData(next);
+    return next;
+  });
 
-  const startQuiz = async (day) => {
+  const openDay = async (day, { focus = true, action = true } = {}) => {
+    wanted.current = day;
     setMessage("");
-    const result = await api(`${base}/quiz/start`, { method: "POST", body: { day } });
-    if (result.empty) {
+    try {
+      const result = await api(`${base}/${day}`, { action });
+      if (wanted.current !== day) return;
+      focusLesson.current = focus;
       setQuiz(null);
-      setQuizDone(null);
-      setMessage(result.message || "Quiz coming soon");
-      return;
+      setLesson(result.lesson);
+      saveLesson(uid, course, result.lesson).catch(() => {});
+      setClause(Number(localStorage.getItem(clauseKey(course, day)) || 0));
+    } catch (error) {
+      if (error.status === 403 || error.status === 404) removeSavedLesson(uid, course, day).catch(() => {});
+      if (wanted.current === day) setMessage(error.message);
     }
-    answering.current = false;
-    setQuizDone(null);
-    setQuizReview(null);
-    setQuizFlash("");
-    setQuiz(result);
   };
 
   useEffect(() => {
-    load();
-  }, [course]);
+    load()
+      .then((next) => openDay(requestedDay > 0 ? requestedDay : next.open_day || 1, { focus: requestedDay > 0, action: false }))
+      .catch((error) => setMessage(error.message));
+  }, [requestedDay]);
 
   useEffect(() => {
-    if (!data) return;
-    const day = requestedDay > 0 ? requestedDay : (data.open_day || 1);
-    api(`${base}/${day}`).then((result) => {
-      setLesson(result.lesson);
-      saveLesson(uid, course, result.lesson).catch(() => {});
-      const saved = Number(localStorage.getItem(`ccc-clause-${course}-${day}`) || 0);
-      setClause(saved);
-    }).catch((error) => {
-      if (error.status === 403 || error.status === 404) removeSavedLesson(uid, course, day).catch(() => {});
-      setMessage(error.message);
-    });
-  }, [data]);
+    if (!focusLesson.current || !lesson || !lessonRef.current) return;
+    focusLesson.current = false;
+    lessonRef.current.scrollIntoView({ block: "start" });
+    lessonRef.current.focus({ preventScroll: true });
+  }, [lesson]);
 
-  useEffect(() => {
-    if (requestedDay && lesson?.day === requestedDay && lessonRef.current) {
-      lessonRef.current.scrollIntoView({ block: "start" });
-      lessonRef.current.focus({ preventScroll: true });
-    }
-  }, [requestedDay, lesson?.day, course]);
-
-  const blocks = String(lesson?.body || "").split(/\n(?=Clause \d+)/).map((part) => part.trim()).filter(Boolean);
-  const current = blocks[Math.min(clause, Math.max(0, blocks.length - 1))] || lesson?.body || "";
-
-  const openDay = async (day) => {
+  const startQuiz = async () => {
     setMessage("");
     try {
-      const result = await api(`${base}/${day}`);
-      setLesson(result.lesson);
-      saveLesson(uid, course, result.lesson).catch(() => {});
-      setQuiz(null);
-      setQuizDone(null);
-      setClause(Number(localStorage.getItem(`ccc-clause-${course}-${day}`) || 0));
+      const result = await api(`${base}/quiz/start`, { method: "POST", body: { day: lesson.day } });
+      if (result.empty) setMessage(result.message || "Quiz coming soon");
+      else setQuiz(result);
     } catch (error) {
-      if (error.status === 403 || error.status === 404) removeSavedLesson(uid, course, day).catch(() => {});
       setMessage(error.message);
     }
   };
 
   const mark = async () => {
+    setMessage("");
     try {
       const result = await api(`${base}/read`, { method: "POST", body: { day: lesson.day } });
-      setMessage("Marked as read");
-      setData((currentData) => ({ ...currentData, streak: result.streak }));
-      await load();
-      if (result.start_quiz) await startQuiz(lesson.day);
-      else if (!lesson.quiz_count) setMessage("Quiz coming soon");
+      load().catch(() => {});
+      if (result.start_quiz) await startQuiz();
+      else setMessage("Lesson finished. The next lesson is open.");
     } catch (error) {
       setMessage(error.message);
     }
   };
 
-  if (!data) return <p className="p-6">{message || "Loading"}</p>;
+  if (!data) return <p className="p-6" role="status">{message || "Loading"}</p>;
 
-  const needed = lesson?.quiz_count ? Math.ceil(Math.min(10, lesson.quiz_count) * 0.7) : 0;
-  const shown = lesson?.quiz_count ? Math.min(10, lesson.quiz_count) : 0;
+  const blocks = String(lesson?.body || "").split(/\n(?=Clause \d+)/).map((part) => part.trim()).filter(Boolean);
+  const current = blocks[Math.min(clause, Math.max(0, blocks.length - 1))] || lesson?.body || "";
+  const goToClause = (next) => {
+    setClause(next);
+    localStorage.setItem(clauseKey(course, lesson.day), String(next));
+  };
 
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <Link to="/worldwide" className="btn-secondary">Back</Link>
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
       <p>Streak {data.streak}. Longest streak {data.longest_streak}.</p>
-      <p className="text-sm">Score at least 70 percent on the lesson quiz to unlock the next lesson. If a lesson has no questions, the quiz does not block you.</p>
+      <p className="text-sm">Read a lesson and answer its questions to open the next one. You can finish as many lessons as you like in one day.</p>
       <div aria-live="polite" className="text-sm">{message}</div>
       <div className="flex gap-2">
         <button type="button" className="btn-secondary" onClick={() => setFont((value) => Math.max(16, value - 2))}>Smaller text</button>
         <button type="button" className="btn-secondary" onClick={() => setFont((value) => Math.min(32, value + 2))}>Larger text</button>
       </div>
-      <div className="space-y-2">
+      <div ref={listRef} tabIndex={-1} role="group" aria-label="Lessons" className="space-y-2" style={{ scrollMarginTop: 100 }}>
         {data.lessons.map((item) => (
           <div key={item.day} className="card p-3">
             {item.unlocked ? (
@@ -201,12 +204,12 @@ function OnlineConstitutionPage({ course = "constitution" }) {
                 Day {item.day}: {item.title}{item.read ? " · read" : ""}{item.best_quiz_score != null ? ` · best quiz ${item.best_quiz_score}` : ""}
               </button>
             ) : (
-              <p>Day {item.day}: {item.locked_reason || "Unlocks tomorrow"}</p>
+              <p>Day {item.day}: {item.locked_reason || "Finish the previous lesson first"}</p>
             )}
           </div>
         ))}
       </div>
-      {lesson && (
+      {lesson && !quiz && (
         <article ref={lessonRef} tabIndex={-1} className="card space-y-3 p-4" style={{ scrollMarginTop: 100 }}>
           <h2 className="text-lg font-semibold">Day {lesson.day}: {lesson.title}</h2>
           <p className="text-sm">Where you stopped: part {clause + 1} of {blocks.length || 1}</p>
@@ -221,131 +224,36 @@ function OnlineConstitutionPage({ course = "constitution" }) {
             </div>
           )}
           <div className="flex gap-2">
-            <button type="button" className="btn-secondary" disabled={clause <= 0} onClick={() => {
-              const next = clause - 1;
-              setClause(next);
-              localStorage.setItem(`ccc-clause-${course}-${lesson.day}`, String(next));
-            }}>Previous clause</button>
-            <button type="button" className="btn-secondary" disabled={clause >= blocks.length - 1} onClick={() => {
-              const next = clause + 1;
-              setClause(next);
-              localStorage.setItem(`ccc-clause-${course}-${lesson.day}`, String(next));
-            }}>Next clause</button>
+            <button type="button" className="btn-secondary" disabled={clause <= 0} onClick={() => goToClause(clause - 1)}>Previous clause</button>
+            <button type="button" className="btn-secondary" disabled={clause >= blocks.length - 1} onClick={() => goToClause(clause + 1)}>Next clause</button>
           </div>
-          <button type="button" className="btn-primary" onClick={mark}>Mark today's lesson as read</button>
-          {lesson.quiz_count ? (
-            <p className="text-sm">You need {needed} of {shown} to unlock the next lesson.</p>
-          ) : (
-            <p className="text-sm">Quiz coming soon</p>
-          )}
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => startQuiz(lesson.day).catch((error) => setMessage(error.message))}
-          >
-            {lesson.quiz_count ? `Quiz, ${lesson.quiz_count} ${lesson.quiz_count === 1 ? "question" : "questions"}` : quizLabel}
-          </button>
+          <button type="button" className="btn-primary" onClick={mark}>{lesson.quiz_count ? "I have read this lesson. Start the quiz" : "Mark this lesson as read"}</button>
+          {!lesson.quiz_count && <p className="text-sm">Quiz coming soon</p>}
         </article>
       )}
-      {quizReview?.reveal && !quizDone && (
-        <section className="card space-y-3 p-4">
-          <h2 className="font-semibold">{quizReview.reveal.question}</h2>
-          {quizReview.reveal.options.map((option) => {
-            const correct = option.index === quizReview.reveal.correct_index;
-            const wrong = option.index === quizReview.reveal.chosen_index && !correct;
-            return (
-              <button
-                key={option.index}
-                type="button"
-                className="btn-secondary block w-full text-left"
-                style={correct ? { background: "#DCFCE7", borderColor: "#15803D" } : wrong ? { background: "#FEE2E2", borderColor: "#B42318" } : undefined}
-                disabled
-              >
-                <span>{option.text}</span>
-                {correct && <span className="mt-1 block text-sm font-semibold">Correct answer</span>}
-                {wrong && <span className="mt-1 block text-sm font-semibold">Your answer</span>}
-              </button>
-            );
-          })}
-          <p className="sr-only" aria-live="assertive">Not correct. Correct answer: {quizReview.reveal.correct_text}. Your answer: {quizReview.reveal.chosen_text}</p>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => {
-              const pending = quizReview;
-              setQuizReview(null);
-              if (pending.finished) {
-                setQuizDone(pending);
-                setQuiz(null);
-                setMessage(pending.message || "");
-                load();
-              } else {
-                answering.current = false;
-                setQuiz((current) => ({ ...current, question: pending.question }));
-              }
-            }}
-          >
-            Next question
-          </button>
-        </section>
-      )}
-      {quiz?.question && !quizDone && !quizReview && (
-        <section className={`card space-y-3 p-4 ${quizFlash === "correct" ? "bg-green-100" : ""}`}>
-          <p className="text-sm">{quiz.rule}</p>
-          <h2 className="font-semibold">Question {quiz.question.question_number} of {quiz.question.total}</h2>
-          <p>{quiz.question.question}</p>
-          {quizFlash === "correct" && <p className="text-sm font-medium" aria-live="polite">Correct</p>}
-          {quiz.question.options.map((option) => (
-            <button
-              key={option.index}
-              type="button"
-              className="btn-secondary block w-full text-left"
-              onClick={async () => {
-                if (answering.current) return;
-                answering.current = true;
-                try {
-                  const result = await api(`${base}/quiz/answer`, {
-                    method: "POST",
-                    body: { session_id: quiz.session_id, token: quiz.question.token, option: option.index },
-                  });
-                  if (!result.correct) {
-                    setQuizReview(result);
-                    return;
-                  }
-                  setQuizFlash("correct");
-                  window.setTimeout(() => {
-                    setQuizFlash("");
-                    if (result.finished) {
-                      setQuizDone(result);
-                      setQuiz(null);
-                      setMessage(result.message || "");
-                      load();
-                    } else {
-                      answering.current = false;
-                      setQuiz({ ...quiz, question: result.question });
-                    }
-                  }, 600);
-                } catch (error) {
-                  answering.current = false;
-                  setMessage(error.message);
-                }
-              }}
-            >
-              {option.text}
-            </button>
-          ))}
-        </section>
-      )}
-      {quizDone && (
-        <section className="card space-y-3 p-4" aria-live="polite">
-          <p className="font-semibold">{quizDone.message || `${quizDone.score} of ${quizDone.total}`}</p>
-          <button type="button" className="btn-primary" onClick={() => startQuiz(quizDone.day).catch((error) => setMessage(error.message))}>Try again</button>
-          <button type="button" className="btn-secondary" onClick={() => setQuizDone(null)}>Back to lesson</button>
-        </section>
+      {quiz && (
+        <LessonQuiz
+          key={quiz.session_id}
+          base={base}
+          quiz={quiz}
+          onFinished={() => { load().catch(() => {}); }}
+          onNext={openDay}
+          onReadAgain={() => { goToClause(0); openDay(lesson.day); }}
+          onTryAgain={startQuiz}
+          onBack={() => {
+            setQuiz(null);
+            listRef.current?.scrollIntoView({ block: "start" });
+            listRef.current?.focus({ preventScroll: true });
+          }}
+        />
       )}
       {data.finished && course === "constitution" && (
-        <button type="button" className="btn-primary" onClick={() => api("/api/constitution/again", { method: "POST", body: {} }).then(load)}>Read again</button>
+        <button type="button" className="btn-primary" onClick={() => api("/api/constitution/again", { method: "POST", body: {} }).then(load).catch((error) => setMessage(error.message))}>Read again</button>
       )}
     </div>
   );
+}
+
+export default function ConstitutionPage({ course = "constitution" }) {
+  return <Lessons key={course} course={course} />;
 }

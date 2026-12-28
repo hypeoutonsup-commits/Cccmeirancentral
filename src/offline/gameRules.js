@@ -95,7 +95,7 @@ export function chooseOfflineQuestion(pack, run, history = {}, random = Math.ran
 
 function serve(pack, run, history, now, random) {
   const question = chooseOfflineQuestion(pack, run, history, random);
-  if (!question) throw new Error("No offline questions are available. Connect to the internet to download questions.");
+  if (!question) throw new Error("No questions are available right now. Please try again.");
   const seconds = 20;
   const order = shuffle(["a", "b", "c", "d"], random);
   run.used = [...run.used, question.id];
@@ -112,25 +112,28 @@ function serve(pack, run, history, now, random) {
   return run;
 }
 
-export function createOfflineRun(pack, history = {}, { id, now = Date.now(), random = Math.random } = {}) {
+export function createOfflineRun(pack, history = {}, { id, now = Date.now(), random = Math.random, base = null, skip = null } = {}) {
   const settings = { ...DEFAULT_GAME_SETTINGS, ...(pack.settings || {}) };
   const premium = Boolean(pack.membership?.premium);
   const lives = settings.lives?.practice?.[premium ? "premium" : "free"] || 1;
+  const answered = Math.floor((base?.score || 0) / 10);
   const run = {
     id,
     mode: "practice",
     source: "offline",
     status: "playing",
-    level: 1,
-    question_index: 0,
-    score: 0,
+    // A round that began on the server continues from the score the server had judged.
+    level: Math.floor(answered / 10) + 1,
+    question_index: answered % 10,
+    score: answered * 10,
+    ...(base ? { base } : {}),
     lives_left: lives,
     lives_total: lives,
     premium,
     started_at: now,
     clock_offset: Number(pack.clock_offset || 0),
-    used: [],
-    level_used: [],
+    used: skip ? [skip] : [],
+    level_used: skip ? [skip] : [],
     answers: [],
     queued_count: 0,
     review: null,

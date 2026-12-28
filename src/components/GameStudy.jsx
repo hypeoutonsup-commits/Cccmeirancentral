@@ -2,12 +2,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import { api } from "../apiClient";
 import { readGamePack } from "../offline/game";
 import { useInstalled } from "../hooks/useInstalled";
-import InstallOffline from "./InstallOffline";
-import { filterStudy, formatBytes, TOPIC_LABELS } from "../offline/gameRules";
+import { filterStudy, TOPIC_LABELS } from "../offline/gameRules";
 
 const PAGE_SIZE = 20;
 
-export default function GameStudy({ uid = null, online }) {
+export default function GameStudy({ uid = null }) {
   const installed = useInstalled();
   const [content, setContent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -18,53 +17,42 @@ export default function GameStudy({ uid = null, online }) {
 
   useEffect(() => {
     let cancelled = false;
-    async function load() {
-      if (online) {
-        try {
-          const data = await api("/api/game/study");
-          if (cancelled) return;
-          setContent(data);
-          setError("");
-          setLoading(false);
-          return;
-        } catch {
-          // The saved pack is used below when the server cannot be reached.
-        }
-      }
+    let latest = false;
+    // The installed app shows its saved questions while the latest ones load.
+    const showSaved = async () => {
       const saved = await readGamePack(uid).catch(() => null);
+      if (cancelled || latest || !saved) return;
+      setContent(saved);
+      setLoading(false);
+    };
+    if (installed) showSaved();
+    api("/api/game/study").then((data) => {
       if (cancelled) return;
-      if (saved) {
-        setContent(saved);
-        setError("");
-      } else if (online) {
-        setError("Could not load Study questions. Connect to the internet and try again.");
-      } else if (installed) {
-        setError("No Study questions are saved yet. Connect to the internet once to download them.");
-      }
+      latest = true;
+      setContent(data);
+      setError("");
+    }).catch(() => {
+      if (!cancelled) setError("Could not load Study questions. Please try again.");
+    }).finally(() => {
       if (!cancelled) setLoading(false);
-    }
-    load();
-    const changed = () => { if (!online) load(); };
-    window.addEventListener("ccc-game-pack", changed);
+    });
+    window.addEventListener("ccc-game-pack", showSaved);
     return () => {
       cancelled = true;
-      window.removeEventListener("ccc-game-pack", changed);
+      window.removeEventListener("ccc-game-pack", showSaved);
     };
-  }, [uid, online, installed]);
+  }, [uid, installed]);
 
   const filtered = useMemo(() => filterStudy(content, topic, search), [content, topic, search]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
 
-  if (!online && !installed && !content) return <InstallOffline />;
-
   return (
     <section className="space-y-4 px-4" aria-labelledby="study-title">
       <div>
         <h1 id="study-title" className="text-xl font-semibold text-[var(--blue-900)]">Study</h1>
         <p className="mt-2 text-sm text-[var(--muted)]">Read questions, correct answers, and related clauses or lessons at your own pace. Study is not timed or scored.</p>
-        {content?.compressed_bytes ? <p className="mt-1 text-sm text-[var(--muted)]">Offline pack: {formatBytes(content.compressed_bytes)} compressed</p> : null}
       </div>
 
       <div className="card space-y-3 p-4">
