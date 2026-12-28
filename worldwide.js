@@ -362,84 +362,8 @@ function constitutionState(userId) {
   };
 }
 
-function hoursBetween(later, earlier) {
-  return (new Date(later).getTime() - new Date(earlier).getTime()) / 36e5;
-}
-
 export function constitutionSummary(userId) {
   return courseSummary(userId);
-}
-
-function quizCount(day) {
-  return getDb()
-    .prepare("SELECT COUNT(*) AS count FROM question_bank WHERE lesson_day = ? AND active = 1 AND status = 'approved' AND hidden_at IS NULL")
-    .get(day).count;
-}
-
-function shuffle(items) {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = crypto.randomInt(i + 1);
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function publicQuizQuestion(session, question) {
-  const order = JSON.parse(session.option_order || "[]");
-  const map = { a: question.option_a, b: question.option_b, c: question.option_c, d: question.option_d };
-  const total = JSON.parse(session.question_ids || "[]").length;
-  return {
-    id: question.id,
-    question: question.question,
-    options: order.map((key, index) => ({ index, text: map[key] })),
-    token: session.question_token,
-    question_number: session.question_index + 1,
-    total,
-    score: session.score,
-  };
-}
-
-function serveQuizQuestion(session) {
-  const ids = JSON.parse(session.question_ids || "[]");
-  const questionId = ids[session.question_index];
-  if (!questionId) {
-    getDb().prepare("UPDATE lesson_quiz_sessions SET status = 'finished', current_question_id = NULL, question_token = NULL WHERE id = ?").run(session.id);
-    return getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id);
-  }
-  const order = shuffle(["a", "b", "c", "d"]);
-  const token = crypto.randomBytes(16).toString("hex");
-  getDb()
-    .prepare(
-      `UPDATE lesson_quiz_sessions
-       SET current_question_id = ?, option_order = ?, question_token = ?, answered = 0
-       WHERE id = ?`
-    )
-    .run(questionId, JSON.stringify(order), token, session.id);
-  return getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id);
-}
-
-function lessonAccess(userId) {
-  const state = constitutionState(userId);
-  const read = getDb().prepare("SELECT day, read_at, best_quiz_score FROM constitution_progress WHERE user_id = ? ORDER BY day").all(userId);
-  const readDays = new Set(read.map((row) => row.day));
-  const lessons = getDb().prepare("SELECT day, title, clause_from, clause_to, key_points FROM constitution_lessons ORDER BY day").all();
-  return lessons.map((lesson) => {
-    const previous = lesson.day === 1 ? null : read.find((row) => row.day === lesson.day - 1);
-    const progress = read.find((row) => row.day === lesson.day);
-    const unlocked =
-      lesson.day === 1 ||
-      (previous && hoursBetween(nowIso(), previous.read_at) >= 24) ||
-      readDays.has(lesson.day);
-    return {
-      ...lesson,
-      read: readDays.has(lesson.day),
-      unlocked: Boolean(unlocked),
-      locked_reason: unlocked ? "" : "Unlocks tomorrow",
-      quiz_count: quizCount(lesson.day),
-      best_quiz_score: progress?.best_quiz_score ?? null,
-    };
-  });
 }
 
 export async function handleWorldwide(req, res) {
@@ -605,7 +529,7 @@ export async function handleWorldwide(req, res) {
     }
     getDb().prepare("DELETE FROM constitution_progress WHERE user_id = ?").run(user.id);
     getDb().prepare("UPDATE constitution_state SET last_day = 0, last_read_at = NULL WHERE user_id = ?").run(user.id);
-    getDb().prepare("UPDATE course_progress SET read_at = NULL, quiz_passed = 0 WHERE course_key = 'constitution' AND user_id = ?").run(user.id);
+    getDb().prepare("UPDATE course_progress SET read_at = NULL, quiz_passed = 0, quiz_done_at = NULL WHERE course_key = 'constitution' AND user_id = ?").run(user.id);
     getDb().prepare("UPDATE course_state SET last_day = 0, last_read_at = NULL WHERE course_key = 'constitution' AND user_id = ?").run(user.id);
     json(res, 200, { ok: true });
     return true;

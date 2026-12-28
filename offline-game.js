@@ -310,7 +310,7 @@ function countLevels(run) {
   return new Set(run.answers.map((answer) => (answer && typeof answer === "object" ? answer.level : null))).size;
 }
 
-export function syncOfflineGame(user, body) {
+export function syncOfflineGame(user, body, { closeRound = null } = {}) {
   if (!body || typeof body !== "object" || !Array.isArray(body.runs)) invalid("Send a list of offline practice runs");
   const totalLevels = body.runs.reduce((sum, run) => sum + countLevels(run), 0);
   if (totalLevels > MAX_SYNC_LEVELS) invalid(`Send at most ${MAX_SYNC_LEVELS} offline levels per sync`);
@@ -326,7 +326,7 @@ export function syncOfflineGame(user, body) {
       const id = run && typeof run.id === "string" ? run.id : null;
       db.exec("SAVEPOINT offline_run");
       try {
-        const result = syncRun(db, user, run, now, nowIso);
+        const result = syncRun(db, user, run, now, nowIso, closeRound);
         db.exec("RELEASE offline_run");
         results.push(result);
       } catch (error) {
@@ -341,7 +341,18 @@ export function syncOfflineGame(user, body) {
   });
 }
 
-function syncRun(db, user, run, now, nowIso) {
+/** A round that began online and lost its connection continues from the score the server had judged. */
+function baseRound(db, user, base) {
+  if (!base) return null;
+  const session = typeof base.session_id === "string" ? db.prepare("SELECT * FROM game_sessions WHERE id = ?").get(base.session_id) : null;
+  if (!session || session.user_id !== user.id || session.mode !== "practice" || session.source === "offline") invalid("The earlier practice round was not found");
+  if (!Number.isInteger(base.score) || base.score < 0 || base.score % 10 || base.score > session.score) invalid("The earlier practice score does not match");
+  if (db.prepare("SELECT 1 FROM offline_game_runs WHERE base_session_id = ?").get(session.id)) invalid("The earlier practice round was already continued");
+  const answered = base.score / 10;
+  return { session, level: Math.floor(answered / 10) + 1, index: answered % 10, score: base.score };
+}
+
+function syncRun(db, user, run, now, nowIso, closeRound) {
   if (!run || typeof run !== "object" || Array.isArray(run)) invalid("Invalid offline run");
   if (typeof run.id !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(run.id)) invalid("Invalid offline run id");
   if ((run.mode !== undefined && run.mode !== "practice") || run.contest_id) invalid("Contests need internet");
@@ -375,6 +386,8 @@ function syncRun(db, user, run, now, nowIso) {
   const state = existing
     ? { level: existing.level, index: existing.question_index, score: existing.score, lives: existing.lives_left, total: existing.lives_total }
     : { level: 1, index: 0, score: 0, lives: 1, total: 1 };
+  const base = existing ? null : baseRound(db, user, run.base);
+  if (base) Object.assign(state, { level: base.level, index: base.index, score: base.score });
 
   const sessionId = existing?.session_id || crypto.randomUUID();
   const session = existing ? db.prepare("SELECT used_ids FROM game_sessions WHERE id = ?").get(sessionId) : null;
@@ -456,12 +469,16 @@ function syncRun(db, user, run, now, nowIso) {
   ).run(state.level, state.index, state.score, Math.max(0, state.lives), status, JSON.stringify(used), playedAt, sessionId);
 
   db.prepare(
-    `INSERT INTO offline_game_runs (user_id, client_id, session_id, source, level, question_index, score, lives_left, lives_total, status, answer_count, started_at, updated_at)
-     VALUES (?, ?, ?, 'offline', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO offline_game_runs (user_id, client_id, session_id, source, level, question_index, score, lives_left, lives_total, status, answer_count, started_at, updated_at, base_session_id)
+     VALUES (?, ?, ?, 'offline', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, client_id) DO UPDATE SET
        level = excluded.level, question_index = excluded.question_index, score = excluded.score,
        lives_left = excluded.lives_left, status = excluded.status, answer_count = excluded.answer_count, updated_at = excluded.updated_at`
-  ).run(user.id, run.id, sessionId, state.level, state.index, state.score, Math.max(0, state.lives), state.total, status, offset + run.answers.length, startedAt, playedAt);
+  ).run(user.id, run.id, sessionId, state.level, state.index, state.score, Math.max(0, state.lives), state.total, status, offset + run.answers.length, startedAt, playedAt, base?.session.id || null);
+  if (base?.session.status === "playing") {
+    if (base.session.score > 0 && closeRound) closeRound(base.session);
+    else db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE id = ?").run(base.session.id);
+  }
 
   db.prepare(
     "INSERT INTO offline_game_chunks (user_id, client_id, start_offset, end_offset, finished, payload_hash) VALUES (?, ?, ?, ?, ?, ?)"

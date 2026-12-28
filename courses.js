@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import { getDb } from "./db.js";
 import { notify } from "./part2.js";
 import { requirePermission } from "./permissions.js";
-import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
+import { canStartNewDay, nextStreak } from "./calendar.js";
 
 const COURSES = new Set(["constitution", "order_of_service"]);
+const LOCKED = "Finish the previous lesson first";
 const REVISION_WEEKS = {
   26: [1, 7],
   27: [8, 14],
@@ -35,10 +36,6 @@ function shuffle(items) {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-
-export function passMark(total) {
-  return Math.ceil(Number(total || 0) * 0.7);
 }
 
 export function syncConstitutionCourse() {
@@ -100,7 +97,6 @@ function progressRows(course, userId) {
 }
 
 export function lessonAccess(course, userId) {
-  const state = courseState(course, userId);
   const lessons = lessonsFor(course);
   const progress = progressRows(course, userId);
   return lessons.map((lesson, index) => {
@@ -108,9 +104,8 @@ export function lessonAccess(course, userId) {
     const previousProgress = previous ? progress.find((row) => row.day === previous.day) : null;
     const mine = progress.find((row) => row.day === lesson.day);
     const previousQuestions = previous ? lessonQuestions(course, previous.day).length : 0;
-    const previousPassed = !previous || previousQuestions === 0 || Boolean(previousProgress?.quiz_passed);
-    const dayReady = !previous || (previousProgress?.read_at && canStartNewDay(previousProgress.read_at));
-    const unlocked = index === 0 || Boolean(mine?.read_at) || Boolean(previousProgress?.read_at && previousPassed && dayReady);
+    const previousFinished = Boolean(previousProgress?.read_at && (previousQuestions === 0 || previousProgress.quiz_done_at));
+    const unlocked = index === 0 || Boolean(mine?.read_at) || previousFinished;
     const quizCount = lessonQuestions(course, lesson.day).length;
     return {
       day: lesson.day,
@@ -120,12 +115,10 @@ export function lessonAccess(course, userId) {
       key_points: lesson.key_points,
       read: Boolean(mine?.read_at),
       unlocked,
-      locked_reason: unlocked ? "" : previousPassed ? "Unlocks tomorrow" : "Pass the previous lesson quiz first",
+      locked_reason: unlocked ? "" : LOCKED,
       quiz_count: quizCount,
       best_quiz_score: mine?.best_quiz_score ?? null,
-      quiz_passed: Boolean(mine?.quiz_passed) || quizCount === 0,
-      pass_needed: quizCount ? passMark(Math.min(10, quizCount)) : 0,
-      next_available_at: unlocked || !previousProgress?.read_at ? null : nextMidnightIso(),
+      quiz_done: Boolean(mine?.quiz_done_at) || quizCount === 0,
     };
   });
 }
@@ -136,7 +129,7 @@ export function courseOverview(course, userId) {
   const state = courseState(course, userId);
   const open = [...lessons].reverse().find((lesson) => lesson.read) || lessons[0] || null;
   const next = lessons.find((lesson) => !lesson.read);
-  if (course === "constitution" && next?.unlocked && state.last_day && next.day === state.last_day + 1) {
+  if (course === "constitution" && next?.unlocked && state.last_day && next.day === state.last_day + 1 && canStartNewDay(state.last_read_at)) {
     const already = getDb()
       .prepare("SELECT id FROM notifications WHERE user_id = ? AND type = 'constitution' AND body = ?")
       .get(userId, `Constitution lesson ${next.day} is ready`);
@@ -150,7 +143,6 @@ export function courseOverview(course, userId) {
     longest_streak: state.longest_streak || 0,
     last_day: state.last_day || 0,
     finished: lessons.length > 0 && (state.last_day || 0) >= lessons[lessons.length - 1].day,
-    next_available_at: next && !next.unlocked ? next.next_available_at : null,
   };
 }
 
@@ -176,7 +168,6 @@ function publicQuizQuestion(session, question) {
     question_number: session.question_index + 1,
     total,
     score: session.score,
-    needed: passMark(total),
   };
 }
 
@@ -199,37 +190,35 @@ function serveQuizQuestion(session) {
   return getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id);
 }
 
-function saveQuizResult(course, userId, day, score, total) {
-  const passed = score >= passMark(total) ? 1 : 0;
+function saveQuizResult(course, userId, day, score) {
+  const doneAt = nowIso();
   const existing = getDb().prepare("SELECT * FROM course_progress WHERE course_key = ? AND user_id = ? AND day = ?").get(course, userId, day);
   const best = Math.max(existing?.best_quiz_score || 0, score);
-  const quizPassed = existing?.quiz_passed || passed;
   if (existing) {
     getDb()
-      .prepare("UPDATE course_progress SET best_quiz_score = ?, quiz_passed = ? WHERE course_key = ? AND user_id = ? AND day = ?")
-      .run(best, quizPassed, course, userId, day);
+      .prepare("UPDATE course_progress SET best_quiz_score = ?, quiz_passed = 1, quiz_done_at = ? WHERE course_key = ? AND user_id = ? AND day = ?")
+      .run(best, doneAt, course, userId, day);
   } else {
     getDb()
       .prepare(
-        `INSERT INTO course_progress (course_key, user_id, day, read_at, best_quiz_score, quiz_passed, streak, longest_streak)
-         VALUES (?, ?, ?, NULL, ?, ?, 0, 0)`
+        `INSERT INTO course_progress (course_key, user_id, day, read_at, best_quiz_score, quiz_passed, quiz_done_at, streak, longest_streak)
+         VALUES (?, ?, ?, NULL, ?, 1, ?, 0, 0)`
       )
-      .run(course, userId, day, best, quizPassed);
+      .run(course, userId, day, best, doneAt);
   }
   if (course === "constitution") {
     const old = getDb().prepare("SELECT day FROM constitution_progress WHERE user_id = ? AND day = ?").get(userId, day);
     if (old) getDb().prepare("UPDATE constitution_progress SET best_quiz_score = ? WHERE user_id = ? AND day = ?").run(best, userId, day);
   }
-  return { best, passed: Boolean(quizPassed) };
+  return best;
 }
 
 export function startQuiz(course, user, day) {
   const access = lessonAccess(course, user.id).find((lesson) => lesson.day === day);
-  if (!access?.unlocked) return { status: 403, body: { error: access?.locked_reason || "Unlocks tomorrow" } };
+  if (!access?.unlocked) return { status: 403, body: { error: access?.locked_reason || LOCKED } };
   const rows = lessonQuestions(course, day);
   if (!rows.length) return { status: 200, body: { empty: true, message: "Quiz coming soon", day } };
   const picked = shuffle(rows).slice(0, Math.min(10, rows.length));
-  const needed = passMark(picked.length);
   const id = crypto.randomUUID();
   getDb()
     .prepare(
@@ -245,8 +234,6 @@ export function startQuiz(course, user, day) {
     body: {
       session_id: session.id,
       day,
-      needed,
-      rule: `You need ${needed} of ${picked.length} to unlock the next lesson`,
       question: publicQuizQuestion(session, question),
     },
   };
@@ -256,6 +243,10 @@ export function answerQuiz(course, user, body) {
   const session = getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(body.session_id);
   if (!session || session.user_id !== user.id || (session.course_key || "constitution") !== course) {
     return { status: 404, body: { error: "Quiz not found" } };
+  }
+  if (body.token && body.token === session.last_token && session.last_result) {
+    // The reply to this answer was lost, so give the same result again.
+    return { status: 200, body: JSON.parse(session.last_result) };
   }
   if (session.status !== "playing" || session.answered) return { status: 409, body: { error: "This question is already closed" } };
   if (!body.token || body.token !== session.question_token) return { status: 409, body: { error: "This question is already closed" } };
@@ -279,43 +270,42 @@ export function answerQuiz(course, user, body) {
     chosen_text: chosen ? question[{ a: "option_a", b: "option_b", c: "option_c", d: "option_d" }[chosen]] : "",
     timed_out: false,
   } : null;
+  const reply = (result) => {
+    getDb().prepare("UPDATE lesson_quiz_sessions SET last_token = ?, last_result = ? WHERE id = ?").run(body.token, JSON.stringify(result), session.id);
+    return { status: 200, body: result };
+  };
   if (nextIndex >= total) {
     getDb().prepare("UPDATE lesson_quiz_sessions SET status = 'finished', current_question_id = NULL WHERE id = ?").run(session.id);
-    const saved = saveQuizResult(course, user.id, session.day, score, total);
-    const needed = passMark(total);
-    const passed = score >= needed;
-    return {
-      status: 200,
-      body: {
-        finished: true,
-        correct,
-        ...(reveal ? { reveal } : {}),
-        score,
-        total,
-        needed,
-        passed,
-        best_quiz_score: saved.best,
-        day: session.day,
-        message: passed ? `You scored ${score} of ${total}. Next lesson unlocked` : `You scored ${score} of ${total}. Try again`,
-      },
-    };
+    const best = saveQuizResult(course, user.id, session.day, score);
+    // Answering the quiz of an open lesson finishes that lesson, even if it was not marked as read first.
+    const read = readLesson(course, user, session.day);
+    const lessons = lessonAccess(course, user.id);
+    const next = lessons[lessons.findIndex((lesson) => lesson.day === session.day) + 1];
+    return reply({
+      finished: true,
+      correct,
+      ...(reveal ? { reveal } : {}),
+      score,
+      total,
+      best_quiz_score: best,
+      day: session.day,
+      next_day: next?.unlocked ? next.day : null,
+      streak: read.body.streak,
+      message: `You got ${score} of ${total}`,
+      advice: score * 2 < total ? "Revisit this lesson to learn more" : "Well done. Keep growing in God's word.",
+    });
   }
   const next = serveQuizQuestion(getDb().prepare("SELECT * FROM lesson_quiz_sessions WHERE id = ?").get(session.id));
   const nextQuestion = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
-  return { status: 200, body: { finished: false, correct, ...(reveal ? { reveal } : {}), score, question: publicQuizQuestion(next, nextQuestion) } };
+  return reply({ finished: false, correct, ...(reveal ? { reveal } : {}), score, question: publicQuizQuestion(next, nextQuestion) });
 }
 
 export function readLesson(course, user, day) {
   const access = lessonAccess(course, user.id).find((lesson) => lesson.day === day);
-  if (!access?.unlocked) return { status: 403, body: { error: access?.locked_reason || "Unlocks tomorrow" } };
+  if (!access?.unlocked) return { status: 403, body: { error: access?.locked_reason || LOCKED } };
   const state = courseState(course, user.id);
   if (access.read) return { status: 200, body: { ok: true, streak: state.streak, already: true, start_quiz: lessonQuestions(course, day).length > 0 } };
-  if (state.last_read_at && !canStartNewDay(state.last_read_at)) {
-    return {
-      status: 409,
-      body: { error: "The next lesson opens at midnight", next_available_at: nextMidnightIso() },
-    };
-  }
+  // Several lessons in one day count once toward the streak.
   const streak = nextStreak(state.streak, state.last_read_at);
   const longest = Math.max(state.longest_streak || 0, streak);
   const readAt = nowIso();
@@ -336,7 +326,7 @@ export function readLesson(course, user, day) {
     .prepare(
       `INSERT INTO course_state (course_key, user_id, last_read_at, streak, longest_streak, last_day)
        VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(course_key, user_id) DO UPDATE SET last_read_at = excluded.last_read_at, streak = excluded.streak, longest_streak = excluded.longest_streak, last_day = excluded.last_day`
+       ON CONFLICT(course_key, user_id) DO UPDATE SET last_read_at = excluded.last_read_at, streak = excluded.streak, longest_streak = excluded.longest_streak, last_day = MAX(last_day, excluded.last_day)`
     )
     .run(course, user.id, readAt, streak, longest, day);
   if (course === "constitution") {
@@ -347,7 +337,7 @@ export function readLesson(course, user, day) {
       .prepare(
         `INSERT INTO constitution_state (user_id, last_read_at, streak, longest_streak, last_day)
          VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET last_read_at = excluded.last_read_at, streak = excluded.streak, longest_streak = excluded.longest_streak, last_day = excluded.last_day`
+         ON CONFLICT(user_id) DO UPDATE SET last_read_at = excluded.last_read_at, streak = excluded.streak, longest_streak = excluded.longest_streak, last_day = MAX(last_day, excluded.last_day)`
       )
       .run(user.id, readAt, streak, longest, day);
   }
@@ -357,7 +347,7 @@ export function readLesson(course, user, day) {
 export function lessonDetail(course, userId, day) {
   const access = lessonAccess(course, userId).find((lesson) => lesson.day === day);
   if (!access) return { status: 404, body: { error: "Lesson not found" } };
-  if (!access.unlocked) return { status: 403, body: { error: access.locked_reason || "Unlocks tomorrow", locked: true } };
+  if (!access.unlocked) return { status: 403, body: { error: access.locked_reason || LOCKED, locked: true } };
   const lesson = getDb().prepare("SELECT * FROM course_lessons WHERE course_key = ? AND day = ?").get(course, day);
   return { status: 200, body: { lesson: { ...lesson, ...access } } };
 }

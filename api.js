@@ -37,6 +37,8 @@ import { handleReadings } from "./readings-api.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
+import { discoverySettings } from "./most-loved.js";
+import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
@@ -517,10 +519,12 @@ export async function handleApi(req, res) {
           storageProvider() === "none" ? "Photo and video uploads will be available soon." : "",
         ...flags(),
         public_app_url: publicAppUrl(req),
+        android_app_url: discoverySettings().android_app_url || "",
       });
     }
 
     if (!publicApi(method, path, url)) await requireUser(req);
+    if (await replayRequest(req, res, path)) return;
 
     if (await handleOfflineDaily(req, res, { requireUser, readBody, dailyStatus })) return;
     if (await handleReadings(req, res, { requireUser, readBody })) return;

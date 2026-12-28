@@ -281,6 +281,10 @@ function contestSeconds(level) {
   return 10;
 }
 
+export function contestAllowance() {
+  return getDb().prepare("SELECT contest_allowance_seconds FROM game_settings WHERE id = 1").get()?.contest_allowance_seconds ?? 6;
+}
+
 function secondsFor(session) {
   return session.mode === "contest" ? contestSeconds(session.level) : 20;
 }
@@ -311,6 +315,7 @@ function sessionState(session) {
     lives_total: session.lives_total,
     status: session.status,
     question_number: session.question_index + (session.answered_current ? 0 : 1),
+    server_now: nowIso(),
   };
 }
 
@@ -362,7 +367,7 @@ function serveQuestion(session, mix) {
   getDb()
     .prepare(
       `UPDATE game_sessions
-       SET used_ids = ?, current_question_id = ?, option_order = ?, served_at = ?, deadline_at = ?, answered_current = 0, updated_at = ?
+       SET used_ids = ?, current_question_id = ?, option_order = ?, served_at = ?, deadline_at = ?, answered_current = 0, awaiting_next = 0, updated_at = ?
        WHERE id = ?`
     )
     .run(JSON.stringify(used), question.id, JSON.stringify(order), served, deadline, served, session.id);
@@ -381,7 +386,7 @@ function mixFor(session) {
   return settingsMix();
 }
 
-function finishPractice(session) {
+export function finishPractice(session, { withSponsor = true } = {}) {
   const db = getDb();
   const finished = nowIso();
   db.prepare("UPDATE game_sessions SET status = 'finished', answered_current = 1, current_question_id = NULL, updated_at = ? WHERE id = ?").run(finished, session.id);
@@ -411,7 +416,7 @@ function finishPractice(session) {
         user.id
       );
     }
-    if (completed > 0 && completed % 20 === 0) sponsor = practiceSponsor(user);
+    if (withSponsor && completed > 0 && completed % 20 === 0) sponsor = practiceSponsor(user);
   }
   return { completed_runs: completed, sponsor, show_sponsor: Boolean(sponsor) };
 }
@@ -466,24 +471,60 @@ function finishContestRun(session, status = "finished") {
   maybeEndContest(session.contest_id);
 }
 
-function applyAnswer(session, optionIndex, { left = false } = {}) {
-  if (session.status !== "playing" || session.answered_current) {
-    const error = new Error("This question is already closed");
-    error.status = 409;
-    throw error;
+function isLate(session) {
+  return Date.now() > new Date(session.deadline_at).getTime() + contestAllowance() * 1000;
+}
+
+function closedError() {
+  return Object.assign(new Error("This question is already closed"), { status: 409 });
+}
+
+function currentQuestion(session) {
+  const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+  return publicQuestion(session, question);
+}
+
+/** Replaces a practice question whose answer was delayed by the connection. It is not judged. */
+function skipQuestion(session) {
+  const next = serveQuestion(session, mixFor(session));
+  return { skipped: true, finished: false, ...sessionState(next), question: currentQuestion(next) };
+}
+
+/**
+ * Judges one answer. The app sends the question id, so an answer that is sent again after a lost
+ * reply gets the first result back and can never be applied to the next question.
+ */
+function answerQuestion(session, body, { left = false } = {}) {
+  const asked = typeof body.question_id === "string" ? body.question_id : null;
+  const open = session.status === "playing" && !session.answered_current;
+  if (asked && (!open || session.current_question_id !== asked)) {
+    if (session.last_question_id === asked && session.last_result) {
+      return { ...JSON.parse(session.last_result), server_now: nowIso() };
+    }
+    if (left) return { ...sessionState(session), ignored: true };
+    if (session.status !== "playing") return { ...sessionState(session), closed: true, finished: true, question: null };
+    throw closedError();
   }
+  if (!open) throw closedError();
+
+  const option = Number(body.option_index);
+  const chose = !left && Number.isInteger(option) && option >= 0 && option <= 3;
+  const late = !left && isLate(session);
+  const questionId = session.current_question_id;
+  let result;
+  if (late && chose && asked && session.mode === "practice") result = skipQuestion(session);
+  else if (late) result = { error: "Time is up", timed_out: true, ...applyAnswer(session, null, { left: true, holdNext: body.hold_next === true }) };
+  else result = applyAnswer(session, chose ? option : null, { left, holdNext: body.hold_next === true });
+  getDb().prepare("UPDATE game_sessions SET last_question_id = ?, last_result = ? WHERE id = ?").run(questionId, JSON.stringify(result), session.id);
+  return result;
+}
+
+function applyAnswer(session, optionIndex, { left = false, holdNext = false } = {}) {
   const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
   const order = JSON.parse(session.option_order || "[]");
   const elapsed = Date.now() - new Date(session.served_at).getTime();
-  const late = Date.now() > new Date(session.deadline_at).getTime() + 1000;
-  if (late && !left) {
-    const error = new Error("Time is up");
-    error.status = 409;
-    error.late = true;
-    throw error;
-  }
   let chosen = null;
-  if (!left && !late && Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < order.length) {
+  if (!left && Number.isInteger(optionIndex) && optionIndex >= 0 && optionIndex < order.length) {
     chosen = order[optionIndex];
   }
   const correct = Boolean(chosen && question && chosen === question.correct);
@@ -524,13 +565,14 @@ function applyAnswer(session, optionIndex, { left = false } = {}) {
     )
     .run(score, Math.max(0, lives), level, index, nowIso(), session.id);
   if (session.mode === "contest" && session.user_id) {
+    // Ties go to the member who reached the score first, so only a right answer moves this time.
     getDb()
-      .prepare("UPDATE contest_entries SET level = ?, score = ?, lives_used = ?, reached_at = ? WHERE contest_id = ? AND user_id = ?")
-      .run(level, score, session.lives_total - Math.max(0, lives), nowIso(), session.contest_id, session.user_id);
+      .prepare("UPDATE contest_entries SET level = ?, score = ?, lives_used = ?, reached_at = CASE WHEN ? THEN ? ELSE reached_at END WHERE contest_id = ? AND user_id = ?")
+      .run(level, score, session.lives_total - Math.max(0, lives), correct ? 1 : 0, nowIso(), session.contest_id, session.user_id);
   }
   let next = loadSession(session.id);
   let extra = {};
-  const reveal = !correct && question ? answerReveal(session, question, chosen, left || late) : null;
+  const reveal = !correct && question ? answerReveal(session, question, chosen, !chosen) : null;
   if (finished) {
     if (session.mode === "contest") finishContestRun(next);
     else extra = finishPractice(next);
@@ -543,6 +585,11 @@ function applyAnswer(session, optionIndex, { left = false } = {}) {
       question: null,
       ...extra,
     };
+  }
+  if (holdNext && !correct && session.mode === "contest") {
+    // The next question and its timer start when the member taps Try again.
+    getDb().prepare("UPDATE game_sessions SET awaiting_next = 1 WHERE id = ?").run(session.id);
+    return { correct, finished: false, ...(reveal ? { reveal } : {}), ...sessionState(next), waiting: true, question: null };
   }
   next = serveQuestion(next, mixFor(next));
   const served = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
@@ -944,7 +991,7 @@ export async function handleGame(req, res) {
   if (method === "POST" && path === "/api/game/offline-sync") {
     const user = await requireUser(req);
     const body = await readBody(req, 2_000_000);
-    json(res, 200, syncOfflineGame(user, body));
+    json(res, 200, syncOfflineGame(user, body, { closeRound: (session) => finishPractice(session, { withSponsor: false }) }));
     return true;
   }
 
@@ -1095,6 +1142,14 @@ export async function handleGame(req, res) {
           .run(user.id, contest.id, now, now);
         entry = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
       }
+      const opened = entry.status === "playing"
+        ? getDb().prepare("SELECT * FROM game_sessions WHERE contest_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1").get(contest.id, user.id)
+        : null;
+      if (opened && opened.status === "playing" && !opened.answered_current && !opened.last_question_id && Date.now() - new Date(opened.served_at).getTime() < 60_000) {
+        // The first reply was lost on the way, so give the member the same first question.
+        json(res, 200, { ...sessionState(opened), question: currentQuestion(opened) });
+        return true;
+      }
       if (entry.started_at || entry.status !== "entered") {
         json(res, 409, { error: "You already played this contest" });
         return true;
@@ -1127,8 +1182,9 @@ export async function handleGame(req, res) {
   if (method === "POST" && (path === "/api/practice/answer" || path === "/api/game/answer" || path === "/api/practice/leave" || path === "/api/game/leave")) {
     const user = await optionalUser(req);
     const body = await readBody(req);
-    rateLimit(user?.id || body.guest_id || "guest");
     const session = loadSession(body.session_id);
+    // Sending an already judged answer again after a lost reply must not use up the member's attempts.
+    if (!body.question_id || session?.last_question_id !== body.question_id) rateLimit(user?.id || body.guest_id || "guest");
     if (!ownsSession(session, user, requestGuest(body)) || session.source === "offline") {
       json(res, 404, { error: "Game not found" });
       return true;
@@ -1141,19 +1197,28 @@ export async function handleGame(req, res) {
         json(res, 200, { ...sessionState(loadSession(session.id)), ignored: true });
         return true;
       }
-      json(res, 200, applyAnswer(loadSession(session.id), null, { left: true }));
+      json(res, 200, answerQuestion(loadSession(session.id), body, { left: true }));
       return true;
     }
-    try {
-      json(res, 200, applyAnswer(session, Number(body.option_index)));
-    } catch (error) {
-      if (error.late && session.status === "playing" && !session.answered_current) {
-        const result = applyAnswer(loadSession(session.id), null, { left: true });
-        json(res, 409, { error: "Time is up", timed_out: true, ...result });
-        return true;
-      }
-      throw error;
+    const result = answerQuestion(session, body);
+    json(res, result.timed_out ? 409 : 200, result);
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/game/next") {
+    const user = await requireUser(req);
+    const body = await readBody(req);
+    let session = loadSession(body.session_id);
+    if (!ownsSession(session, user, null) || session.mode !== "contest") {
+      json(res, 404, { error: "Game not found" });
+      return true;
     }
+    if (session.status !== "playing") {
+      json(res, 200, { ...sessionState(session), closed: true, finished: true, question: null });
+      return true;
+    }
+    if (session.awaiting_next) session = serveQuestion(session, mixFor(session));
+    json(res, 200, { ...sessionState(session), question: currentQuestion(session) });
     return true;
   }
 
@@ -1231,6 +1296,7 @@ export async function handleGame(req, res) {
       practice_mix: parseMix(getDb().prepare("SELECT practice_mix FROM game_settings WHERE id = 1").get()?.practice_mix),
       bible_percent: getDb().prepare("SELECT bible_percent FROM game_settings WHERE id = 1").get()?.bible_percent ?? 70,
       group_mix: settingsMix(),
+      contest_allowance_seconds: contestAllowance(),
       flags: getDb().prepare("SELECT * FROM game_flags ORDER BY created_at DESC LIMIT 50").all(),
       hall: getDb().prepare("SELECT * FROM hall_of_fame ORDER BY created_at DESC LIMIT 50").all(),
     });
@@ -1273,9 +1339,14 @@ export async function handleGame(req, res) {
     const user = await requireUser(req);
     requirePermission(user, "contests");
     const body = await readBody(req);
+    const allowance = body.contest_allowance_seconds;
+    if (allowance !== undefined && (!Number.isInteger(allowance) || allowance < 0 || allowance > 30)) {
+      json(res, 400, { error: "Extra seconds for slow networks must be a whole number from 0 to 30" });
+      return true;
+    }
     if (body.reset) {
       getDb()
-        .prepare("UPDATE game_settings SET mix_bible = 70, mix_constitution = 13, mix_hymns = 12, mix_order = 5 WHERE id = 1")
+        .prepare("UPDATE game_settings SET mix_bible = 70, mix_constitution = 13, mix_hymns = 12, mix_order = 5, contest_allowance_seconds = 6 WHERE id = 1")
         .run();
     } else if (body.group_mix) {
       const mix = readGroupMix(body.group_mix);
@@ -1293,6 +1364,10 @@ export async function handleGame(req, res) {
       getDb().prepare("UPDATE contests SET topic_mix = ? WHERE id = ?").run(JSON.stringify(parseMix(body.topic_mix)), body.contest_id);
     }
     audit(user.id, "set_topic_mix", body.contest_id || "practice");
+    if (allowance !== undefined && !body.reset) {
+      getDb().prepare("UPDATE game_settings SET contest_allowance_seconds = ? WHERE id = 1").run(allowance);
+      audit(user.id, "set_contest_allowance", `${allowance} seconds`);
+    }
     json(res, 200, { ok: true });
     return true;
   }

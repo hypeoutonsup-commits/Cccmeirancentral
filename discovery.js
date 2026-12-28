@@ -4,6 +4,7 @@ import { foldText } from "./hymn-search.js";
 import { celestialSections } from "./celestial-sections.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 import { lessonAccess, syncConstitutionCourse } from "./courses.js";
+import { androidAppUrl } from "./android-link.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
 import {
   isVideoId,
@@ -439,18 +440,30 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
   if (path === "/api/admin/church-information") {
     if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
     if (method === "GET") {
-      json(res, 200, { youtube_channel_url: discoverySettings().youtube_channel_url });
+      const { youtube_channel_url, android_app_url } = discoverySettings();
+      json(res, 200, { youtube_channel_url, android_app_url });
       return true;
     }
     if (method === "POST") {
       const body = await readBody(req);
-      if (!body || typeof body.youtube_channel_url !== "string") fail(400, "Enter a YouTube channel or handle link");
-      const input = body.youtube_channel_url.trim();
-      const channel = input ? youtubeChannelUrl(input) : "";
-      if (input && !channel) fail(400, "Enter a valid youtube.com channel or handle link");
-      db.prepare("UPDATE discovery_settings SET youtube_channel_url = ? WHERE id = 1").run(channel);
-      audit(user, "edit_church_youtube_channel", channel);
-      json(res, 200, { youtube_channel_url: channel });
+      const hasChannel = typeof body?.youtube_channel_url === "string";
+      const hasAndroid = typeof body?.android_app_url === "string";
+      if (!hasChannel && !hasAndroid) fail(400, "Enter a YouTube channel or handle link");
+      const saved = discoverySettings();
+      const channel = hasChannel && body.youtube_channel_url.trim() ? youtubeChannelUrl(body.youtube_channel_url.trim()) : "";
+      if (hasChannel && body.youtube_channel_url.trim() && !channel) fail(400, "Enter a valid youtube.com channel or handle link");
+      const android = hasAndroid ? androidAppUrl(body.android_app_url) : "";
+      if (hasAndroid && body.android_app_url.trim() && !android) fail(400, "Enter a valid https link to the APK or Play Store page");
+      if (hasChannel) {
+        db.prepare("UPDATE discovery_settings SET youtube_channel_url = ? WHERE id = 1").run(channel);
+        if (channel !== saved.youtube_channel_url || !hasAndroid) audit(user, "edit_church_youtube_channel", channel);
+      }
+      if (hasAndroid) {
+        db.prepare("UPDATE discovery_settings SET android_app_url = ? WHERE id = 1").run(android);
+        if (android !== saved.android_app_url || !hasChannel) audit(user, "edit_android_app_link", android);
+      }
+      const { youtube_channel_url, android_app_url } = discoverySettings();
+      json(res, 200, { youtube_channel_url, android_app_url });
       return true;
     }
   }
