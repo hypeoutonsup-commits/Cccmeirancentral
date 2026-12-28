@@ -3,7 +3,7 @@ import { getDb, withTransaction } from "./db.js";
 import { calendarDate } from "./calendar.js";
 import { resolveBibleReference } from "./bible-reference.js";
 import { BUILTIN_READINGS } from "./builtin-readings.js";
-import { explainReference, explanationLabel, fail, providerConfig, savedExplanation } from "./explanations.js";
+import { explainReference, explanationLabel, fail, providerConfig, savedExplanation, stripPastorNote } from "./explanations.js";
 
 export const REFLECTION = "Reflect on this verse: what is God saying to you today?";
 
@@ -164,12 +164,12 @@ function contentFor(row) {
   }
   const passage = resolveBibleReference(reference);
   const result = { date: row.date, reference: passage.reference, text: passage.text, day };
-  if (own) return { ...result, explanation: own, explanation_source: "admin", explanation_label: "admin-written" };
+  if (own) return { ...result, explanation: stripPastorNote(own) || own, explanation_source: "admin", explanation_label: "admin-written" };
   const saved = savedExplanation(passage.reference);
   if (saved) {
     return {
       ...result,
-      explanation: saved.explanation,
+      explanation: stripPastorNote(saved.explanation) || saved.explanation,
       explanation_source: saved.source,
       explanation_label: explanationLabel(saved.source),
     };
@@ -289,7 +289,7 @@ export function listDailyReadings({ q = "", usage = "", now = Date.now() } = {})
       text: resolveBibleReference(row.reference).text,
       used: Boolean(assigned),
       assigned_date: assigned,
-      effective_explanation: row.explanation || saved?.explanation || REFLECTION,
+      effective_explanation: stripPastorNote(row.explanation || saved?.explanation || "") || row.explanation || saved?.explanation || REFLECTION,
       explanation_label: row.explanation ? "admin-written" : saved ? explanationLabel(saved.source) : "",
     };
   });
@@ -324,7 +324,7 @@ function textField(value, name, max) {
 export function validateReading(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) fail(400, "Enter a reading");
   const day = textField(body.day, "Day", 100);
-  const explanation = textField(body.explanation, "Explanation", 5000);
+  const explanation = stripPastorNote(textField(body.explanation, "Explanation", 5000));
   const passage = resolveBibleReference(body.reference, { requireVerse: true });
   return { day, explanation, reference: passage.reference, key: passage.key, text: passage.text };
 }

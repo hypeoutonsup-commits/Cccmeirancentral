@@ -178,8 +178,8 @@ export default function DailyCommitPage() {
               <>
                 <p className="mt-1 font-medium">{reading.reference}</p>
                 <p className="scripture mt-2 text-sm">“{reading.text}”</p>
-                {reading.explanation_label && <p className="mt-3 text-xs font-semibold">{reading.explanation_label}</p>}
-                <p className={`${reading.explanation_label ? "mt-1" : "mt-3"} whitespace-pre-wrap text-xs text-[var(--muted)]`}>{reading.explanation}</p>
+                {reading.explanation_label && <p className="mt-3 text-xs font-semibold">{reading.explanation_label === "AI-generated" ? "Verse Reflection" : reading.explanation_label}</p>}
+                <p className={`${reading.explanation_label ? "mt-1" : "mt-3"} whitespace-pre-wrap text-xs text-[var(--muted)]`}>{String(reading.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()}</p>
                 <DailyListen reading={reading} />
               </>
             ) : (

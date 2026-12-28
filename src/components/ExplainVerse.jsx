@@ -158,8 +158,8 @@ function Explanation({ reference, uid }) {
       <div id={`${id}-content`} aria-live="polite" aria-atomic="true">
         {result && (
           <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
-            <p className="text-xs font-semibold">{result.label}</p>
-            <p className="whitespace-pre-wrap break-words">{result.explanation}</p>
+            <p className="text-xs font-semibold">{result.source === "admin" ? "admin-written" : "Verse Reflection"}</p>
+            <p className="whitespace-pre-wrap break-words">{String(result.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()}</p>
           </div>
         )}
         {message && <p className="mt-2">{message}</p>}

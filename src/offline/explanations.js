@@ -9,7 +9,7 @@ const PREFIX = "explanations:";
 const OPENED = `${PREFIX}opened`;
 const OPENED_LIMIT = 300;
 const REFRESH_MS = 6 * 60 * 60 * 1000;
-const LABELS = { ai: "AI-generated", admin: "admin-written" };
+const LABELS = { ai: "Verse Reflection", admin: "admin-written" };
 const chunkKey = (id) => `${PREFIX}chunk:${id}`;
 
 async function decode(bytes) {
@@ -95,7 +95,9 @@ export async function readSavedExplanation(reference) {
   const found = opened && packed
     ? (String(opened.updated_at) > String(packed.updated_at) ? opened : packed)
     : opened || packed;
-  return found ? { ...found, label: LABELS[found.source] || "" } : null;
+  if (!found) return null;
+  const explanation = String(found.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").replace(/\s+/g, " ").trim();
+  return { ...found, explanation: explanation || found.explanation, label: LABELS[found.source] || "" };
 }
 
 export async function explanationUsage() {

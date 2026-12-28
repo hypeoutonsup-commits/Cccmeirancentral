@@ -1,17 +1,19 @@
 import { getDb, withTransaction } from "./db.js";
 import { calendarDate } from "./calendar.js";
 import { resolveBibleReference } from "./bible-reference.js";
+import { parseBibleReference } from "./src/bible.js";
+import { stripPastorNote } from "./explanation-text.js";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
-export const CLOSING = "Speak with your pastor about your church's teaching.";
+export { stripPastorNote };
 
 const SYSTEM_PROMPT = [
   "Explain the supplied Bible passage in plain, accurate English, based only on the supplied King James Version text.",
-  "Write one paragraph of 100 to 130 words, and always between 80 and 150 words including the final sentence.",
+  "Write one paragraph of 100 to 130 words, and always between 80 and 150 words.",
   "Do not make claims about the specific doctrine of any church or denomination.",
+  "Do not add a closing instruction about asking a religious leader.",
   "Do not use Markdown, headings, or labels.",
-  `End with exactly this sentence: ${CLOSING}`,
 ].join(" ");
 
 export function fail(status, message) {
@@ -39,7 +41,7 @@ export function providerConfig() {
 }
 
 export function explanationLabel(source) {
-  if (source === "ai") return "AI-generated";
+  if (source === "ai") return "Verse Reflection";
   if (source === "admin") return "admin-written";
   return "";
 }
@@ -48,16 +50,39 @@ export function serializeExplanation(row) {
   if (!row) return null;
   return {
     reference: row.reference,
-    explanation: row.explanation,
+    explanation: stripPastorNote(row.explanation) || row.explanation,
     source: row.source,
     label: explanationLabel(row.source),
     updated_at: row.updated_at,
   };
 }
 
+export function passagePlace(reference) {
+  const passage = resolveBibleReference(reference);
+  const parsed = parseBibleReference(passage.reference)[0];
+  if (!parsed?.verse) fail(400, "Enter a valid Bible reference, such as John 3:16");
+  return {
+    book: parsed.index,
+    chapter: parsed.chapter,
+    verse: parsed.verse,
+    verse_end: parsed.end || parsed.verse,
+    reference: passage.reference,
+    key: passage.key,
+  };
+}
+
 export function savedExplanation(reference) {
   const key = String(reference || "").toLowerCase();
-  return getDb().prepare("SELECT * FROM verse_explanations WHERE reference_key = ?").get(key) || null;
+  const byKey = getDb().prepare("SELECT * FROM verse_explanations WHERE reference_key = ?").get(key);
+  if (byKey) return byKey;
+  try {
+    const place = passagePlace(reference);
+    return getDb().prepare(
+      "SELECT * FROM verse_explanations WHERE book = ? AND chapter = ? AND verse = ? AND verse_end = ?"
+    ).get(place.book, place.chapter, place.verse, place.verse_end) || null;
+  } catch {
+    return null;
+  }
 }
 
 export function dailyLimit() {
@@ -70,16 +95,10 @@ function wordCount(text) {
 
 export function normalizeGenerated(raw, config = null) {
   if (typeof raw !== "string") return null;
-  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  let text = stripPastorNote(raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/\*\*/g, ""));
   if (!text) return null;
   if (config?.key && text.includes(config.key)) return null;
-  const sentences = text.split(/(?<=[.!?])\s+/);
-  const last = sentences[sentences.length - 1] || "";
-  const hasEnding = /\bpastor\b/i.test(last) && /\b(church|teaching|teachings)\b/i.test(last);
-  if (!hasEnding) {
-    if (!/[.!?]$/.test(text)) text += ".";
-    text += ` ${CLOSING}`;
-  }
+  if (!/[.!?]$/.test(text)) text += ".";
   const count = wordCount(text);
   return count >= 80 && count <= 150 ? text : null;
 }
@@ -230,18 +249,21 @@ export async function explainReference(reference, { userId = null, regenerate = 
         fail(503, "Try again later");
       }
       const now = new Date().toISOString();
+      const place = passagePlace(passage.reference);
+      const clean = stripPastorNote(text);
       if (regenerate) {
         db.prepare(
-          `INSERT INTO verse_explanations (reference_key, reference, explanation, source, provider, model, created_at, updated_at)
-           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?)
+          `INSERT INTO verse_explanations (reference_key, reference, explanation, source, provider, model, book, chapter, verse, verse_end, created_at, updated_at)
+           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(reference_key) DO UPDATE SET explanation = excluded.explanation, source = 'ai',
-             provider = excluded.provider, model = excluded.model, updated_at = excluded.updated_at`
-        ).run(passage.key, passage.reference, text, config.provider, config.model, now, now);
+             provider = excluded.provider, model = excluded.model, book = excluded.book, chapter = excluded.chapter,
+             verse = excluded.verse, verse_end = excluded.verse_end, updated_at = excluded.updated_at`
+        ).run(passage.key, passage.reference, clean, config.provider, config.model, place.book, place.chapter, place.verse, place.verse_end, now, now);
       } else {
         db.prepare(
-          `INSERT OR IGNORE INTO verse_explanations (reference_key, reference, explanation, source, provider, model, created_at, updated_at)
-           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?)`
-        ).run(passage.key, passage.reference, text, config.provider, config.model, now, now);
+          `INSERT OR IGNORE INTO verse_explanations (reference_key, reference, explanation, source, provider, model, book, chapter, verse, verse_end, created_at, updated_at)
+           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(passage.key, passage.reference, clean, config.provider, config.model, place.book, place.chapter, place.verse, place.verse_end, now, now);
       }
       return serializeExplanation(savedExplanation(passage.reference));
     } catch (error) {

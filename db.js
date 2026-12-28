@@ -3,6 +3,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { questionPool } from "./question-pool.js";
+import { resolveBibleReference } from "./bible-reference.js";
+import { parseBibleReference } from "./src/bible.js";
+import { stripPastorNote } from "./explanation-text.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.SQLITE_PATH || path.join(root, "data", "parish.sqlite");
@@ -63,6 +66,46 @@ function migrate(database) {
   applyMigration(database, "018_explanations_daily_readings", "018_explanations_daily_readings.sql");
   applyMigration(database, "019_explanation_jobs", "019_explanation_jobs.sql");
   applyMigration(database, "020_part7", "020_part7.sql");
+  applyMigration(database, "021_bible_explain", "021_bible_explain.sql");
+  prepareExplanations(database);
+}
+
+function placeOf(reference) {
+  try {
+    const passage = resolveBibleReference(reference);
+    const parsed = parseBibleReference(passage.reference)[0];
+    if (!parsed?.verse) return null;
+    return { book: parsed.index, chapter: parsed.chapter, verse: parsed.verse, verse_end: parsed.end || parsed.verse };
+  } catch {
+    return null;
+  }
+}
+
+/** Fills book, chapter, and verse on older rows and removes the pastor sentence. Rows are kept. */
+export function prepareExplanations(database = getDb()) {
+  const rows = database.prepare("SELECT reference_key, reference, explanation, book FROM verse_explanations").all();
+  const place = database.prepare(
+    "UPDATE verse_explanations SET book = ?, chapter = ?, verse = ?, verse_end = ? WHERE reference_key = ?"
+  );
+  const clean = database.prepare("UPDATE verse_explanations SET explanation = ?, updated_at = ? WHERE reference_key = ?");
+  const now = new Date().toISOString();
+  for (const row of rows) {
+    if (row.book == null) {
+      const found = placeOf(row.reference);
+      if (found) place.run(found.book, found.chapter, found.verse, found.verse_end, row.reference_key);
+    }
+    const text = stripPastorNote(row.explanation);
+    if (text && text !== row.explanation) clean.run(text, now, row.reference_key);
+  }
+  const readings = database.prepare("SELECT id, explanation FROM daily_readings WHERE explanation != ''").all();
+  const cleanReading = database.prepare("UPDATE daily_readings SET explanation = ?, updated_at = ? WHERE id = ?");
+  for (const row of readings) {
+    const text = stripPastorNote(row.explanation);
+    if (text && text !== row.explanation) cleanReading.run(text, now, row.id);
+  }
+  database.exec(`CREATE UNIQUE INDEX IF NOT EXISTS verse_explanations_one_place
+    ON verse_explanations (book, chapter, verse, verse_end)
+    WHERE book IS NOT NULL`);
 }
 
 export function withTransaction(fn) {

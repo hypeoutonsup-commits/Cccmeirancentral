@@ -3,8 +3,8 @@ import { getDb } from "./db.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 import { resolveBibleReference } from "./bible-reference.js";
 import {
-  dailyLimit, explainReference, fail, markExplanationChanged, providerConfig,
-  savedExplanation, serializeExplanation,
+  dailyLimit, explainReference, fail, markExplanationChanged, passagePlace, providerConfig,
+  savedExplanation, serializeExplanation, stripPastorNote,
 } from "./explanations.js";
 import { explanationManifest, explanationPack } from "./explanation-offline.js";
 import {
@@ -163,15 +163,18 @@ export async function handleReadings(req, res, { requireUser, readBody }) {
       const body = await bodyOf();
       const passage = resolveBibleReference(body.reference);
       if (typeof body.explanation !== "string" || !body.explanation.trim()) fail(400, "Write an explanation");
-      const text = body.explanation.trim();
+      const text = stripPastorNote(body.explanation);
+      if (!text) fail(400, "Write an explanation");
       if (text.length > 5000) fail(400, "Explanation must be at most 5000 characters");
       const now = new Date().toISOString();
+      const place = passagePlace(passage.reference);
       db.prepare(
-        `INSERT INTO verse_explanations (reference_key, reference, explanation, source, provider, model, created_at, updated_at)
-         VALUES (?, ?, ?, 'admin', '', '', ?, ?)
+        `INSERT INTO verse_explanations (reference_key, reference, explanation, source, provider, model, book, chapter, verse, verse_end, created_at, updated_at)
+         VALUES (?, ?, ?, 'admin', '', '', ?, ?, ?, ?, ?, ?)
          ON CONFLICT(reference_key) DO UPDATE SET explanation = excluded.explanation, source = 'admin',
-           provider = '', model = '', updated_at = excluded.updated_at`
-      ).run(passage.key, passage.reference, text, now, now);
+           provider = '', model = '', book = excluded.book, chapter = excluded.chapter, verse = excluded.verse,
+           verse_end = excluded.verse_end, updated_at = excluded.updated_at`
+      ).run(passage.key, passage.reference, text, place.book, place.chapter, place.verse, place.verse_end, now, now);
       markExplanationChanged(passage.key);
       audit(user, "edit_explanation", passage.reference);
       return done(200, serializeExplanation(savedExplanation(passage.reference)));
