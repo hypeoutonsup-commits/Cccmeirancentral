@@ -527,6 +527,30 @@ test("client downloads packs for guests and members, saves progress, syncs, and 
     window.dispatchEvent(new Event("online"));
     await waitFor(async () => (await client.readGameQueue("other-1")).length === 0);
     assert.equal(getDb().prepare("SELECT source FROM offline_game_runs WHERE user_id = 'other-1' AND client_id = ?").get(lost.id).source, "offline");
+
+    setOnline(false);
+    const partial = await client.startOfflineGame("other-1", memberPack);
+    const right = partial.current.options.find((option) => option.key === partial.current.correct);
+    await client.submitOfflineAnswer("other-1", memberPack, partial.id, partial.current.id, right.index, { elapsed: 2000 });
+    const paused = await client.setOfflineGamePaused("other-1", partial.id, true);
+    assert.ok(Number.isFinite(paused.active.current.paused_elapsed));
+    const resumed = await client.setOfflineGamePaused("other-1", partial.id, false);
+    assert.equal(resumed.active.current.paused_elapsed, undefined);
+    assert.equal(resumed.active.current.deadline_at - resumed.active.current.served_at, 20000);
+
+    setOnline(true);
+    await client.syncOfflineGames("other-1");
+    const partialSaved = getDb().prepare("SELECT score, status FROM offline_game_runs WHERE user_id = 'other-1' AND client_id = ?").get(partial.id);
+    assert.equal(partialSaved.score, 10);
+    assert.equal(partialSaved.status, "playing");
+
+    const next = (await client.readGameProgress("other-1")).active;
+    const wrong = next.current.options.find((option) => option.key !== next.current.correct);
+    await client.submitOfflineAnswer("other-1", memberPack, next.id, next.current.id, wrong.index, { elapsed: 2000 });
+    await client.syncOfflineGames("other-1");
+    const finished = getDb().prepare("SELECT score, status FROM offline_game_runs WHERE user_id = 'other-1' AND client_id = ?").get(partial.id);
+    assert.equal(finished.score, 10);
+    assert.equal(finished.status, "finished");
   } finally {
     setOnline(true);
     stop();

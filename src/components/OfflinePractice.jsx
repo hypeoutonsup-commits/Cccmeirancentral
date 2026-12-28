@@ -5,6 +5,7 @@ import {
   readGameProgress,
   readGameQueue,
   refreshGamePack,
+  setOfflineGamePaused,
   startOfflineGame,
   submitOfflineAnswer,
 } from "../offline/game";
@@ -175,10 +176,37 @@ export default function OfflinePractice({ uid = null, online }) {
     }
   };
 
+  const activeRef = useRef(null);
+  activeRef.current = visible && run ? run : null;
+
+  useEffect(() => {
+    const pause = () => {
+      const active = activeRef.current;
+      if (active?.status === "playing" && active.current && !active.review) {
+        setOfflineGamePaused(uid, active.id, true).catch(() => {});
+      }
+    };
+    const hide = () => pause();
+    const show = () => {
+      const active = activeRef.current;
+      if (active?.status === "playing") {
+        setOfflineGamePaused(uid, active.id, false).then(() => load()).catch(() => {});
+      }
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
+      pause();
+    };
+  }, [uid, load]);
+
   const close = async () => {
     setNotice("");
     try {
       if (run?.status === "finished") await continueOfflineGame(uid, run.id);
+      else if (run?.status === "playing") await setOfflineGamePaused(uid, run.id, true);
       await load();
     } catch (error) {
       setNotice(error.message);
@@ -190,7 +218,17 @@ export default function OfflinePractice({ uid = null, online }) {
     setLocked(false);
   };
 
-  const resume = () => {
+  const resume = async () => {
+    try {
+      if (run?.status === "playing") {
+        await setOfflineGamePaused(uid, run.id, false);
+        await load();
+      }
+    } catch (error) {
+      setNotice(error.message);
+      return;
+    }
+    setNow(Date.now());
     setVisible(true);
     lock.current = Boolean(run?.review);
     setLocked(Boolean(run?.review));

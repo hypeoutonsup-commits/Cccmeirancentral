@@ -238,6 +238,29 @@ export async function continueOfflineGame(uid, runId) {
   });
 }
 
+export async function setOfflineGamePaused(uid, runId, paused) {
+  const id = uid || null;
+  const started = generation(id);
+  return updateData(progressKey(id), emptyProgress(), (saved) => {
+    if (started !== generation(id)) return saved;
+    const run = saved.active;
+    if (!run || run.id !== runId || run.status !== "playing" || !run.current || run.review) return saved;
+    const progress = structuredClone(saved);
+    const current = progress.active.current;
+    const now = Date.now();
+    if (paused) {
+      if (current.paused_elapsed == null) {
+        current.paused_elapsed = Math.max(0, Math.min(20000, now - current.served_at));
+      }
+    } else if (current.paused_elapsed != null) {
+      current.served_at = now - current.paused_elapsed;
+      current.deadline_at = current.served_at + 20000;
+      delete current.paused_elapsed;
+    }
+    return progress;
+  });
+}
+
 function levelsIn(chunk) {
   return new Set(chunk.answers.map((answer) => answer.level)).size;
 }
@@ -248,6 +271,18 @@ const syncing = new Map();
 async function runSync(uid) {
   const started = generation(uid);
   const all = [];
+  const saved = await readGameProgress(uid);
+  if (saved?.active && saved.active.answers.length > saved.active.queued_count) {
+    const pk = progressKey(uid);
+    const qk = queueKey(uid);
+    await updateMany({ [pk]: emptyProgress(), [qk]: [] }, (values) => {
+      if (started !== generation(uid) || (auth.currentUser?.uid || null) !== uid) return values;
+      const progress = structuredClone(values[pk]);
+      if (!progress.active) return values;
+      const queue = enqueue(uid, progress.active, [...values[qk]], Date.now());
+      return { [pk]: progress, [qk]: queue };
+    });
+  }
   while (!isOffline() && (auth.currentUser?.uid || null) === uid) {
     const queue = await readGameQueue(uid);
     if (!queue.length) break;
