@@ -8,7 +8,7 @@ export default function YouTubePost({ id, listId = "posts", autoPlay = false }) 
 
   const load = useCallback(async () => {
     try {
-      const data = await api(`/api/posts/${encodeURIComponent(id)}`);
+      const data = await api(`/api/posts/${encodeURIComponent(id)}`, { action: true });
       setPost(data.post);
       setError("");
     } catch (err) {

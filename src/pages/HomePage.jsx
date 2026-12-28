@@ -76,7 +76,7 @@ export default function HomePage() {
   }, [user]);
 
   useLivePoll(async () => {
-    const data = await api(`/api/news?since=${encodeURIComponent(newsSince.current)}`);
+    const data = await api(`/api/news?since=${encodeURIComponent(newsSince.current)}`, { retry: false });
     if (data.items?.length) setChurchBanner(data.items[0]);
     newsSince.current = data.server_now || newsSince.current;
   }, true);
@@ -184,7 +184,7 @@ export default function HomePage() {
       )}
 
       {banner && !(user && (!me || me.premium)) && (
-        <a href={banner.link_url || "#"} target="_blank" rel="noreferrer" className="card flex items-center gap-3 p-3" onClick={() => api("/api/sponsors/click", { method: "POST", body: { id: banner.id } }).catch(() => {})}>
+        <a href={banner.link_url || "#"} target="_blank" rel="noreferrer" className="card flex items-center gap-3 p-3" onClick={() => api("/api/sponsors/click", { retry: false, method: "POST", body: { id: banner.id } }).catch(() => {})}>
           <span className="text-xs font-semibold text-[var(--blue-700)]">Sponsored</span>
           <span className="truncate text-sm">{banner.title}</span>
         </a>

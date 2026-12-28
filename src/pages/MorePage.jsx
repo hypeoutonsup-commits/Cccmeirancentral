@@ -2,13 +2,11 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { PremiumEntry } from "../components/Premium";
-import { InstallButton } from "../components/OfflineStatus";
+import InstallButton from "../components/InstallButton";
 import OfflineContent from "../components/OfflineContent";
-import { useOnline } from "../hooks/useOnline";
 
 export default function MorePage() {
   const { isAdmin, user } = useAuth();
-  const online = useOnline();
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
       <Link to="/bible" className="card block min-h-11 p-4 font-semibold">Bible</Link>
@@ -29,7 +27,7 @@ export default function MorePage() {
       <Link to="/terms" className="card block min-h-11 p-4">Terms of Use</Link>
       <Link to="/guidelines" className="card block min-h-11 p-4">Community Guidelines</Link>
       <Link to="/privacy" className="card block min-h-11 p-4">Privacy Policy</Link>
-      {online && isAdmin && <Link to="/admin" className="card block min-h-11 p-4">Admin Panel</Link>}
+      {isAdmin && <Link to="/admin" className="card block min-h-11 p-4">Admin Panel</Link>}
     </div>
   );
 }

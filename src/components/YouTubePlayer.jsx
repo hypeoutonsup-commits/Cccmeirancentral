@@ -1,4 +1,3 @@
-import { useOnline as useConnection } from "../hooks/useOnline";
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "../apiClient";
 import { isVideoId, watchUrl } from "../../youtube-links.js";
@@ -6,7 +5,7 @@ import { samePlayback, YOUTUBE_ORIGIN, youtubePlayerVars } from "../../play-queu
 import { loadYoutubeApi, registerYoutube, startYoutube } from "../playback";
 import { RepeatButton, usePlayer } from "./SharedPlayer";
 
-function OnlineYouTubePlayer({ post, autoPlay = false, listId = "posts" }) {
+export default function YouTubePlayer({ post, autoPlay = false, listId = "posts" }) {
   const id = post.youtube_id;
   const shared = usePlayer();
   const sharedRef = useRef(shared);
@@ -335,10 +334,4 @@ function OnlineYouTubePlayer({ post, autoPlay = false, listId = "posts" }) {
       )}
     </div>
   );
-}
-
-export default function YouTubePlayer(props) {
-  const online = useConnection();
-  if (!online) return <p className="mt-3 text-sm text-[var(--muted)]">This needs internet to show correct information</p>;
-  return <OnlineYouTubePlayer {...props} />;
 }

@@ -32,7 +32,7 @@ function pick(item, fields) {
 export function cleanItem(item) {
   if (!item || typeof item !== "object") return null;
   if (item.status && item.status !== "visible") return null;
-  return pick(item, ["id", "kind", "author_name", "category", "title", "body", "hymn_number", "media_type", "created_at", "starts_at"]);
+  return pick(item, ["id", "kind", "author_name", "category", "title", "body", "excerpt", "hymn_number", "media_type", "created_at", "starts_at", "event_date"]);
 }
 
 function cleanItems(items) {
@@ -41,11 +41,11 @@ function cleanItems(items) {
 
 function cleanDocument(doc) {
   if (!doc || doc.hidden) return null;
-  return pick(doc, ["id", "title", "summary", "body_text", "kind", "source_credit"]);
+  return pick(doc, ["id", "title", "summary", "body_text", "kind", "source_credit", "source_url", "readable", "download_path"]);
 }
 
 function cleanPage(data) {
-  return pick(data, ["title", "body", "body_text", "source_credit", "courtesy"]);
+  return pick(data, ["title", "body", "body_text", "source_credit", "source_url", "courtesy"]);
 }
 
 function paused(uid) {
@@ -140,6 +140,9 @@ export async function captureReading(uid, path, method, data) {
     await save(uid, `page:${p.replace("/api/worldwide", "/worldwide")}`, { item: cleanPage(data) }, token);
   } else if ((match = p.match(/^\/api\/worldwide\/about\/([^/]+)$/))) {
     await save(uid, `page:/worldwide/about/${decodeURIComponent(match[1])}`, { item: cleanPage(data) }, token);
+  } else if (p === "/api/courses" || p === "/api/constitution" || /^\/api\/courses\/[a-z_]+$/.test(p)) {
+    // The lesson list and streak only. Lesson text is saved when a lesson is opened.
+    await save(uid, `page:${p}`, { item: data }, token);
   } else {
     return;
   }
@@ -155,6 +158,78 @@ export async function readReading(uid, name) {
   return readData(prefix(uid) + name, null);
 }
 
+const NEWS_TYPES = ["announcement", "event"];
+const feedType = (feed, item) =>
+  feed === "announcements" ? "announcement"
+    : feed === "events" ? "event"
+      : feed === "news" && NEWS_TYPES.includes(item.kind) ? item.kind : "post";
+
+async function savedItem(uid, type, id) {
+  const opened = await readReading(uid, `opened:${type}:${id}`);
+  if (opened) return opened.item;
+  for (const { key, value } of await listData((name) => name.startsWith(`${prefix(uid)}feed:`))) {
+    const feed = key.slice(`${prefix(uid)}feed:`.length);
+    const found = (value?.items || []).find((item) => String(item.id) === id && feedType(feed, item) === type);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function savedLessonResponse(uid, path) {
+  const [, course = "constitution", day] = path.match(/^\/api\/(?:constitution|courses\/([a-z_]+))(?:\/(\d+))?$/) || [];
+  const lessons = await savedLessons(uid, course);
+  const overview = (await readReading(uid, `page:${path.replace(/\/\d+$/, "")}`))?.item;
+  if (!lessons.length && !overview) return null;
+  const listed = (lesson) => ({
+    day: lesson.day, title: lesson.title, key_points: lesson.key_points, read: false, unlocked: true, quiz_count: 0, best_quiz_score: null,
+    ...overview?.lessons?.find((item) => item.day === lesson.day),
+  });
+  if (day) {
+    const lesson = lessons.find((item) => item.day === Number(day));
+    return lesson ? { lesson: { ...listed(lesson), ...lesson } } : null;
+  }
+  if (overview) return overview;
+  const latest = [...lessons].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))[0];
+  return { course, lessons: lessons.map(listed), open_day: latest.day, streak: 0, longest_streak: 0, last_day: 0, finished: false };
+}
+
+/** The saved copy of a page in the same form as the server's reply, so pages show it without changes. */
+export async function savedResponse(uid, path) {
+  if (!uid || !isInstalled()) return null;
+  const url = new URL(path, "http://localhost");
+  const p = url.pathname;
+  if (url.searchParams.has("before") || url.searchParams.has("since")) return null;
+  let match;
+  if (p === "/api/posts") {
+    const saved = await readReading(uid, `feed:${feedFor(url.searchParams.get("category"))}`);
+    return saved && { posts: saved.items, next_before: null, server_now: saved.updated_at };
+  }
+  if ((match = p.match(/^\/api\/(posts|announcements|events)\/([^/]+)$/))) {
+    const type = { posts: "post", announcements: "announcement", events: "event" }[match[1]];
+    const item = await savedItem(uid, type, decodeURIComponent(match[2]));
+    return item && { [type]: item, ...(type === "post" ? { replies: [] } : {}) };
+  }
+  if (p === "/api/events" || p === "/api/announcements" || p === "/api/news") {
+    const feed = p.slice(5);
+    const saved = await readReading(uid, `feed:${feed}`);
+    const limit = Number(url.searchParams.get("limit")) || FEED_LIMIT;
+    return saved && { [feed === "news" ? "items" : feed]: saved.items.slice(0, limit), total: saved.items.length, server_now: saved.updated_at };
+  }
+  if (p === "/api/worldwide/documents") {
+    const saved = await readReading(uid, "page:/worldwide/documents");
+    return saved && { documents: saved.items };
+  }
+  if ((match = p.match(/^\/api\/worldwide\/documents\/([^/]+)$/))) {
+    const id = decodeURIComponent(match[1]);
+    const saved = await readReading(uid, `opened:document:${id}`);
+    const item = saved?.item || (await readReading(uid, "page:/worldwide/documents"))?.items?.find((doc) => String(doc.id) === id);
+    return item ? { document: item } : null;
+  }
+  if (p.startsWith("/api/worldwide/")) return (await readReading(uid, `page:${p.slice(4)}`))?.item || null;
+  if (p === "/api/courses") return (await readReading(uid, `page:${p}`))?.item || null;
+  return savedLessonResponse(uid, p);
+}
+
 async function downloadFeed(uid, feed, category, token) {
   const items = [];
   let before = null;
@@ -162,7 +237,7 @@ async function downloadFeed(uid, feed, category, token) {
     const query = new URLSearchParams({ limit: "20" });
     if (category) query.set("category", category);
     if (before) query.set("before", before);
-    const data = await api(`/api/posts?${query}`);
+    const data = await api(`/api/posts?${query}`, { retry: false });
     for (const item of cleanItems(data.posts)) {
       if (!items.some((existing) => String(existing.id) === String(item.id))) items.push(item);
     }
@@ -221,10 +296,10 @@ export function refreshReading(uid, { manual = false } = {}) {
       "/api/worldwide/about",
       "/api/worldwide/facts",
       ...CELESTIAL_ABOUT_LINKS.map((item) => `/api/worldwide/about/${encodeURIComponent(item.slug)}`),
-    ].map((path) => run(() => api(path))));
+    ].map((path) => run(() => api(path, { retry: false }))));
 
     await run(async () => {
-      const data = await api("/api/worldwide/documents");
+      const data = await api("/api/worldwide/documents", { retry: false });
       const docs = data.documents || [];
       const ids = new Set(docs.map((doc) => String(doc.id)));
       if (token === generation) {
@@ -233,7 +308,7 @@ export function refreshReading(uid, { manual = false } = {}) {
       for (const doc of docs) {
         if (token !== generation || isOffline()) break;
         if (doc.kind !== "pdf" && doc.readable) {
-          await run(() => api(`/api/worldwide/documents/${encodeURIComponent(doc.id)}`));
+          await run(() => api(`/api/worldwide/documents/${encodeURIComponent(doc.id)}`, { retry: false }));
         }
       }
     });
@@ -258,7 +333,7 @@ export function refreshReading(uid, { manual = false } = {}) {
       const route = { post: "posts", announcement: "announcements", event: "events" }[type];
       if (!route || current.has(rest)) continue;
       try {
-        await api(`/api/${route}/${encodeURIComponent(id)}`);
+        await api(`/api/${route}/${encodeURIComponent(id)}`, { retry: false });
       } catch (error) {
         if (error.status === 403 || error.status === 404) await removeData((key) => key === entry.key);
         else failed += 1;
@@ -404,7 +479,7 @@ export async function searchSavedContent(uid, raw) {
       addItem(name.split(":")[1], value?.item);
     } else if (name === "page:/worldwide/documents") {
       for (const doc of value?.items || []) addItem("document", doc);
-    } else if (name.startsWith("page:")) {
+    } else if (name.startsWith("page:/worldwide/")) {
       const link = name.slice(5);
       const section = CELESTIAL_ABOUT_LINKS.find((item) => item.path === link);
       const title = value?.item?.title || section?.title || (link === "/worldwide/facts" ? "Facts You Should Know" : "About Us");

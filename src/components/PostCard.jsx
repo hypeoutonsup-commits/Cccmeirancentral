@@ -28,7 +28,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   }, [post]);
 
   const loadReplies = async () => {
-    const data = await api(`/api/posts/${local.id}`);
+    const data = await api(`/api/posts/${local.id}`, { action: true });
     setReplies(data.replies || []);
     setLocal((current) => ({ ...current, replies: (data.replies || []).length }));
   };
@@ -37,8 +37,8 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
     if (!user) return alert("Please login");
     const optimistic = {
       ...local,
-      loves: local.loves + (kind === "love" ? (local.loved ? -1 : 1) : 0),
-      likes: local.likes + (kind === "like" ? (local.liked ? -1 : 1) : 0),
+      loves: Number(local.loves || 0) + (kind === "love" ? (local.loved ? -1 : 1) : 0),
+      likes: Number(local.likes || 0) + (kind === "like" ? (local.liked ? -1 : 1) : 0),
       loved: kind === "love" ? !local.loved : local.loved,
       liked: kind === "like" ? !local.liked : local.liked,
     };
@@ -194,7 +194,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
                   if (!replyBody.trim() || sending) return;
                   setSending(true);
                   try {
-                    const me = await api("/api/me");
+                    const me = await api("/api/me", { action: true });
                     if (!me.terms_accepted) {
                       if (!window.confirm("Please accept the Terms of Use before replying.")) return;
                       await api("/api/terms", { method: "POST", body: {} });

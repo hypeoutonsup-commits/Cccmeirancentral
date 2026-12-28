@@ -132,6 +132,11 @@ export function selectEnglishVoice(voices, offline = isOffline()) {
     || null;
 }
 
+/** Prefers a voice stored on the device while there is no connection, and otherwise tries any voice. */
+export function currentVoice(voices) {
+  return selectEnglishVoice(voices, isOffline()) || selectEnglishVoice(voices, false);
+}
+
 export function wakeLockSupported() {
   try {
     return typeof navigator !== "undefined" && typeof navigator.wakeLock?.request === "function";
@@ -161,9 +166,6 @@ function hidden() {
 
 export function voiceMessage() {
   if (!speechApi()) return "This browser does not support reading aloud. Try a browser that supports speech synthesis.";
-  if (isOffline()) {
-    return "You are offline and this device has no offline English voice. Install an English voice on your device or connect to the internet to listen.";
-  }
   return "No English voice is available on this device. Enable or install an English voice in your device settings to listen.";
 }
 
@@ -289,7 +291,6 @@ export class ListenController {
       window.addEventListener?.("pagehide", this.onPageHide);
       window.addEventListener?.("online", this.onConnectivity);
       window.addEventListener?.("offline", this.onConnectivity);
-      window.addEventListener?.("ccc-connectivity", this.onConnectivity);
     }
     const api = speechApi();
     if (api) {
@@ -313,7 +314,6 @@ export class ListenController {
       window.removeEventListener?.("pagehide", this.onPageHide);
       window.removeEventListener?.("online", this.onConnectivity);
       window.removeEventListener?.("offline", this.onConnectivity);
-      window.removeEventListener?.("ccc-connectivity", this.onConnectivity);
     }
     const api = speechApi();
     if (api?.synth.removeEventListener) api.synth.removeEventListener("voiceschanged", this.onVoicesChanged);
@@ -509,7 +509,7 @@ export class ListenController {
   speak() {
     if (this.state.status !== "playing") return false;
     const api = speechApi();
-    const voice = selectEnglishVoice(getVoices(), isOffline());
+    const voice = currentVoice(getVoices());
     if (!api || !voice) {
       if (hidden() || this.hiddenDuringUtterance) {
         this.interrupt();
@@ -555,8 +555,7 @@ export class ListenController {
           this.interrupt();
           return;
         }
-        const noVoice = (isOffline() && !selectEnglishVoice(getVoices(), true))
-          || event?.error === "language-unavailable" || event?.error === "voice-unavailable";
+        const noVoice = event?.error === "language-unavailable" || event?.error === "voice-unavailable";
         if (noVoice) this.fail(voiceMessage());
         else if (event?.error === "not-allowed") this.fail(SPEAK_FAILED);
         else this.retry();
@@ -804,18 +803,16 @@ export class ListenController {
 
   onConnectivity() {
     if (this.state.status !== "playing") {
-      if (this.state.error && selectEnglishVoice(getVoices(), isOffline())) {
+      if (this.state.error && currentVoice(getVoices())) {
         this.update({ error: "" });
       }
       return;
     }
     if (!this.utterance) return;
-    const offline = isOffline();
-    if (offline && this.currentVoice?.localService !== true) {
-      const local = selectEnglishVoice(getVoices(), true);
+    // Continue with a voice stored on the device. Without one, let the current voice carry on.
+    if (isOffline() && this.currentVoice?.localService !== true && selectEnglishVoice(getVoices(), true)) {
       this.cancel();
-      if (local) this.speak();
-      else this.fail(voiceMessage());
+      this.speak();
     }
   }
 }

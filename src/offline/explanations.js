@@ -23,7 +23,7 @@ let generation = 0;
 
 async function download(uid) {
   const token = generation;
-  const manifest = await api("/api/explanations/offline");
+  const manifest = await api("/api/explanations/offline", { retry: false });
   const saved = new Map((await listData((key) => key.startsWith(chunkKey("")))).map(({ key, value }) => [key, value]));
   const wanted = new Set(manifest.chunks.map((chunk) => chunkKey(chunk.id)));
   let failed = 0;

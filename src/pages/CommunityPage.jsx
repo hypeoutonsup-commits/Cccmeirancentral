@@ -45,10 +45,12 @@ export default function CommunityPage() {
   const loadPosts = async (before) => {
     setLoading(true);
     try {
-      const data = await api(`/api/posts?limit=10${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+      const data = await api(`/api/posts?limit=10${before ? `&before=${encodeURIComponent(before)}` : ""}`, { action: Boolean(before) });
       setPosts((current) => (before ? [...current, ...data.posts] : data.posts));
       setNextBefore(data.next_before);
       if (!before) sinceRef.current = data.server_now || new Date().toISOString();
+    } catch {
+      // The posts already on screen stay as they are.
     } finally {
       setLoading(false);
     }
@@ -75,7 +77,7 @@ export default function CommunityPage() {
   useLivePoll(async () => {
     if (activeTab === "Posts") {
       const ids = postsRef.current.map((post) => post.id).join(",");
-      const data = await api(`/api/posts?limit=10&since=${encodeURIComponent(sinceRef.current)}${ids ? `&ids=${encodeURIComponent(ids)}` : ""}`);
+      const data = await api(`/api/posts?limit=10&since=${encodeURIComponent(sinceRef.current)}${ids ? `&ids=${encodeURIComponent(ids)}` : ""}`, { retry: false });
       const known = new Set(postsRef.current.map((post) => post.id));
       const fresh = (data.posts || []).filter((post) => !known.has(post.id));
       if (data.updates?.length) {
@@ -93,7 +95,7 @@ export default function CommunityPage() {
       sinceRef.current = data.server_now || sinceRef.current;
     }
     if (activeTab === "Events") {
-      const data = await api(`/api/events?since=${encodeURIComponent(eventSince.current)}`);
+      const data = await api(`/api/events?since=${encodeURIComponent(eventSince.current)}`, { retry: false });
       if (data.events?.length) {
         setEvents((current) => {
           const known = new Set(current.map((event) => event.id));

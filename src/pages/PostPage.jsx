@@ -130,7 +130,7 @@ export default function PostPage() {
           <button type="button" disabled={!user || sending} onClick={async () => {
             if (!user) return;
             try {
-              const me = await api("/api/me");
+              const me = await api("/api/me", { action: true });
               if (!me.terms_accepted) {
                 if (!window.confirm("Please accept the Terms of Use before replying.")) return;
                 await api("/api/terms", { method: "POST", body: {} });

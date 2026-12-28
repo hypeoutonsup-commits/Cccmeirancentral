@@ -30,44 +30,54 @@ export function emit(name, detail) {
   }
 }
 
-let serverReachable = true;
+/** Waiting time before each quiet retry. The last value repeats. */
+export const RETRY_DELAYS = [1000, 2000, 4000, 8000, 15000, 30000];
+
+let failing = false;
+let attempts = 0;
+let retryTimer = null;
 let pinging = null;
 let monitoring = false;
 
+/** Only the device itself reports that there is no connection. A failed or slow reply never does. */
 export function isOffline() {
-  return (typeof navigator !== "undefined" && navigator.onLine === false) || !serverReachable;
+  return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
-export function setServerReachable(reachable) {
-  const before = isOffline();
-  serverReachable = Boolean(reachable);
-  const after = isOffline();
-  if (before !== after) {
-    emit("ccc-connectivity");
-    if (!after) emit("ccc-reconnected");
-  } else if (before) {
-    emit("ccc-connectivity");
-  }
+export function connectionWorked() {
+  if (!failing) return;
+  failing = false;
+  attempts = 0;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  emit("ccc-reconnected");
+}
+
+/** Checks quietly in the background until the server replies again. Nothing on screen changes. */
+export function connectionFailed() {
+  if (typeof window === "undefined") return;
+  failing = true;
+  if (retryTimer) return;
+  retryTimer = setTimeout(async () => {
+    retryTimer = null;
+    attempts += 1;
+    if (!(await pingServer())) connectionFailed();
+  }, RETRY_DELAYS[Math.min(attempts, RETRY_DELAYS.length - 1)]);
+  retryTimer.unref?.();
 }
 
 export function pingServer() {
   if (pinging) return pinging;
   pinging = (async () => {
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      emit("ccc-connectivity");
-      return false;
-    }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 10000);
+    timer.unref?.();
     try {
       const response = await fetch("/api/ping", { cache: "no-store", credentials: "omit", signal: controller.signal });
-      if (!response.ok) throw new Error("Server unavailable");
-      const data = await response.json();
-      if (!data?.ok) throw new Error("Server unavailable");
-      setServerReachable(true);
+      if (!response.ok || !(await response.json())?.ok) return false;
+      connectionWorked();
       return true;
     } catch {
-      setServerReachable(false);
       return false;
     } finally {
       clearTimeout(timer);
@@ -80,18 +90,13 @@ export function pingServer() {
 export function startConnectivity() {
   if (monitoring || typeof window === "undefined") return;
   monitoring = true;
-  window.addEventListener("offline", () => emit("ccc-connectivity"));
-  window.addEventListener("online", () => {
-    // Allow the browser's online event to retry immediately after a successful ping.
-    pingServer();
-  });
+  const check = async () => {
+    if (failing && !(await pingServer())) connectionFailed();
+  };
+  window.addEventListener("online", check);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) pingServer();
+    if (!document.hidden) check();
   });
-  window.setInterval(() => {
-    if (!document.hidden) pingServer();
-  }, 20000);
-  pingServer();
 }
 
 export function uniqueId() {

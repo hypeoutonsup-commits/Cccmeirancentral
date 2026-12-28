@@ -1,4 +1,5 @@
-import { api } from "./apiClient";
+import { api, connectionError, runAction } from "./apiClient";
+import { pingServer } from "./offline/state";
 
 const PHOTO_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mov", "video/x-quicktime", "video/3gpp", "video/3gp"]);
@@ -205,7 +206,7 @@ function storageErrorMessage(status, body) {
 }
 
 function reportUploadFailure(status, detail) {
-  api("/api/media/upload-failure", { method: "POST", body: { status, detail } }).catch(() => {});
+  api("/api/media/upload-failure", { method: "POST", body: { status, detail }, retry: false }).catch(() => {});
 }
 
 function putFile(url, headers, file, onProgress) {
@@ -233,12 +234,12 @@ function putFile(url, headers, file, onProgress) {
     xhr.onerror = () => {
       const message = "Upload failed because the network or CORS blocked the storage request.";
       reportUploadFailure(0, message);
-      reject(new Error(message));
+      reject(Object.assign(new Error(message), { interrupted: true }));
     };
     xhr.ontimeout = () => {
-      const message = "Upload timed out. Check your connection and try again.";
+      const message = "Upload timed out. Please try again.";
       reportUploadFailure(0, message);
-      reject(new Error(message));
+      reject(Object.assign(new Error(message), { interrupted: true }));
     };
     xhr.send(file);
   });
@@ -268,7 +269,15 @@ export async function uploadFile(file, kind, onProgress) {
     body: { kind, content_type: contentType, size: file.size, duration: duration ?? undefined, filename: file.name },
   });
   const headers = { "Content-Type": signed.headers?.["Content-Type"] || contentType };
-  await putFile(signed.uploadUrl, headers, file, onProgress);
+  await runAction(`upload:${signed.publicUrl}`, async () => {
+    try {
+      await putFile(signed.uploadUrl, headers, file, onProgress);
+    } catch (error) {
+      // A blocked or refused upload is a real error. A lost connection is tried again.
+      if (error.interrupted && !(await pingServer())) throw connectionError();
+      throw error;
+    }
+  });
   await api("/api/media/verify", { method: "POST", body: { url: signed.publicUrl, content_type: contentType, filename: file.name } });
   return signed.publicUrl;
 }

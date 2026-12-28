@@ -4,9 +4,6 @@ import { BIBLE_BOOKS, bibleQueryReady, loadBible, parseBibleReference, reference
 import { adjacentChapter, findBibleBook, verseText } from "../listen";
 import ListenControls, { useListen } from "../components/ListenControls";
 import ExplainVerse from "../components/ExplainVerse";
-import InstallOffline from "../components/InstallOffline";
-import { useOnline } from "../components/OfflineStatus";
-import { useInstalled } from "../hooks/useInstalled";
 
 export function bibleLink({ book, chapter = 1, verse = null, end = null }) {
   const params = new URLSearchParams({ book, chapter: String(chapter) });
@@ -55,8 +52,6 @@ function parseView(bible, params) {
 }
 
 export default function BiblePage() {
-  const online = useOnline();
-  const installed = useInstalled();
   const [bible, setBible] = useState(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -69,18 +64,11 @@ export default function BiblePage() {
         if (!cancelled) setBible(data);
       })
       .catch(() => {
-        if (!cancelled) {
-          setError(online
-            ? "Unable to load the Bible. Please try again."
-            : "The Bible is not saved on this device. Connect to the internet to download it.");
-        }
+        if (!cancelled) setError("Unable to load the Bible. Please try again.");
       });
     return () => { cancelled = true; };
-    // Retry automatically when connectivity returns.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt, online]);
+  }, [attempt]);
 
-  if (!bible && !online && !installed) return <InstallOffline />;
   if (!bible) {
     return (
       <div className="mx-auto w-full max-w-[720px] px-4 py-4">

@@ -9,7 +9,7 @@ export default function useLivePoll(callback, enabled = true, interval = 15000) 
     let timer = null;
     const tick = () => {
       if (document.hidden) return;
-      saved.current();
+      Promise.resolve(saved.current()).catch(() => {});
     };
     const start = () => {
       if (timer) return;

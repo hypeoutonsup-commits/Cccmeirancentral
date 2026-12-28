@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import { Navigate } from "react-router-dom";
+import { AuthContext, useAuth } from "../context/AuthContext";
 import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminOfflineGame from "../components/AdminOfflineGame";
@@ -47,7 +48,7 @@ function lagosToIso(value) {
   return new Date(`${value}:00+01:00`).toISOString();
 }
 
-export default function AdminPage() {
+function AdminPanel() {
   const { user, isAdmin, isMaster, can } = useAuth();
   const [open, setOpen] = useState("");
   const [live, setLive] = useState("");
@@ -71,6 +72,7 @@ export default function AdminPage() {
   const [contestForm, setContestForm] = useState({ title: "", description: "", starts_at: "", max_participants: "", prize_first: "", prize_second: "", prize_third: "", bible: "", constitution: "", hymns: "", order_of_service: "" });
   const [practiceMix, setPracticeMix] = useState({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0 });
   const [groupMix, setGroupMix] = useState({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 });
+  const [allowance, setAllowance] = useState("6");
   const [questionTopic, setQuestionTopic] = useState("");
   const [questionClause, setQuestionClause] = useState("");
   const [orderLessons, setOrderLessons] = useState([]);
@@ -135,6 +137,7 @@ export default function AdminPage() {
       setContests(data.contests || []);
       setPracticeMix({ bible: 100, ccc_hymns: 0, ccc_constitution: 0, ccc_history: 0, ...(data.practice_mix || {}) });
       setGroupMix(data.group_mix || { bible: 70, constitution: 13, hymns: 12, order_of_service: 5 });
+      setAllowance(String(data.contest_allowance_seconds ?? 6));
       setFlags(data.flags || []);
       setHall(data.hall || []);
       const bank = await api("/api/admin/questions");
@@ -443,7 +446,7 @@ export default function AdminPage() {
                 ))}
                 <button type="submit" className="btn-primary">Save contest</button>
               </form>
-              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { group_mix: { bible: Number(groupMix.bible), constitution: Number(groupMix.constitution), hymns: Number(groupMix.hymns), order_of_service: Number(groupMix.order_of_service) } } })); }}>
+              <form className="card space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); run(() => api("/api/admin/game-mix", { method: "POST", body: { group_mix: { bible: Number(groupMix.bible), constitution: Number(groupMix.constitution), hymns: Number(groupMix.hymns), order_of_service: Number(groupMix.order_of_service) }, contest_allowance_seconds: allowance === "" ? null : Number(allowance) } })); }}>
                 <h2 className="font-medium">Settings</h2>
                 {[["bible", "Bible percent"], ["constitution", "Constitution percent"], ["hymns", "Hymns percent"], ["order_of_service", "Order of Service percent"]].map(([key, label]) => (
                   <Field key={key} id={`setting-${key}`} label={label}>
@@ -451,8 +454,12 @@ export default function AdminPage() {
                   </Field>
                 ))}
                 <p className="text-sm">The four numbers must add up to 100. Constitution includes Constitution and history questions.</p>
+                <Field id="setting-allowance" label="Extra seconds for slow networks">
+                  <input id="setting-allowance" className="min-h-11 w-full rounded-xl border px-3" value={allowance} onChange={(e) => setAllowance(e.target.value)} inputMode="numeric" aria-describedby="setting-allowance-help" />
+                </Field>
+                <p id="setting-allowance-help" className="text-sm">An answer still counts if it reaches the server this many seconds after a question's timer ends. Use a whole number from 0 to 30. The default is 6. Members do not see extra time.</p>
                 <button type="submit" className="btn-primary">Save settings</button>
-                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/game-mix", { method: "POST", body: { reset: true } }).then(() => setGroupMix({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 })), "Reset to default")}>Reset to default</button>
+                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/game-mix", { method: "POST", body: { reset: true } }).then(() => { setGroupMix({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 }); setAllowance("6"); }), "Reset to default")}>Reset to default</button>
               </form>
               <AdminOfflineGame />
               {contests.map((contest) => (
@@ -702,4 +709,14 @@ export default function AdminPage() {
       {confirm && <Confirm title={confirm.title} onCancel={() => setConfirm(null)} onConfirm={() => { const action = confirm.action; setConfirm(null); action(); }} />}
     </div>
   );
+}
+
+/** An Admin page that is already open stays on screen when the connection drops. */
+export default function AdminPage() {
+  const auth = useAuth();
+  const opened = useRef(auth.isAdmin);
+  if (auth.isAdmin) opened.current = true;
+  const offline = auth.online === false;
+  if (offline && !opened.current) return <Navigate to="/more" replace />;
+  return <AuthContext.Provider value={offline ? { ...auth, ...auth.account } : auth}><AdminPanel /></AuthContext.Provider>;
 }

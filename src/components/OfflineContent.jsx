@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useOnline } from "../hooks/useOnline";
 import { clearOfflineContent, enableOfflineContent, refreshReading, requestPersistence, storageUsage, TOTAL_LIMIT_BYTES } from "../offline/content";
 import { downloadDailyContent } from "../offline/daily";
 import { cancelExplanationDownload, downloadExplanations, explanationUsage } from "../offline/explanations";
 import { useInstalled } from "../hooks/useInstalled";
 import { loadBible } from "../bible";
+import { connectionError, runAction } from "../apiClient";
+import { pingServer } from "../offline/state";
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -33,7 +34,6 @@ function restoreStatic() {
 
 export default function OfflineContent() {
   const { user } = useAuth();
-  const online = useOnline();
   const installed = useInstalled();
   const [used, setUsed] = useState(null);
   const [explanations, setExplanations] = useState(null);
@@ -54,10 +54,14 @@ export default function OfflineContent() {
   }, [measure]);
 
   const refresh = async () => {
-    if (busy || !online) return;
+    if (busy) return;
     setBusy(true);
-    setMessage("Refreshing offline content…");
     try {
+      // Wait here, with a note at the button, until the server can be reached.
+      await runAction("refresh-content", async () => {
+        if (!(await pingServer())) throw connectionError();
+      });
+      setMessage("Refreshing saved content…");
       enableOfflineContent(uid);
       await requestPersistence();
       const tasks = [
@@ -76,10 +80,10 @@ export default function OfflineContent() {
       tasks.push(import("../offline/game.js").then((game) => game.refreshGamePack(uid || null)));
       const results = await Promise.allSettled(tasks);
       setMessage(results.some((result) => result.status === "rejected")
-        ? "Some offline content could not be refreshed. Please try again."
-        : "Offline content refreshed.");
+        ? "Some saved content could not be refreshed. Please try again."
+        : "Saved content refreshed.");
     } catch {
-      setMessage("Offline content could not be refreshed. Please try again.");
+      setMessage("Saved content could not be refreshed. Please try again.");
     } finally {
       setBusy(false);
       measure();
@@ -92,29 +96,20 @@ export default function OfflineContent() {
     try {
       cancelExplanationDownload();
       await clearOfflineContent(uid);
-      setMessage("Offline content cleared. Unsynced Daily Commits and Practice progress are kept. Tap Refresh offline content now to download content again.");
+      setMessage("Saved content cleared. Daily Commits and Practice progress are kept. Tap Refresh saved content now to download content again.");
     } catch {
-      setMessage("Offline content could not be cleared. Please try again.");
+      setMessage("Saved content could not be cleared. Please try again.");
     } finally {
       setBusy(false);
       measure();
     }
   };
 
-  if (!installed) {
-    return (
-      <section className="card space-y-2 p-4" aria-labelledby="offline-content-heading">
-        <h2 id="offline-content-heading" className="font-semibold">Offline content</h2>
-        <p className="text-sm">
-          Offline content is saved only in the installed app. Install the app, open it from your home screen while you are online, and sign in to download it.
-        </p>
-      </section>
-    );
-  }
+  if (!installed) return null;
 
   return (
     <section className="card space-y-3 p-4" aria-labelledby="offline-content-heading">
-      <h2 id="offline-content-heading" className="font-semibold">Offline content</h2>
+      <h2 id="offline-content-heading" className="font-semibold">Saved content</h2>
       <p className="text-sm">
         Storage used: {used === null ? "Calculating…" : formatBytes(used)} of {formatBytes(TOTAL_LIMIT_BYTES)}
       </p>
@@ -124,10 +119,9 @@ export default function OfflineContent() {
         </p>
       )}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button type="button" className="btn-primary min-h-11" disabled={busy || !online} onClick={refresh}>Refresh offline content now</button>
-        <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={clear}>Clear offline content</button>
+        <button type="button" className="btn-primary min-h-11" disabled={busy} onClick={refresh}>Refresh saved content now</button>
+        <button type="button" className="btn-secondary min-h-11" disabled={busy} onClick={clear}>Clear saved content</button>
       </div>
-      {!online && <p className="text-sm text-[var(--muted)]">Connect to the internet to refresh offline content.</p>}
       <p role="status" aria-live="polite" aria-atomic="true" className="text-sm">{message}</p>
     </section>
   );

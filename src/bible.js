@@ -1,5 +1,5 @@
-import { INSTALL_MESSAGE, isInstalled } from "./offline/installed.js";
-import { isOffline } from "./offline/state.js";
+import { waitToRetry } from "./connecting.js";
+import { isInstalled } from "./offline/installed.js";
 
 export const BIBLE_BOOKS = [
   ["Genesis", "gen ge gn"],
@@ -242,10 +242,8 @@ export function loadBible() {
     loading = (async () => {
       let cache = null;
       let response = null;
-      const installed = isInstalled();
-      if (!installed && isOffline()) throw new Error(`${INSTALL_MESSAGE}.`);
       try {
-        if (installed && typeof caches !== "undefined") {
+        if (isInstalled() && typeof caches !== "undefined") {
           cache = await caches.open(BIBLE_CACHE);
           response = await cache.match(BIBLE_URL);
           if (response) {
@@ -259,7 +257,11 @@ export function loadBible() {
         cache = null;
       }
       if (!response) {
-        response = await fetch(BIBLE_URL);
+        // A lost connection is retried quietly while the page shows that the Bible is loading.
+        for (let count = 0; !response; count += 1) {
+          response = await fetch(BIBLE_URL).catch(() => null);
+          if (!response) await waitToRetry(count);
+        }
         if (!response.ok) throw new Error("Could not load the Bible. Try again.");
       }
       if (cache) {

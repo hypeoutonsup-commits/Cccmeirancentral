@@ -1,8 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useOnline } from "./OfflineStatus";
-import { isOffline } from "../offline/state";
-import { INTERRUPTED_MESSAGE, ListenController, MAX_RATE, MIN_RATE, selectEnglishVoice, voiceMessage } from "../listen";
+import { INTERRUPTED_MESSAGE, ListenController, MAX_RATE, MIN_RATE, currentVoice, voiceMessage } from "../listen";
 
 export function useListen({ mode, bible = null, reading = null }) {
   const { user } = useAuth();
@@ -36,7 +34,6 @@ export function useListen({ mode, bible = null, reading = null }) {
 }
 
 export default function ListenControls({ controller, state, onPlay, disabled = false, title = "Listen" }) {
-  const online = useOnline();
   const [voiceWarning, setVoiceWarning] = useState("");
   const id = useId();
 
@@ -54,7 +51,7 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
       } catch {
         voices = [];
       }
-      setVoiceWarning(selectEnglishVoice(voices, isOffline()) ? "" : voiceMessage());
+      setVoiceWarning(currentVoice(voices) ? "" : voiceMessage());
     };
     timer = setTimeout(check, 1200);
     synth?.addEventListener?.("voiceschanged", check);
@@ -62,7 +59,7 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
       clearTimeout(timer);
       synth?.removeEventListener?.("voiceschanged", check);
     };
-  }, [online]);
+  }, []);
 
   if (!controller || !state) return null;
 

@@ -3,6 +3,7 @@ import { readData, updateData, writeData } from "./storage";
 import { isInstalled, requireInstalled } from "./installed";
 import { dayInZone, emit, estimatedTime, getAnchor, isOffline, observeClock, resetClock, setPending, uniqueId } from "./state";
 
+const ALREADY_MADE = "You already made a Daily Commit on that day.";
 const queueKey = (uid) => `queue:${uid}`;
 const statusKey = (uid) => `daily-status:${uid}`;
 
@@ -44,7 +45,7 @@ export function downloadDailyContent(uid, attempt = 0) {
 async function download(uid, attempt) {
   // A browser tab loads only today's reading and does not save it.
   const installed = isInstalled();
-  const data = await api(installed ? "/daily-commit/offline" : "/daily-commit/offline?days=1");
+  const data = await api(installed ? "/daily-commit/offline" : "/daily-commit/offline?days=1", { retry: false });
   live = { timezone: data.timezone, days: data.days };
   if (installed) {
     await writeData("daily-content", live);
@@ -65,9 +66,13 @@ async function download(uid, attempt) {
 export async function readDailyContent(uid) {
   const dayOf = (content) => dayInZone(estimatedTime(uid), content?.timezone || "Africa/Lagos");
   const readingOf = (content) => content?.days?.find((day) => day.date === dayOf(content)) || null;
-  if (uid && !isOffline() && !readingOf(live)) await downloadDailyContent(uid).catch(() => {});
-  let content = live;
-  if (!readingOf(content) && isInstalled()) content = await readData("daily-content").catch(() => null) || content;
+  const saved = readingOf(live) || !isInstalled() ? null : await readData("daily-content").catch(() => null);
+  if (uid && !isOffline() && !readingOf(live)) {
+    const download = downloadDailyContent(uid).catch(() => {});
+    // A saved reading is used if the server is slow. The page updates itself when the new one arrives.
+    await (readingOf(saved) ? Promise.race([download, new Promise((resolve) => setTimeout(resolve, 3000)?.unref?.())]) : download);
+  }
+  const content = readingOf(live) ? live : saved || live;
   return {
     today: dayOf(content),
     timezone: content?.timezone || "Africa/Lagos",
@@ -79,7 +84,7 @@ export async function queueDailyCommit(uid, now = Date.now()) {
   if (!uid) throw new Error("Please login to complete Daily Commit.");
   requireInstalled();
   const anchor = getAnchor(uid);
-  if (!anchor) throw new Error("Connect to the internet once before making an offline Daily Commit.");
+  if (!anchor) throw Object.assign(new Error("This did not go through. Please try again."), { connection: true });
   const clock = observeClock(now);
   const content = await readDailyContent(uid);
   const status = await readDailyStatus(uid);
@@ -112,15 +117,11 @@ export async function queueDailyCommit(uid, now = Date.now()) {
   return entry;
 }
 
+/** Saved commits are sent silently. Only a commit that could not be counted needs a message. */
 export function syncMessage(results) {
-  const synced = results.filter((item) => item.status === "accepted").length;
-  const rejected = results.filter((item) => item.status === "rejected");
-  let message = `${synced} offline ${synced === 1 ? "commit" : "commits"} synced`;
-  if (rejected.length) {
-    const reasons = [...new Set(rejected.map((item) => item.reason || "The commit could not be accepted."))];
-    message += `. ${rejected.length} rejected: ${reasons.join(" ")}`;
-  }
-  return message;
+  const rejected = results.filter((item) => item.status === "rejected" && item.reason !== ALREADY_MADE);
+  if (!rejected.length) return "";
+  return `${rejected.length === 1 ? "A Daily Commit" : `${rejected.length} Daily Commits`} could not be counted because the date or time on this phone looked wrong. Please check your phone's clock.`;
 }
 
 const running = new Map();
@@ -138,6 +139,7 @@ async function runSync(uid) {
     const data = await api("/daily-commit/sync", {
       method: "POST",
       body: { commits: batch, device_time: new Date().toISOString() },
+      retry: false,
     });
     const results = data.results || [];
     const done = new Set(results.map((item) => item.id));

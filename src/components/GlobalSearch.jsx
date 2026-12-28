@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useOnline } from "./OfflineStatus";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Play, Search, X } from "lucide-react";
 import { api } from "../apiClient";
@@ -9,7 +8,7 @@ import { MediaBlock } from "./SharedPlayer";
 import YouTubePost from "./YouTubePost";
 import { bibleQueryReady, loadBible, parseBibleReference, searchBible } from "../bible";
 import { isOffline } from "../offline/state";
-import { INSTALL_MESSAGE, isInstalled } from "../offline/installed";
+import { isInstalled } from "../offline/installed";
 import { searchSavedContent } from "../offline/content";
 
 const GROUPS = [
@@ -118,7 +117,6 @@ export default function GlobalSearch() {
     return () => { cancelled = true; };
   }, [open, user, bible]);
 
-  const online = useOnline();
   useEffect(() => {
     setData(null);
     setError("");
@@ -126,31 +124,23 @@ export default function GlobalSearch() {
       setLoading(false);
       return undefined;
     }
-    if (isOffline()) {
-      let cancelledOffline = false;
-      setLoading(true);
-      searchSavedContent(user.uid, query)
-        .then((groups) => {
-          if (!cancelledOffline) {
-            setData({ groups, offline: true });
-            setLoading(false);
-          }
-        })
-        .catch(() => {
-          if (!cancelledOffline) {
-            setData({ groups: {}, offline: true });
-            setLoading(false);
-          }
-        });
-      return () => { cancelledOffline = true; };
-    }
     const controller = new AbortController();
     let cancelled = false;
+    let answered = false;
     setLoading(true);
+    // The installed app shows matches from saved content until the server replies.
+    const savedTimer = isInstalled() ? window.setTimeout(() => {
+      searchSavedContent(user.uid, query).then((groups) => {
+        if (cancelled || answered) return;
+        setData({ groups });
+        setLoading(false);
+      }).catch(() => {});
+    }, isOffline() ? 0 : 5000) : null;
     const timer = window.setTimeout(() => {
       api(`/api/search?q=${encodeURIComponent(query.trim())}`, { signal: controller.signal })
         .then((result) => {
           if (cancelled) return;
+          answered = true;
           setData(result);
           setLoading(false);
         })
@@ -164,8 +154,9 @@ export default function GlobalSearch() {
       cancelled = true;
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(savedTimer);
     };
-  }, [query, open, user, online]);
+  }, [query, open, user]);
 
   useEffect(() => {
     if (!user) {
@@ -266,13 +257,6 @@ export default function GlobalSearch() {
                   </button>
                 ))}
               </div>
-              {data?.offline && (
-                <p className="mt-3 text-sm global-search-muted">
-                  {isInstalled()
-                    ? "You are offline. Search covers saved content, the Bible, and saved lessons. People search needs an internet connection."
-                    : `You are offline. ${INSTALL_MESSAGE}.`}
-                </p>
-              )}
               <p className="mt-3 text-sm global-search-muted" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
               {!bibleOnly && bibleError && <p className="mt-2 text-sm global-search-muted">{bibleError}</p>}
               {ready(query) && (

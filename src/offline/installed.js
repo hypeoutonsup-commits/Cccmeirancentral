@@ -1,5 +1,3 @@
-export const INSTALL_MESSAGE = "Install the app to use CCC offline";
-
 const query = () => (typeof window !== "undefined" ? window.matchMedia?.("(display-mode: standalone)") : null) || null;
 
 /**
@@ -28,5 +26,5 @@ export function onInstalledChange(listener) {
 }
 
 export function requireInstalled() {
-  if (!isInstalled()) throw Object.assign(new Error(`${INSTALL_MESSAGE}.`), { install: true });
+  if (!isInstalled()) throw Object.assign(new Error("This works only in the installed app."), { install: true });
 }

@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
-import { useOnline } from "../hooks/useOnline";
 import { useAuth } from "../context/AuthContext";
 
 export default function SponsorOverlay({ placement }) {
   const { user, me } = useAuth();
-  const online = useOnline();
-  const blocked = !online || Boolean(user && (!me || me.premium));
+  const blocked = Boolean(user && (!me || me.premium));
   const [sponsor, setSponsor] = useState(null);
   const [count, setCount] = useState(5);
   const [hidden, setHidden] = useState(false);
@@ -17,7 +15,7 @@ export default function SponsorOverlay({ placement }) {
       return undefined;
     }
     let cancelled = false;
-    api("/api/sponsors/placement", { method: "POST", body: { placement } })
+    api("/api/sponsors/placement", { method: "POST", body: { placement }, retry: false })
       .then((data) => {
         if (!cancelled) setSponsor(data.sponsor);
       })
@@ -42,7 +40,7 @@ export default function SponsorOverlay({ placement }) {
   if (!sponsor || blocked) return null;
 
   const learnMore = () => {
-    api("/api/sponsors/click", { method: "POST", body: { id: sponsor.id } }).catch(() => {});
+    api("/api/sponsors/click", { method: "POST", body: { id: sponsor.id }, retry: false }).catch(() => {});
     if (sponsor.link_url) window.open(sponsor.link_url, "_blank", "noopener,noreferrer");
   };
 

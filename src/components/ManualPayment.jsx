@@ -140,6 +140,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
     api("/api/manual-payments/start", {
       method: "POST",
       body: { type, ...(type === "Need" && selectedNeed ? { need_id: selectedNeed } : {}) },
+      retry: true,
     })
       .then((data) => {
         if (cancelled) return;

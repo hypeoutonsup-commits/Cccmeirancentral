@@ -128,7 +128,7 @@ async function navigation() {
     const cached = await cachedShell();
     if (cached) return cached;
     return new Response(
-      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>You are offline</title></head><body><main><h1>You are offline</h1><p>Connect to the internet and try again.</p></main></body></html>',
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>CCC Meiran Central Parish</title></head><body><main><h1>CCC Meiran Central Parish</h1><p role="status">Connecting...</p></main></body></html>',
       { status: 503, headers: { "content-type": "text/html; charset=utf-8" } }
     );
   }

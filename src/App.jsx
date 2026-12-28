@@ -34,16 +34,8 @@ import GlobalSearch from "./components/GlobalSearch";
 import MemberPage from "./pages/MemberPage";
 import BecomeSponsorPage from "./pages/BecomeSponsorPage";
 import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
-import OfflineStatus, { OfflinePage, useOnline } from "./components/OfflineStatus";
-import InstallOffline from "./components/InstallOffline";
-import { useInstalled } from "./hooks/useInstalled";
-import SavedContentPage from "./pages/SavedContentPage";
-import { NEEDS_INTERNET, offlineRoute } from "./offline/routes";
-
-function offlineFeature(pathname) {
-  if (pathname === "/members" || pathname.startsWith("/members/")) return "People search";
-  return "";
-}
+import OfflineStatus from "./components/OfflineStatus";
+import AndroidInstallCard from "./components/AndroidInstallCard";
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -89,25 +81,20 @@ function Shell() {
   const navigate = useNavigate();
   const { user, me, loading } = useAuth();
   const sponsors = useSponsors();
-  const online = useOnline();
-  const installed = useInstalled();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
 
-  const loadNotes = () => {
+  const loadNotes = (poll = false) => {
     if (!user) {
       setNotes([]);
       setUnread(0);
       return;
     }
-    api("/api/notifications").then((data) => {
+    api("/api/notifications", { retry: poll ? false : undefined }).then((data) => {
       setNotes(data.items || []);
       setUnread(data.unread || 0);
-    }).catch(() => {
-      setNotes([]);
-      setUnread(0);
-    });
+    }).catch(() => {});
   };
 
   useEffect(() => {
@@ -133,14 +120,14 @@ function Shell() {
   useEffect(() => {
     if (!user) return undefined;
     const timer = window.setInterval(() => {
-      if (!document.hidden) loadNotes();
+      if (!document.hidden) loadNotes(true);
     }, 15000);
     return () => window.clearInterval(timer);
   }, [user]);
 
   const openNote = async (item) => {
     setOpenNotes(false);
-    await api("/api/notifications/read", { method: "POST", body: { id: item.id } }).catch(() => {});
+    await api("/api/notifications/read", { method: "POST", body: { id: item.id }, retry: false }).catch(() => {});
     loadNotes();
     if (item.post_id) navigate(`/post/${item.post_id}`);
     else if (item.type === "contest") navigate("/game");
@@ -148,16 +135,6 @@ function Shell() {
     else if (item.type === "prayer") navigate("/profile");
     else if (item.type === "payment") navigate("/profile");
   };
-
-  if (loading && !online) {
-    return (
-      <div className="app-shell">
-        <main id="main" className="app-content">
-          {installed ? <OfflinePage /> : <InstallOffline standalone />}
-        </main>
-      </div>
-    );
-  }
 
   if (loading) {
     return (
@@ -217,31 +194,10 @@ function Shell() {
           </div>
         )}
         <OfflineStatus />
+        {["/", "/login"].includes(location.pathname) && <AndroidInstallCard />}
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
-          ) : !online && !installed && !["/bible", "/daily", "/game", "/more"].includes(location.pathname.replace(/\/+$/, "")) ? (
-            <InstallOffline />
-          ) : !online && offlineRoute(location.pathname) === "admin" ? (
-            <section className="mx-auto w-full max-w-[720px] px-4 py-6">
-              <div className="card space-y-3 p-5">
-                <h1 className="text-xl font-semibold">Admin tools need internet</h1>
-                <p>{NEEDS_INTERNET}</p>
-                <Link to="/more" className="btn-secondary inline-flex min-h-11 items-center">Back to More</Link>
-              </div>
-            </section>
-          ) : !online && offlineRoute(location.pathname) === "saved" ? (
-            user ? <SavedContentPage /> : <LoginGate />
-          ) : !online && offlineRoute(location.pathname) === "online-only" ? (
-            <section className="mx-auto w-full max-w-[720px] px-4 py-6">
-              <div className="card space-y-3 p-5">
-                <h1 className="text-xl font-semibold">You are offline</h1>
-                <p>{NEEDS_INTERNET}</p>
-                <Link to="/more" className="btn-secondary inline-flex min-h-11 items-center">Back to More</Link>
-              </div>
-            </section>
-          ) : !online && offlineRoute(location.pathname) !== "available" ? (
-            <OfflinePage feature={offlineFeature(location.pathname.replace(/\/+$/, ""))} />
           ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
           ) : (
