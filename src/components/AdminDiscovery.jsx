@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { youtubeChannelUrl } from "../../youtube-links.js";
+import { androidAppUrl } from "../../android-link.js";
 
 export function AdminChurchInformation() {
   const [link, setLink] = useState("");
+  const [androidLink, setAndroidLink] = useState("");
+  const [androidError, setAndroidError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -13,6 +16,7 @@ export function AdminChurchInformation() {
     api("/api/admin/church-information")
       .then((data) => {
         setLink(data.youtube_channel_url || "");
+        setAndroidLink(data.android_app_url || "");
         setLoaded(true);
       })
       .catch((err) => setError(err.message));
@@ -22,14 +26,20 @@ export function AdminChurchInformation() {
     event.preventDefault();
     setMessage("");
     setError("");
+    setAndroidError("");
     if (link.trim() && !youtubeChannelUrl(link)) {
       setError("Enter a valid youtube.com channel or handle link");
       return;
     }
+    if (androidLink.trim() && !androidAppUrl(androidLink)) {
+      setAndroidError("Enter a full link that starts with https://");
+      return;
+    }
     setBusy(true);
     try {
-      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim() } });
+      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim() } });
       setLink(data.youtube_channel_url);
+      setAndroidLink(data.android_app_url || "");
       setMessage("Church information saved");
       window.dispatchEvent(new Event("parish-church-information"));
     } catch (err) {
@@ -57,6 +67,22 @@ export function AdminChurchInformation() {
         Videos from this channel show a Subscribe on YouTube button. Leave empty to hide that button on all videos.
       </p>
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+      <label htmlFor="church-android-link" className="block text-sm font-medium">Android app link</label>
+      <input
+        id="church-android-link"
+        type="url"
+        value={androidLink}
+        onChange={(event) => setAndroidLink(event.target.value)}
+        placeholder="https://play.google.com/store/apps/details?id=…"
+        aria-describedby="church-android-help"
+        aria-invalid={Boolean(androidError)}
+        disabled={!loaded}
+        className="min-h-11 w-full rounded-xl border px-3"
+      />
+      <p id="church-android-help" className="text-sm text-[var(--muted)]">
+        The Play Store page or APK file that opens from the "Install our app for Android" card. Leave empty to use the phone's own Install prompt.
+      </p>
+      {androidError && <p role="alert" className="text-sm text-[var(--danger)]">{androidError}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
       <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
     </form>
