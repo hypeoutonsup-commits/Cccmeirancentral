@@ -9,6 +9,7 @@ import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 import AdminSponsors from "../components/AdminSponsors";
 import AdminDailyCommits from "../components/AdminDailyCommits";
+import AdminExplanationJob from "../components/AdminExplanationJob";
 import AdminExplanations, { ExplanationLimitSettings } from "../components/AdminExplanations";
 import AdminDailyReadings from "../components/AdminDailyReadings";
 import { AdminSponsorshipPage } from "./BecomeSponsorPage";
@@ -210,7 +211,7 @@ export default function AdminPage() {
 
           {open === "payments" && can("payments") && <AdminPayments />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
-          {open === "church-information" && <><AdminChurchInformation /><AdminExplanations /><AdminDailyReadings /><AdminSponsorshipPage /></>}
+          {open === "church-information" && <><AdminChurchInformation /><AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
           {open === "settings" && isMaster && <><AdminMostLovedSettings /><div className="card p-4"><ExplanationLimitSettings /></div></>}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}

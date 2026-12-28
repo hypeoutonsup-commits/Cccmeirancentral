@@ -61,6 +61,7 @@ function migrate(database) {
   applyMigration(database, "016_offline_daily_commit", "016_offline_daily_commit.sql");
   applyMigration(database, "017_offline_practice", "017_offline_practice.sql");
   applyMigration(database, "018_explanations_daily_readings", "018_explanations_daily_readings.sql");
+  applyMigration(database, "019_explanation_jobs", "019_explanation_jobs.sql");
 }
 
 export function withTransaction(fn) {

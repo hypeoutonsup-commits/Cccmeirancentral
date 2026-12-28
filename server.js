@@ -9,6 +9,7 @@ import { reviewInflatedStreaks } from "./db.js";
 import { seedPart2, startBirthdayScheduler } from "./part2.js";
 import { seedGame, startContestScheduler } from "./game.js";
 import { seedWorldwide } from "./worldwide.js";
+import { startExplanationJobs } from "./explanation-jobs.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -145,6 +146,7 @@ server.listen(port, "0.0.0.0", () => {
   seedWorldwide().catch((error) => console.error("Worldwide seed failed", error.message));
   startBirthdayScheduler();
   startContestScheduler();
+  startExplanationJobs();
   const flagged = reviewInflatedStreaks();
   if (!flagged.length) {
     console.log("Streak review: no users with streak_current > 1");

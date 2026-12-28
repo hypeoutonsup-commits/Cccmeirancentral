@@ -6,6 +6,11 @@ import {
   dailyLimit, explainReference, fail, markExplanationChanged, providerConfig,
   savedExplanation, serializeExplanation,
 } from "./explanations.js";
+import { explanationManifest, explanationPack } from "./explanation-offline.js";
+import {
+  bibleOutline, jobStatus, pauseExplanationJob, resumeExplanationJob, setBulkDailyCap,
+  startExplanationJob, stopExplanationJob,
+} from "./explanation-jobs.js";
 import { addDailyReading, editDailyReading, listDailyReadings } from "./daily-readings.js";
 import { exportDailyReadings, importDailyReadings, previewDailyImport } from "./daily-readings-import.js";
 
@@ -50,9 +55,25 @@ export async function handleReadings(req, res, { requireUser, readBody }) {
     }
     if (method === "POST" && path === "/api/explanations") {
       const body = await bodyOf(5000);
-      resolveBibleReference(body.reference);
-      if (!providerConfig()) fail(503, "Explanations are not configured. Try again later");
       return done(200, await explainReference(body.reference, { userId: user.id }));
+    }
+    if (method === "GET" && path === "/api/explanations/saved") {
+      const passage = resolveBibleReference(url.searchParams.get("reference"));
+      return done(200, { explanation: serializeExplanation(savedExplanation(passage.reference)) });
+    }
+    if (method === "GET" && path === "/api/explanations/offline") {
+      return done(200, explanationManifest());
+    }
+    if (method === "GET" && path.startsWith("/api/explanations/offline/")) {
+      const pack = await explanationPack(path.slice("/api/explanations/offline/".length));
+      if (!pack) fail(404, "Not found");
+      res.writeHead(200, {
+        "content-type": "application/gzip",
+        "content-length": pack.length,
+        "cache-control": "no-store",
+      });
+      res.end(pack);
+      return true;
     }
     if (method === "POST" && path === "/api/explanations/report") {
       const body = await bodyOf(5000);
@@ -85,19 +106,48 @@ export async function handleReadings(req, res, { requireUser, readBody }) {
         if (!byReference.has(report.reference_key)) byReference.set(report.reference_key, []);
         byReference.get(report.reference_key).push({ reason: report.reason, created_at: report.created_at });
       }
-      const items = db.prepare("SELECT * FROM verse_explanations ORDER BY updated_at DESC, reference").all()
-        .map((row) => ({ ...serializeExplanation(row), reports: byReference.get(row.reference_key) || [] }))
-        .filter((item) => (!reportedOnly || item.reports.length) &&
-          (!q || item.reference.toLowerCase().includes(q) || item.explanation.toLowerCase().includes(q)));
-      items.sort((a, b) => b.reports.length - a.reports.length);
+      const where = `FROM verse_explanations e WHERE (? = '' OR instr(lower(e.reference), ?) > 0 OR instr(lower(e.explanation), ?) > 0)
+        AND (? = 0 OR EXISTS (SELECT 1 FROM verse_explanation_reports r WHERE r.reference_key = e.reference_key))`;
+      const filter = [q, q, q, reportedOnly ? 1 : 0];
+      const limit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit"), 10) || 0, 0), 100);
+      const page = Math.max(Number.parseInt(url.searchParams.get("page"), 10) || 0, 0);
+      const total = db.prepare(`SELECT COUNT(*) AS n ${where}`).get(...filter).n;
+      const items = db.prepare(
+        `SELECT e.* ${where}
+         ORDER BY (SELECT COUNT(*) FROM verse_explanation_reports r WHERE r.reference_key = e.reference_key) DESC,
+           e.updated_at DESC, e.reference LIMIT ? OFFSET ?`
+      ).all(...filter, limit || -1, limit * page)
+        .map((row) => ({ ...serializeExplanation(row), reports: byReference.get(row.reference_key) || [] }));
       const config = providerConfig();
       return done(200, {
         enabled: Boolean(config),
         provider: config?.provider || null,
         model: config?.model || null,
         daily_limit: dailyLimit(),
+        total,
         explanations: items,
       });
+    }
+
+    if (method === "GET" && path === "/api/admin/explanations/job") {
+      return done(200, { ...jobStatus(), books: bibleOutline() });
+    }
+    if (method === "POST" && path === "/api/admin/explanations/job") {
+      const job = startExplanationJob(await bodyOf(), user.id);
+      audit(user, "start_explanation_job", job.job.range);
+      return done(201, job);
+    }
+    if (method === "PUT" && path === "/api/admin/explanations/job/settings") {
+      const result = setBulkDailyCap((await bodyOf()).daily_cap);
+      audit(user, "explanation_job_daily_cap", result.daily_cap);
+      return done(200, result);
+    }
+    const jobAction = path.match(/^\/api\/admin\/explanations\/job\/(pause|resume|stop)$/)?.[1];
+    if (method === "POST" && jobAction) {
+      const change = { pause: pauseExplanationJob, resume: resumeExplanationJob, stop: stopExplanationJob }[jobAction];
+      const result = change();
+      audit(user, `${jobAction}_explanation_job`, result.job.range);
+      return done(200, result);
     }
 
     if (method === "PUT" && path === "/api/admin/explanations/settings") {

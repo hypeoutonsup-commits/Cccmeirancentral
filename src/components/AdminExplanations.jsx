@@ -13,7 +13,7 @@ export function ExplanationLimitSettings() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api("/api/admin/explanations")
+    api("/api/admin/explanations?limit=1")
       .then((data) => {
         setLimit(String(data.daily_limit));
         setLoaded(true);
@@ -78,24 +78,21 @@ export default function AdminExplanations() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), page: String(page) });
     if (query.trim()) params.set("q", query.trim());
     if (reported) params.set("reported", "1");
-    setData(await api(`/api/admin/explanations?${params}`));
-  }, [query, reported]);
+    return api(`/api/admin/explanations?${params}`);
+  }, [query, reported, page]);
 
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set("q", query.trim());
-      if (reported) params.set("reported", "1");
-      api(`/api/admin/explanations?${params}`)
+      load()
         .then((next) => { if (!cancelled) setData(next); })
         .catch((err) => { if (!cancelled) setError(err.message); });
     }, 150);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [query, reported]);
+  }, [load]);
 
   const run = async (action, success) => {
     setBusy(true);
@@ -103,7 +100,7 @@ export default function AdminExplanations() {
     setMessage("");
     try {
       await action();
-      await load();
+      setData(await load());
       setMessage(success);
     } catch (err) {
       setError(err.message || "Try again later");
@@ -124,8 +121,12 @@ export default function AdminExplanations() {
   };
 
   const items = data?.explanations || [];
-  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil((data?.total || 0) / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
+
+  useEffect(() => {
+    if (data && page > current) setPage(current);
+  }, [data, page, current]);
 
   return (
     <section className="card space-y-3 p-4" aria-labelledby="admin-explanations-title">
@@ -135,7 +136,7 @@ export default function AdminExplanations() {
           <p className="text-sm">AI provider: {data.provider === "gemini" ? "Gemini" : "Cloudflare Workers AI"} ({data.model})</p>
         ) : (
           <p role="status" className="rounded-xl bg-[var(--blue-50)] p-3 text-sm">
-            The AI provider is not configured, so the Explain button is hidden. Configure AI_PROVIDER and its server credentials to enable explanations.
+            The AI provider is not configured, so members can open only explanations that are already saved. Configure AI_PROVIDER and its server credentials to enable explanations.
           </p>
         )
       )}
@@ -192,7 +193,7 @@ export default function AdminExplanations() {
       {!data && !error && <p role="status" className="text-sm">Loading explanations…</p>}
       {data && !items.length && <p className="text-sm">No explanations found.</p>}
 
-      {items.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((item) => (
+      {items.map((item) => (
         <article key={item.reference} className="space-y-2 rounded-xl border p-3">
           <h3 className="font-medium">{item.reference}</h3>
           <p className="text-xs font-semibold">{item.label}</p>

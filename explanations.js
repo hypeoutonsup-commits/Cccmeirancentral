@@ -84,6 +84,28 @@ export function normalizeGenerated(raw, config = null) {
   return count >= 80 && count <= 150 ? text : null;
 }
 
+/** Details for background work. They are never sent to members. */
+function providerError(details, status = 503) {
+  return Object.assign(new Error("Try again later"), { status, provider: details });
+}
+
+function retryAfterMs(response, body) {
+  const header = String(response.headers.get("retry-after") || "").trim();
+  let wait = 0;
+  if (/^\d+(\.\d+)?$/.test(header)) wait = Number(header) * 1000;
+  else if (header) wait = Math.max(0, Date.parse(header) - Date.now()) || 0;
+  for (const item of Array.isArray(body?.error?.details) ? body.error.details : []) {
+    const delay = String(item?.retryDelay || "").match(/^(\d+(?:\.\d+)?)s$/);
+    if (delay) wait = Math.max(wait, Number(delay[1]) * 1000);
+  }
+  return Math.ceil(wait);
+}
+
+function dailyQuotaReached(body) {
+  return (Array.isArray(body?.error?.details) ? body.error.details : [])
+    .some((item) => (Array.isArray(item?.violations) ? item.violations : []).some((v) => /PerDay/i.test(String(v?.quotaId || ""))));
+}
+
 async function callProvider(config, passage, retry = false) {
   const input = `Bible reference: ${passage.reference}\nKJV text: ${passage.text}`;
   const system = retry
@@ -123,13 +145,19 @@ async function callProvider(config, passage, retry = false) {
       signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      fail(response.status === 429 ? 429 : 503, "Try again later");
+      let details = null;
+      if (response.status === 429) details = await response.json().catch(() => null);
+      else await response.body?.cancel().catch(() => {});
+      throw providerError({
+        http: response.status,
+        retry_after_ms: retryAfterMs(response, details),
+        daily: dailyQuotaReached(details),
+      }, response.status === 429 ? 429 : 503);
     }
     data = await response.json();
   } catch (error) {
-    if (error?.status === 429) fail(429, "Try again later");
-    fail(503, "Try again later");
+    if (error?.provider) throw error;
+    throw providerError({ http: 0 });
   }
 
   if (config.provider === "gemini") {
@@ -138,7 +166,7 @@ async function callProvider(config, passage, retry = false) {
       ? parts.filter((part) => !part?.thought && typeof part?.text === "string").map((part) => part.text).join("")
       : "";
   }
-  if (data?.success === false) fail(503, "Try again later");
+  if (data?.success === false) throw providerError({ http: 0 });
   const result = data?.result ?? data;
   if (typeof result?.response === "string") return result.response;
   const content = result?.choices?.[0]?.message?.content;
@@ -147,13 +175,13 @@ async function callProvider(config, passage, retry = false) {
   return "";
 }
 
-async function generate(config, passage) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const raw = await callProvider(config, passage, attempt > 0);
+async function generate(config, passage, attempts, stricter) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const raw = await callProvider(config, passage, stricter || attempt > 0);
     const text = normalizeGenerated(raw, config);
     if (text) return text;
   }
-  fail(503, "Try again later");
+  throw providerError({ format: true });
 }
 
 const inflight = new Map();
@@ -176,7 +204,7 @@ function reserve(userId) {
   });
 }
 
-export async function explainReference(reference, { userId = null, regenerate = false } = {}) {
+export async function explainReference(reference, { userId = null, regenerate = false, attempts = 2, stricter = false } = {}) {
   const passage = resolveBibleReference(reference);
   const existing = savedExplanation(passage.reference);
   if (existing && !regenerate) return { ...serializeExplanation(existing), cached: true };
@@ -194,7 +222,7 @@ export async function explainReference(reference, { userId = null, regenerate = 
   const revision = revisions.get(passage.key) || 0;
   const task = (async () => {
     try {
-      const text = await generate(config, passage);
+      const text = await generate(config, passage, attempts, stricter);
       const db = getDb();
       if ((revisions.get(passage.key) || 0) !== revision) {
         const current = savedExplanation(passage.reference);
@@ -217,7 +245,7 @@ export async function explainReference(reference, { userId = null, regenerate = 
       }
       return serializeExplanation(savedExplanation(passage.reference));
     } catch (error) {
-      if (error?.status === 429) fail(429, "Try again later");
+      if (error?.provider) throw error;
       fail(503, "Try again later");
     }
   })();

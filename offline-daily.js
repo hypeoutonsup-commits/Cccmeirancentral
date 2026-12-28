@@ -277,7 +277,8 @@ export async function handleOfflineDaily(req, res, { requireUser, readBody, dail
 
   if (method === "GET" && pathname === "/daily-commit/offline") {
     const user = await requireUser(req);
-    const days = await dailyContent();
+    const count = Math.min(30, Math.max(1, Number.parseInt(url.searchParams.get("days"), 10) || 30));
+    const days = (await dailyContent()).slice(0, count);
     const fresh = getDb().prepare("SELECT * FROM users WHERE id = ?").get(user.id) || user;
     json(res, 200, { timezone: APP_TIMEZONE, days, status: dailyStatus(fresh), explanations_pending: dailyExplanationsPending() });
     return true;
