@@ -388,6 +388,104 @@ test("Interrupted reading after the screen locks can be resumed", async () => {
   assert.equal(c.getSnapshot().interrupted, true);
 });
 
+test("Play from a chapter reads every verse, then the next chapter and the next book", () => {
+  const full = JSON.parse(gunzipSync(fs.readFileSync(path.join(root, "public/kjv-c607da40c0.json.gz"))).toString("utf8"));
+  const c = create({ bible: full });
+  const heard = [];
+  c.subscribe((state) => {
+    const { book, chapter, verse } = state.position;
+    const label = `${book}:${chapter}:${verse}`;
+    if (state.status === "playing" && heard.at(-1) !== label) heard.push(label);
+  });
+  c.play({ book: 0, chapter: 49, verse: 1 });
+  while (c.getSnapshot().position.book === 0 || c.getSnapshot().position.verse < 3) end();
+  const expected = [
+    ...full[0][1][48].map((_, i) => `0:49:${i + 1}`),
+    ...full[0][1][49].map((_, i) => `0:50:${i + 1}`),
+    "1:1:1", "1:1:2", "1:1:3",
+  ];
+  assert.deepEqual(heard, expected);
+});
+
+test("A single verse is read alone and the saved listening place is kept", () => {
+  const c = create();
+  c.play({ book: 0, chapter: 2, verse: 1 });
+  c.stop();
+
+  c.play({ book: 0, chapter: 1, verse: 1 }, { single: true });
+  assert.equal(c.getSnapshot().single, true);
+  assert.equal(synth.current.text, "In the beginning.");
+  c.pause();
+  c.resume();
+  assert.equal(c.getSnapshot().single, true, "resume keeps reading one verse");
+  end();
+  assert.equal(synth.current, null, "nothing else is read");
+  assert.equal(c.getSnapshot().status, "stopped");
+  assert.equal(c.getSnapshot().announcement, "Finished reading Genesis 1:1.");
+  assert.deepEqual(c.getSnapshot().position, { book: 0, chapter: 2, verse: 1, chunk: 0 });
+  assert.deepEqual(create().getSnapshot().position, { book: 0, chapter: 2, verse: 1, chunk: 0 });
+
+  c.play({ book: 0, chapter: 1, verse: 2 }, { single: true });
+  c.stop();
+  assert.equal(c.getSnapshot().single, false);
+  c.resume();
+  assert.equal(synth.current.text, "Last verse of Genesis.");
+});
+
+test("Listening continues when the phone loses the end of a verse", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  const c = create();
+  c.play();
+  synth.current.onstart?.();
+  t.mock.timers.tick(3000);
+  assert.equal(synth.spoken.length, 1, "a verse that is still being spoken is left alone");
+  synth.speaking = false;
+  t.mock.timers.tick(1000);
+  assert.equal(synth.spoken.length, 2);
+  assert.equal(c.getSnapshot().position.verse, 2);
+
+  // A late end event from the first verse must not skip a verse.
+  synth.spoken[0].onend();
+  assert.equal(c.getSnapshot().position.verse, 2);
+});
+
+test("Listening retries speech that the phone drops or interrupts, then explains the problem", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  const c = create();
+  c.play();
+  synth.current.onerror({ error: "interrupted" });
+  assert.equal(c.getSnapshot().status, "playing");
+  t.mock.timers.tick(250);
+  assert.equal(synth.spoken.length, 2);
+  assert.equal(synth.current.text, "In the beginning.");
+  synth.current.onstart?.();
+  end();
+  assert.equal(c.getSnapshot().position.verse, 2);
+
+  // The engine accepts requests but never speaks.
+  synth.speak = function speak(utterance) { this.spoken.push(utterance); };
+  c.play({ book: 0, chapter: 1, verse: 1 });
+  for (let i = 0; i < 3000; i++) t.mock.timers.tick(11);
+  assert.equal(c.getSnapshot().status, "stopped");
+  assert.match(c.getSnapshot().error, /could not speak/);
+  assert.equal(c.getSnapshot().position.verse, 1, "no verse is skipped silently");
+});
+
+test("Listening moves on from a stuck engine and clears speech left by another page", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] });
+  let cancelled = 0;
+  const cancel = synth.cancel;
+  synth.cancel = function count() { cancelled += 1; cancel.call(this); };
+  synth.speaking = true;
+  const c = create();
+  c.play();
+  assert.equal(cancelled, 1);
+  synth.current.onstart?.();
+  t.mock.timers.tick(60000);
+  assert.ok(synth.spoken.length >= 2);
+  assert.equal(synth.spoken[1].text, "Second verse.");
+});
+
 test("Listen controls render accessible labels and hide unsupported Wake Lock", async () => {
   const result = await build({
     stdin: {

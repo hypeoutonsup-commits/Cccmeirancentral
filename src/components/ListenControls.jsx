@@ -99,9 +99,9 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
           type="button"
           className={`btn-primary ${unavailable}`}
           aria-label="Play reading"
-          aria-disabled={disabled || playing}
+          aria-disabled={disabled || (playing && !state.single)}
           onClick={() => {
-            if (disabled || playing) return;
+            if (disabled || (playing && !state.single)) return;
             if (onPlay) onPlay();
             else controller.play();
           }}

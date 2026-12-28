@@ -4,6 +4,21 @@ export const MIN_RATE = 0.75;
 export const MAX_RATE = 1.5;
 export const INTERRUPTED_MESSAGE = "Reading paused. Tap to continue.";
 const WAKE_KEY = "ccc-listen-wake-lock";
+const SPEAK_FAILED = "Reading stopped because the browser could not speak. Press Play to try again.";
+const WATCH_MS = 500;
+const START_GRACE_MS = 2000;
+const RETRY_MS = 250;
+const MAX_RETRIES = 3;
+const CHARS_PER_SECOND = 13;
+
+// Browsers can garbage-collect an utterance that is still being spoken, and then its end event never
+// arrives. Holding a reference here keeps each one alive until it reports back.
+const retained = new Set();
+
+function retain(utterance) {
+  retained.add(utterance);
+  if (retained.size > 20) retained.delete(retained.values().next().value);
+}
 
 let activeController = null;
 
@@ -30,7 +45,8 @@ export function clampRate(value) {
   return Math.min(MAX_RATE, Math.max(MIN_RATE, rate));
 }
 
-export function splitSpeech(text, maxLength = 140) {
+// Chrome stops some voices after about 15 seconds, so a chunk must stay under that at the slowest speed.
+export function splitSpeech(text, maxLength = 120) {
   let rest = String(text || "").replace(/\s+/g, " ").trim();
   const chunks = [];
   while (rest.length > maxLength) {
@@ -71,7 +87,8 @@ export function verseText(bible, position) {
 
 export function bibleReference(bible, position) {
   if (!bible || !position || !bible[position.book]) return "";
-  return `${bible[position.book][0]} ${position.chapter}:${position.verse}`;
+  const [name] = bible[position.book];
+  return `${name === "Psalms" ? "Psalm" : name} ${position.chapter}:${position.verse}`;
 }
 
 export function nextVerse(bible, position) {
@@ -167,7 +184,10 @@ export class ListenController {
     this.lockPending = null;
     this.voiceTimer = null;
     this.voiceCleanup = null;
-    this.checkTimer = null;
+    this.watchTimer = null;
+    this.retryTimer = null;
+    this.retries = 0;
+    this.beforeSingle = null;
     this.currentVoice = null;
     this.hiddenDuringUtterance = false;
     this.attached = false;
@@ -177,6 +197,7 @@ export class ListenController {
       && (mode !== "daily" || saved.signature === dailySignature(reading));
     this.state = {
       status: "idle",
+      single: false,
       position: validSaved ? { ...saved.position } : this.initialPosition(),
       hasSaved: Boolean(validSaved && !saved.finished),
       finished: Boolean(validSaved && saved.finished),
@@ -235,6 +256,10 @@ export class ListenController {
   }
 
   save() {
+    if (this.state.single) {
+      writeStorage(this.storageKey, { ...(readStorage(this.storageKey) || {}), rate: this.state.rate });
+      return;
+    }
     if (!this.state.hasSaved && !this.state.finished) {
       const previous = readStorage(this.storageKey);
       if (previous || this.state.rate !== 1) {
@@ -303,7 +328,11 @@ export class ListenController {
     return bibleReference(this.bible, position);
   }
 
-  play(position) {
+  /**
+   * Reads from a position to the end of the Bible (or daily reading).
+   * With `single`, reads only that verse and keeps the saved listening place unchanged.
+   */
+  play(position, { single = false } = {}) {
     let start;
     if (position) {
       start = { ...position, chunk: position.chunk || 0 };
@@ -321,9 +350,18 @@ export class ListenController {
     if (activeController && activeController !== this) activeController.stop();
     activeController = this;
     this.cancel();
+    this.clearEngine();
+    this.retries = 0;
     this.hiddenDuringUtterance = false;
+    if (!single) {
+      this.beforeSingle = null;
+    } else if (!this.state.single) {
+      const { position: place, hasSaved, finished } = this.state;
+      this.beforeSingle = { position: place, hasSaved, finished };
+    }
     this.update({
       status: "playing",
+      single,
       position: start,
       hasSaved: true,
       finished: false,
@@ -384,8 +422,7 @@ export class ListenController {
   cancel() {
     this.token += 1;
     this.clearVoiceWait();
-    if (this.checkTimer) clearTimeout(this.checkTimer);
-    this.checkTimer = null;
+    this.clearWatch();
     const hadUtterance = Boolean(this.utterance);
     this.utterance = null;
     if (hadUtterance) {
@@ -395,6 +432,78 @@ export class ListenController {
         // The browser may already have stopped speaking.
       }
     }
+  }
+
+  clearWatch() {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.watchTimer = null;
+    this.retryTimer = null;
+  }
+
+  // Speech left over from an earlier page can block everything queued after it.
+  clearEngine() {
+    try {
+      const synth = speechApi()?.synth;
+      if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    } catch {
+      // Speaking is still attempted.
+    }
+  }
+
+  retry() {
+    if (this.state.status !== "playing") return;
+    if (this.retries >= MAX_RETRIES) {
+      this.fail(SPEAK_FAILED);
+      return;
+    }
+    this.retries += 1;
+    this.cancel();
+    const token = this.token;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (token === this.token && this.state.status === "playing") this.speak();
+    }, RETRY_MS);
+  }
+
+  /** Recovers when the speech engine loses an end event, drops a request, or gets stuck. */
+  watch(progress) {
+    const token = this.token;
+    const expected = (progress.length / CHARS_PER_SECOND / this.state.rate) * 1000;
+    let quiet = 0;
+    this.watchTimer = setInterval(() => {
+      if (token !== this.token || this.state.status !== "playing") return;
+      const synth = speechApi()?.synth;
+      if (!synth) return;
+      if (hidden()) {
+        quiet = 0;
+        progress.active = Date.now();
+        return;
+      }
+      const elapsed = Date.now() - progress.active;
+      if (synth.speaking || synth.pending) {
+        quiet = 0;
+        if (synth.speaking) progress.heard = true;
+        if (elapsed < expected * 3 + 10000) return;
+        if (!progress.started) {
+          this.retry();
+          return;
+        }
+        this.cancel();
+        this.advance();
+        return;
+      }
+      quiet += 1;
+      if (quiet < 2) return;
+      if (progress.started || (progress.heard && elapsed > expected / 2)) {
+        this.token += 1;
+        this.utterance = null;
+        this.clearWatch();
+        this.advance();
+      } else if (elapsed >= START_GRACE_MS) {
+        this.retry();
+      }
+    }, WATCH_MS);
   }
 
   speak() {
@@ -418,6 +527,8 @@ export class ListenController {
     }
 
     const token = ++this.token;
+    this.clearWatch();
+    const progress = { length: text.length, started: false, heard: false, active: Date.now() };
     this.currentVoice = voice;
     this.hiddenDuringUtterance = hidden();
     try {
@@ -425,46 +536,61 @@ export class ListenController {
       utterance.voice = voice;
       utterance.lang = voice.lang || "en-US";
       utterance.rate = this.state.rate;
+      utterance.onstart = () => {
+        progress.started = true;
+        progress.active = Date.now();
+      };
+      utterance.onboundary = () => { progress.active = Date.now(); };
       utterance.onend = () => {
+        retained.delete(utterance);
         if (token !== this.token || this.state.status !== "playing") return;
         this.utterance = null;
         this.advance();
       };
       utterance.onerror = (event) => {
+        retained.delete(utterance);
         if (token !== this.token || this.state.status !== "playing") return;
         this.utterance = null;
         if (hidden() || this.hiddenDuringUtterance) {
           this.interrupt();
-        } else {
-          const offlineVoiceProblem = isOffline() && !selectEnglishVoice(getVoices(), true);
-          this.fail(offlineVoiceProblem || event?.error === "language-unavailable" || event?.error === "voice-unavailable"
-            ? voiceMessage()
-            : "Reading stopped because the browser could not speak. Press Play to try again.");
+          return;
         }
+        const noVoice = (isOffline() && !selectEnglishVoice(getVoices(), true))
+          || event?.error === "language-unavailable" || event?.error === "voice-unavailable";
+        if (noVoice) this.fail(voiceMessage());
+        else if (event?.error === "not-allowed") this.fail(SPEAK_FAILED);
+        else this.retry();
       };
       utterance.onpause = () => {
         if (token !== this.token || this.state.status !== "playing") return;
         if (hidden() || this.hiddenDuringUtterance) this.interrupt();
       };
       this.utterance = utterance;
+      retain(utterance);
       if (api.synth.paused) api.synth.resume();
       api.synth.speak(utterance);
+      if (token === this.token) this.watch(progress);
       return true;
     } catch {
       this.utterance = null;
       if (hidden()) this.interrupt();
-      else this.fail("Reading stopped because the browser could not speak. Press Play to try again.");
+      else this.fail(SPEAK_FAILED);
       return false;
     }
   }
 
   advance() {
+    this.clearWatch();
+    this.retries = 0;
     const current = this.state.position;
     const chunks = splitSpeech(this.textAt(current));
     let next = null;
     let newSegment = false;
     if (current.chunk + 1 < chunks.length) {
       next = { ...current, chunk: current.chunk + 1 };
+    } else if (this.state.single) {
+      this.finishSingle();
+      return;
     } else {
       newSegment = true;
       if (this.mode === "daily") {
@@ -490,6 +616,26 @@ export class ListenController {
     this.speak();
   }
 
+  /** Puts back the listening place that was kept while one verse was read. */
+  endSingle() {
+    const place = this.beforeSingle || {};
+    this.beforeSingle = null;
+    return { single: false, ...place };
+  }
+
+  finishSingle() {
+    const label = this.label();
+    this.cancel();
+    this.releaseWakeLock();
+    if (activeController === this) activeController = null;
+    this.update({
+      status: "stopped",
+      interrupted: false,
+      announcement: `Finished reading ${label}.`,
+      ...this.endSingle(),
+    });
+  }
+
   pause() {
     if (this.state.status !== "playing") return;
     this.cancel();
@@ -509,7 +655,7 @@ export class ListenController {
   resume() {
     if (this.state.status === "playing") return false;
     if (!this.state.hasSaved || this.state.finished) return false;
-    return this.play({ ...this.state.position });
+    return this.play({ ...this.state.position }, { single: this.state.single });
   }
 
   stop() {
@@ -518,7 +664,7 @@ export class ListenController {
     this.releaseWakeLock();
     if (activeController === this) activeController = null;
     if (active) {
-      this.update({ status: "stopped", interrupted: false, announcement: "" });
+      this.update({ status: "stopped", interrupted: false, announcement: "", ...(this.state.single ? this.endSingle() : {}) });
       this.save();
     } else {
       this.update({ interrupted: false });
@@ -543,7 +689,7 @@ export class ListenController {
     this.cancel();
     this.releaseWakeLock();
     if (activeController === this) activeController = null;
-    this.update({ status: "stopped", interrupted: false, error, announcement: "" });
+    this.update({ status: "stopped", interrupted: false, error, announcement: "", ...(this.state.single ? this.endSingle() : {}) });
     this.save();
   }
 
