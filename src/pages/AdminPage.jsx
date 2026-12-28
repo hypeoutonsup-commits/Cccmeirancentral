@@ -2,12 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
+import AdminOfflineGame from "../components/AdminOfflineGame";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 import AdminSponsors from "../components/AdminSponsors";
 import AdminDailyCommits from "../components/AdminDailyCommits";
+import AdminExplanations, { ExplanationLimitSettings } from "../components/AdminExplanations";
+import AdminDailyReadings from "../components/AdminDailyReadings";
 import { AdminSponsorshipPage } from "./BecomeSponsorPage";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"];
@@ -207,8 +210,8 @@ export default function AdminPage() {
 
           {open === "payments" && can("payments") && <AdminPayments />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
-          {open === "church-information" && <><AdminChurchInformation /><AdminSponsorshipPage /></>}
-          {open === "settings" && isMaster && <AdminMostLovedSettings />}
+          {open === "church-information" && <><AdminChurchInformation /><AdminExplanations /><AdminDailyReadings /><AdminSponsorshipPage /></>}
+          {open === "settings" && isMaster && <><AdminMostLovedSettings /><div className="card p-4"><ExplanationLimitSettings /></div></>}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}
           {open === "videos" && <p className="card p-4">Add a Message from the Community Message tab.</p>}
@@ -450,6 +453,7 @@ export default function AdminPage() {
                 <button type="submit" className="btn-primary">Save settings</button>
                 <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/game-mix", { method: "POST", body: { reset: true } }).then(() => setGroupMix({ bible: 70, constitution: 13, hymns: 12, order_of_service: 5 })), "Reset to default")}>Reset to default</button>
               </form>
+              <AdminOfflineGame />
               {contests.map((contest) => (
                 <article key={contest.id} className="card space-y-2 p-4">
                   <h2 className="font-medium">{contest.title}</h2>

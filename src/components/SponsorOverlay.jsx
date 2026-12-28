@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
+import { useOnline } from "../hooks/useOnline";
 import { useAuth } from "../context/AuthContext";
 
 export default function SponsorOverlay({ placement }) {
   const { user, me } = useAuth();
-  const blocked = Boolean(user && (!me || me.premium));
+  const online = useOnline();
+  const blocked = !online || Boolean(user && (!me || me.premium));
   const [sponsor, setSponsor] = useState(null);
   const [count, setCount] = useState(5);
   const [hidden, setHidden] = useState(false);

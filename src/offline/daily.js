@@ -27,12 +27,22 @@ export async function readDailyStatus(uid) {
   return uid ? readData(statusKey(uid)) : null;
 }
 
-export async function downloadDailyContent(uid) {
+let explanationRefresh = null;
+
+export async function downloadDailyContent(uid, attempt = 0) {
   if (!uid || isOffline()) return null;
   const data = await api("/daily-commit/offline");
   await writeData("daily-content", { timezone: data.timezone, days: data.days });
   await saveDailyStatus(uid, data.status);
   emit("ccc-daily-content");
+  clearTimeout(explanationRefresh);
+  explanationRefresh = null;
+  if (data.explanations_pending && attempt < 4) {
+    explanationRefresh = setTimeout(() => {
+      explanationRefresh = null;
+      downloadDailyContent(uid, attempt + 1).catch(() => {});
+    }, 15000);
+  }
   return data;
 }
 

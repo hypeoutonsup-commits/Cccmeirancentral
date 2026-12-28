@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { DailyListen } from "../components/ListenControls";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
-import { BIBLE_BOOKS, loadBible } from "../bible";
+import { BIBLE_BOOKS, loadBible, referenceLabel } from "../bible";
+import ExplainVerse from "../components/ExplainVerse";
 import { useOnline } from "../components/OfflineStatus";
 import { getQueue, queueDailyCommit, readDailyContent, readDailyStatus, saveDailyStatus, syncDailyCommits } from "../offline/daily";
 
@@ -156,6 +158,10 @@ export default function DailyCommitPage() {
   const pendingToday = pending.some((item) => item.day === today);
   const locked = Boolean((status && !status.can_commit) || pendingToday);
 
+  if (linked || params.has("ref") || params.has("reference")) {
+    return <Navigate to={`/bible?${params.toString()}`} replace />;
+  }
+
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       {!showBible ? (
@@ -166,7 +172,9 @@ export default function DailyCommitPage() {
               <>
                 <p className="mt-1 font-medium">{reading.reference}</p>
                 <p className="scripture mt-2 text-sm">“{reading.text}”</p>
-                <p className="mt-3 text-xs text-[var(--muted)]">{reading.explanation}</p>
+                {reading.explanation_label && <p className="mt-3 text-xs font-semibold">{reading.explanation_label}</p>}
+                <p className={`${reading.explanation_label ? "mt-1" : "mt-3"} whitespace-pre-wrap text-xs text-[var(--muted)]`}>{reading.explanation}</p>
+                <DailyListen reading={reading} />
               </>
             ) : (
               <p className="mt-2 text-sm text-[var(--muted)]">
@@ -189,7 +197,7 @@ export default function DailyCommitPage() {
             {message || (pending.length ? `${pending.length} offline ${pending.length === 1 ? "commit is" : "commits are"} waiting to sync.` : "")}
           </p>
           {locked && status?.next_available_at && <p className="mb-3 text-center text-sm text-[var(--blue-700)]">Available again in {formatCountdown(remaining)}</p>}
-          <button type="button" onClick={() => setShowBible(true)} className="btn-secondary w-full">Open Full Bible</button>
+          <Link to="/bible" className="btn-secondary w-full">Open Full Bible</Link>
         </>
       ) : (
         <BibleReader
@@ -208,7 +216,11 @@ export default function DailyCommitPage() {
 function BibleReader({ book, chapter, verse = 0, end = 0, onBack, onChange }) {
   const [verses, setVerses] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [chosenVerse, setChosenVerse] = useState(0);
   const container = useRef(null);
+
+  useEffect(() => { setChosenVerse(0); }, [book, chapter, verse, end]);
 
   useEffect(() => {
     let cancelled = false;
@@ -219,10 +231,12 @@ function BibleReader({ book, chapter, verse = 0, end = 0, onBack, onChange }) {
         const found = bible.find(([name]) => name === book);
         const text = found?.[1]?.[chapter - 1] || [];
         setVerses(text.map((value, index) => ({ verse: index + 1, text: value })));
+        setFailed(false);
         setLoading(false);
       })
       .catch(() => {
         if (cancelled) return;
+        setFailed(true);
         setVerses([{ verse: 1, text: "Unable to load. Please try again." }]);
         setLoading(false);
       });
@@ -244,6 +258,27 @@ function BibleReader({ book, chapter, verse = 0, end = 0, onBack, onChange }) {
         </select>
         <input aria-label="Bible chapter" type="number" min="1" value={chapter} onChange={(e) => onChange(book, parseInt(e.target.value) || 1)} className="min-h-11 w-20 rounded border px-2 text-sm" />
       </div>
+      {!loading && !failed && verses.length > 0 && (
+        <section className="card mb-4 p-4" aria-label="Verse explanation">
+          <label htmlFor="daily-explain-verse" className="mb-1 block text-sm font-medium">Verse to explain</label>
+          <select
+            id="daily-explain-verse"
+            className="min-h-11 w-full rounded border px-2 text-sm"
+            value={chosenVerse || verse || 1}
+            onChange={(event) => setChosenVerse(Number(event.target.value))}
+          >
+            {verses.map((v) => <option key={v.verse} value={v.verse}>{referenceLabel({ book, chapter, verse: v.verse })}</option>)}
+          </select>
+          <ExplainVerse
+            reference={referenceLabel({
+              book,
+              chapter,
+              verse: chosenVerse || verse || 1,
+              end: chosenVerse ? chosenVerse : verse ? end || verse : 1,
+            })}
+          />
+        </section>
+      )}
       <div ref={container} className="card relative max-h-[60vh] overflow-y-auto p-4" tabIndex={0} role="region" aria-label={`${book} ${chapter}`}>
         <h2 className="mb-1 font-bold">{book} {chapter}</h2>
         <p className="mb-3 text-xs text-[var(--muted)]">King James Version</p>

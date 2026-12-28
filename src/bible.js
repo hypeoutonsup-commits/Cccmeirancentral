@@ -145,7 +145,7 @@ export function referenceLink(ref) {
     params.set("verse", String(ref.verse));
     if (ref.end && ref.end !== ref.verse) params.set("end", String(ref.end));
   }
-  return `/daily?${params.toString()}`;
+  return `/bible?${params.toString()}`;
 }
 
 function normalizeText(value) {

@@ -1,72 +1,13 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
 import { getDb, withTransaction } from "./db.js";
+import { dailyContent, dailyExplanationsPending, scheduledReadings } from "./daily-readings.js";
 import { APP_TIMEZONE, calendarDate, nextStreak } from "./calendar.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 
-const root = path.dirname(fileURLToPath(import.meta.url));
 const FIVE_MINUTES = 5 * 60 * 1000;
 
-const DAILY_READINGS = [
-  ["Psalms", 122, 1, "This verse expresses joy in gathering to worship God."],
-  ["Psalms", 23, 1, "God cares for his people as a shepherd cares for his sheep, so we can trust him to provide."],
-  ["John", 3, 16, "God's love led him to give his Son, so that everyone who believes in him may have everlasting life."],
-  ["Isaiah", 41, 10, "When we feel afraid, we can remember that God is with us and will strengthen and help us."],
-  ["Proverbs", 3, 5, "We are invited to trust God completely, even when we cannot understand everything ourselves."],
-  ["Philippians", 4, 13, "Christ gives us the strength to face every situation."],
-  ["Psalms", 46, 1, "God is our safe place and our help, especially when trouble comes."],
-  ["Romans", 8, 28, "God works for good in the lives of those who love him and are called according to his purpose."],
-  ["Joshua", 1, 9, "We can be strong and courageous because God goes with us wherever we go."],
-  ["Psalms", 118, 24, "Each day is a gift from God, and we can rejoice and be glad in it."],
-  ["Matthew", 5, 16, "Our good actions can show others the light of God and lead them to glorify him."],
-  ["Lamentations", 3, 22, "God's mercy and compassion keep us, and they never come to an end."],
-  ["Isaiah", 40, 31, "Those who wait on the Lord receive new strength."],
-  ["John", 14, 27, "Jesus gives his followers peace, so our hearts need not be troubled or afraid."],
-  ["Psalms", 119, 105, "God's word guides us and shows us the way forward."],
-  ["1 Thessalonians", 5, 16, "We are encouraged to keep rejoicing, because our joy rests in God."],
-  ["Galatians", 6, 9, "We should keep doing good, because in time we will see the harvest if we do not give up."],
-  ["Hebrews", 11, 1, "Faith gives us confidence in what we hope for and assurance of what we cannot yet see."],
-  ["Psalms", 34, 8, "We are invited to experience God's goodness; those who trust in him are blessed."],
-  ["Jeremiah", 29, 11, "God's plans for his people are plans of peace, giving them hope for the future."],
-  ["Matthew", 11, 28, "Jesus invites everyone who is tired and burdened to come to him and find rest."],
-  ["Romans", 12, 12, "We can rejoice in hope, remain patient in trouble, and continue in prayer."],
-  ["1 Corinthians", 13, 4, "Love is patient and kind, and it is neither envious nor boastful."],
-  ["Psalms", 121, 1, "Our help comes from the Lord, who made heaven and earth; this psalm begins by looking up for help."],
-  ["2 Corinthians", 5, 7, "We live by trusting God, even when we cannot see everything ahead."],
-  ["James", 1, 5, "If we need wisdom, we can ask God, who gives generously to everyone."],
-  ["Psalms", 100, 4, "We come before God with thanksgiving and praise."],
-  ["Colossians", 3, 14, "Above all, we should put on love, which binds everything together in unity."],
-  ["Philippians", 4, 6, "Instead of being anxious, we can bring every concern to God in prayer with thanksgiving."],
-  ["Numbers", 6, 24, "This blessing asks God to bless his people and keep them safe."],
-];
-
-let bible;
-function loadBible() {
-  if (!bible) {
-    const file = fs.readdirSync(path.join(root, "public")).find((name) => /^kjv-.*\.json\.gz$/.test(name));
-    bible = JSON.parse(gunzipSync(fs.readFileSync(path.join(root, "public", file))).toString("utf8"));
-  }
-  return bible;
-}
-
 export function dailyReadings(now = Date.now(), count = 30) {
-  const today = calendarDate(new Date(now));
-  const start = Date.parse(`${today}T00:00:00Z`);
-  const data = loadBible();
-  return Array.from({ length: count }, (_, i) => {
-    const time = start + i * 864e5;
-    const [book, chapter, verse, explanation] = DAILY_READINGS[Math.floor(time / 864e5) % DAILY_READINGS.length];
-    const text = data.find(([name]) => name === book)[1][chapter - 1][verse - 1];
-    return {
-      date: new Date(time).toISOString().slice(0, 10),
-      reference: `${book === "Psalms" ? "Psalm" : book} ${chapter}:${verse}`,
-      text,
-      explanation,
-    };
-  });
+  return scheduledReadings(now, count);
 }
 
 function fail(status, message) {
@@ -336,7 +277,9 @@ export async function handleOfflineDaily(req, res, { requireUser, readBody, dail
 
   if (method === "GET" && pathname === "/daily-commit/offline") {
     const user = await requireUser(req);
-    json(res, 200, { timezone: APP_TIMEZONE, days: dailyReadings(), status: dailyStatus(user) });
+    const days = await dailyContent();
+    const fresh = getDb().prepare("SELECT * FROM users WHERE id = ?").get(user.id) || user;
+    json(res, 200, { timezone: APP_TIMEZONE, days, status: dailyStatus(fresh), explanations_pending: dailyExplanationsPending() });
     return true;
   }
   if (method === "POST" && pathname === "/daily-commit/sync") {

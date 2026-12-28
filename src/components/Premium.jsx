@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useOnline } from "../hooks/useOnline";
 
 export function premiumDate(value) {
   if (!value) return "";
@@ -21,6 +22,10 @@ export function PremiumBadge({ premium }) {
 
 export function PremiumEntry({ profile = null }) {
   const { user, me } = useAuth();
+  const online = useOnline();
+  if (!online && user) {
+    return <Link to="/premium" className="inline-flex min-h-11 items-center text-sm underline">Premium: This needs internet to show correct information</Link>;
+  }
   if (!user || (!me && !profile)) return null;
   const membership = profile?.premium ? profile : me;
   if (membership?.premium) {

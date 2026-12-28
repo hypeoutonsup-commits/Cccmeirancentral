@@ -3,6 +3,10 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import LoginGate from "../components/LoginGate";
 import { api } from "../apiClient";
+import { useOnline } from "../components/OfflineStatus";
+import OfflinePractice from "../components/OfflinePractice";
+import GameStudy from "../components/GameStudy";
+import { isOffline } from "../offline/state";
 
 function guestId() {
   let id = localStorage.getItem("ccc-guest-id");
@@ -23,7 +27,9 @@ function formatLeft(ms) {
 
 export default function GamePage() {
   const { user, me, loading } = useAuth();
+  const online = useOnline();
   const [tab, setTab] = useState("Practice");
+  const [locked, setLocked] = useState(false);
   const [contests, setContests] = useState([]);
   const [leaders, setLeaders] = useState([]);
   const [board, setBoard] = useState([]);
@@ -44,14 +50,15 @@ export default function GamePage() {
   };
 
   useEffect(() => {
+    if (!online) return;
     if (tab === "Contests" && user) loadContests();
     if (tab === "Leaderboard" && user) {
       api("/api/leaderboard").then((data) => setLeaders(data.leaders || [])).catch(() => setLeaders([]));
     }
-  }, [tab, user]);
+  }, [tab, user, online]);
 
   useEffect(() => {
-    if (tab !== "Contests" || !user) return undefined;
+    if (tab !== "Contests" || !user || !online) return undefined;
     const timer = setInterval(() => {
       setNow(Date.now());
       loadContests();
@@ -60,7 +67,7 @@ export default function GamePage() {
       }
     }, 15000);
     return () => clearInterval(timer);
-  }, [tab, user, activeContest]);
+  }, [tab, user, activeContest, online]);
 
   useEffect(() => {
     if (!session?.question) return undefined;
@@ -69,9 +76,11 @@ export default function GamePage() {
   }, [session]);
 
   useEffect(() => {
-    const block = (event) => event.preventDefault();
+    const block = (event) => {
+      if (tab !== "Study") event.preventDefault();
+    };
     const onHide = () => {
-      if (!session?.question || answering.current) return;
+      if (!session?.question || answering.current || isOffline()) return;
       answering.current = true;
       api(session.mode === "contest" ? "/api/game/leave" : "/api/practice/leave", {
         method: "POST",
@@ -95,7 +104,7 @@ export default function GamePage() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
     };
-  }, [session, user]);
+  }, [session, user, tab]);
 
   useEffect(() => {
     if (!session?.question || review) return undefined;
@@ -119,7 +128,10 @@ export default function GamePage() {
     setReview(null);
     setSession(null);
     const finish = () => setEnded(result);
-    if (result.show_sponsor && result.sponsor && !(user && (!me || me.premium))) {
+    if (isOffline()) {
+      setSponsor(null);
+      finish();
+    } else if (result.show_sponsor && result.sponsor && !(user && (!me || me.premium))) {
       setSponsor(result.sponsor);
       setEnded({ ...result, waiting: true });
     } else if (!user) {
@@ -166,26 +178,41 @@ export default function GamePage() {
     setFlash("");
     setSession((current) => ({ ...current, ...next, question: next.question }));
     answering.current = false;
+    setLocked(false);
   };
 
   const answer = async (optionIndex) => {
     if (!session || answering.current) return;
+    if (isOffline()) {
+      setNotice(session.mode === "contest" ? "Contests need internet" : "You are offline. Start offline practice to continue.");
+      return;
+    }
     answering.current = true;
+    setLocked(true);
     let hold = false;
     try {
       const result = await api("/api/game/answer", {
         method: "POST",
         body: { session_id: session.session_id, option_index: optionIndex, guest_id: user ? undefined : guestId(), guest_key: user ? undefined : guestId() },
       });
-      hold = !result.correct;
+      hold = true;
       applyResult(result);
+      if (result.correct) {
+        window.setTimeout(() => {
+          answering.current = false;
+          setLocked(false);
+        }, 600);
+      }
     } catch (error) {
       if (error.data?.timed_out) {
         hold = true;
         applyResult(error.data);
       } else setNotice(error.message);
     } finally {
-      if (!hold) answering.current = false;
+      if (!hold) {
+        answering.current = false;
+        setLocked(false);
+      }
     }
   };
 
@@ -194,8 +221,22 @@ export default function GamePage() {
     setEnded(null);
     setReview(null);
     answering.current = false;
-    const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId(), guest_key: guestId() } });
-    setSession({ ...started, mode: "practice" });
+    setLocked(false);
+    if (isOffline()) {
+      setSession(null);
+      return;
+    }
+    try {
+      const started = await api("/api/practice/start", { method: "POST", body: { guest_id: guestId(), guest_key: guestId() } });
+      setSession({ ...started, mode: "practice" });
+    } catch (error) {
+      if (error.offline) {
+        setSession(null);
+        setNotice("You are offline. Start offline practice to continue.");
+        return;
+      }
+      throw error;
+    }
   };
 
   if (loading) return <p className="p-6 text-center">Loading</p>;
@@ -207,14 +248,47 @@ export default function GamePage() {
   return (
     <div className="mx-auto w-full max-w-[720px] pb-8">
       <div className="flex flex-wrap gap-2 px-4 py-3" role="tablist" aria-label="Game">
-        {["Practice", "Contests", "Leaderboard"].map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => { setTab(name); setSession(null); setEnded(null); setReview(null); setNotice(""); answering.current = false; }} className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}>
+        {["Practice", "Study", "Contests", "Leaderboard"].map((name, index, names) => (
+          <button
+            key={name}
+            id={`game-tab-${name.toLowerCase()}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === name}
+            aria-controls="game-tab-panel"
+            tabIndex={tab === name ? 0 : -1}
+            onKeyDown={(event) => {
+              let nextIndex = null;
+              if (event.key === "ArrowRight") nextIndex = (index + 1) % names.length;
+              if (event.key === "ArrowLeft") nextIndex = (index - 1 + names.length) % names.length;
+              if (event.key === "Home") nextIndex = 0;
+              if (event.key === "End") nextIndex = names.length - 1;
+              if (nextIndex === null) return;
+              event.preventDefault();
+              const target = document.getElementById(`game-tab-${names[nextIndex].toLowerCase()}`);
+              target?.focus();
+              target?.click();
+            }}
+            onClick={() => { setTab(name); setSession(null); setEnded(null); setReview(null); setNotice(""); answering.current = false; setLocked(false); }}
+            className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}
+          >
             {name}
+            {name === "Contests" && !online && <span className="block text-xs">Contests need internet</span>}
           </button>
         ))}
       </div>
 
-      {tab !== "Practice" && !user && <LoginGate />}
+      <div id="game-tab-panel" role="tabpanel" aria-labelledby={`game-tab-${tab.toLowerCase()}`}>
+      {tab === "Study" && <GameStudy key={user?.uid || "guest"} uid={user?.uid || null} online={online} />}
+
+      {tab === "Contests" && !online && (
+        <section className="px-4">
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Contests</h1>
+          <p role="status" className="card mt-3 p-4 text-sm">Contests need internet</p>
+        </section>
+      )}
+
+      {tab !== "Practice" && tab !== "Study" && !user && (tab !== "Contests" || online) && <LoginGate />}
 
       {tab === "Leaderboard" && user && (
         <section className="space-y-3 px-4">
@@ -239,7 +313,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {tab === "Contests" && user && !session && (
+      {tab === "Contests" && user && !session && online && (
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Contests</h1>
           {notice && <p role="alert" className="text-sm text-[var(--danger)]">{notice}</p>}
@@ -296,7 +370,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {tab === "Practice" && !session && !ended && !sponsor && (
+      {tab === "Practice" && online && !session && !ended && !sponsor && (
         <section className="px-4 text-center">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice</h1>
           <p className="mt-2 text-sm text-[var(--muted)]">Anyone can play practice. Each question has 20 seconds.</p>
@@ -306,7 +380,13 @@ export default function GamePage() {
         </section>
       )}
 
-      {review?.reveal && (
+      {tab === "Practice" && (!online || (!session && !ended && !sponsor)) && (
+        <div className={online ? "px-4 text-center" : undefined}>
+          <OfflinePractice key={user?.uid || "guest"} uid={user?.uid || null} online={online} />
+        </div>
+      )}
+
+      {online && review?.reveal && (
         <section className="no-select space-y-3 px-4">
           <h2 className="card p-4 text-base font-medium">{review.reveal.question}</h2>
           <div className="space-y-2">
@@ -346,7 +426,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {question && !review && (
+      {online && question && !review && (
         <section className={`no-select space-y-3 px-4 ${flash === "correct" ? "rounded-2xl bg-green-100" : ""} ${flash === "wrong" ? "rounded-2xl bg-red-100" : ""}`}>
           <div className="flex items-center justify-between text-sm">
             <span className="rounded-full bg-[var(--blue-100)] px-3 py-1 font-medium">Level {session.level}</span>
@@ -358,14 +438,14 @@ export default function GamePage() {
           <h2 className="card p-4 text-base font-medium">{question.question}</h2>
           <div className="space-y-2">
             {question.options.map((option) => (
-              <button key={option.index} type="button" className="card answer-btn" onClick={() => answer(option.index)}>{option.text}</button>
+              <button key={option.index} type="button" className="card answer-btn" disabled={locked} onClick={() => answer(option.index)}>{option.text}</button>
             ))}
           </div>
           {flash && <p className="text-sm font-medium">{flash === "correct" ? "Correct" : "Not correct"}</p>}
         </section>
       )}
 
-      {sponsor && !(user && (!me || me.premium)) && (
+      {online && sponsor && !(user && (!me || me.premium)) && (
         <section className="card mx-4 space-y-3 p-4">
           <h2 className="font-semibold">Sponsor</h2>
           {sponsor.media_url && <video src={sponsor.media_url} muted autoPlay playsInline className="w-full rounded-xl" />}
@@ -375,7 +455,7 @@ export default function GamePage() {
         </section>
       )}
 
-      {ended && ((!ended.waiting && !sponsor) || (sponsor && user && (!me || me.premium))) && (
+      {online && ended && ((!ended.waiting && !sponsor) || (sponsor && user && (!me || me.premium))) && (
         <section className="celebrate card mx-4 p-6 text-center">
           <h1 className="text-xl font-semibold">Round finished</h1>
           <p className="mt-2">Score {ended.score}</p>
@@ -387,6 +467,7 @@ export default function GamePage() {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

@@ -3,8 +3,12 @@ import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'
 import { startPwa } from './offline/pwa.js'
+import { startConnectivity } from './offline/state.js'
+import { startGameSync } from './offline/game.js'
 
 startPwa()
+startConnectivity()
+startGameSync()
 
 class AppErrorBoundary extends React.Component {
   constructor(props) {

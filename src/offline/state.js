@@ -30,8 +30,68 @@ export function emit(name, detail) {
   }
 }
 
+let serverReachable = true;
+let pinging = null;
+let monitoring = false;
+
 export function isOffline() {
-  return typeof navigator !== "undefined" && navigator.onLine === false;
+  return (typeof navigator !== "undefined" && navigator.onLine === false) || !serverReachable;
+}
+
+export function setServerReachable(reachable) {
+  const before = isOffline();
+  serverReachable = Boolean(reachable);
+  const after = isOffline();
+  if (before !== after) {
+    emit("ccc-connectivity");
+    if (!after) emit("ccc-reconnected");
+  } else if (before) {
+    emit("ccc-connectivity");
+  }
+}
+
+export function pingServer() {
+  if (pinging) return pinging;
+  pinging = (async () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      emit("ccc-connectivity");
+      return false;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch("/api/ping", { cache: "no-store", credentials: "omit", signal: controller.signal });
+      if (!response.ok) throw new Error("Server unavailable");
+      const data = await response.json();
+      if (!data?.ok) throw new Error("Server unavailable");
+      setServerReachable(true);
+      return true;
+    } catch {
+      setServerReachable(false);
+      return false;
+    } finally {
+      clearTimeout(timer);
+      pinging = null;
+    }
+  })();
+  return pinging;
+}
+
+export function startConnectivity() {
+  if (monitoring || typeof window === "undefined") return;
+  monitoring = true;
+  window.addEventListener("offline", () => emit("ccc-connectivity"));
+  window.addEventListener("online", () => {
+    // Allow the browser's online event to retry immediately after a successful ping.
+    pingServer();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) pingServer();
+  });
+  window.setInterval(() => {
+    if (!document.hidden) pingServer();
+  }, 20000);
+  pingServer();
 }
 
 export function uniqueId() {

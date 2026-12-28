@@ -5,6 +5,7 @@ import { GOOGLE_REDIRECT_FLAG } from "../firebase/auth";
 import { api } from "../apiClient";
 import { clearPersonalOfflineData } from "../offline/lessons";
 import { clearUserState } from "../offline/state";
+import { useOnline } from "../hooks/useOnline";
 
 const AuthContext = createContext();
 
@@ -18,6 +19,12 @@ export function AuthProvider({ children }) {
 
   const refreshMe = async () => {
     const profile = await api("/api/me");
+    try {
+      const uid = auth.currentUser?.uid;
+      if (uid) localStorage.setItem(`ccc-membership-${uid}`, JSON.stringify({ premium: Boolean(profile.premium) }));
+    } catch {
+      // The current session still has the membership status.
+    }
     setMe(profile);
     setRole(profile.role || "member");
     setAuthMessage("");
@@ -89,6 +96,19 @@ export function AuthProvider({ children }) {
     try {
       await signOut(auth);
       await clearPersonalOfflineData(uid).catch(() => {});
+      try {
+        const { clearGameOfflineData } = await import("../offline/game");
+        await clearGameOfflineData(uid);
+      } catch {
+        // Local storage may be unavailable.
+      }
+      try {
+        const { clearReading } = await import("../offline/content");
+        await clearReading(uid);
+        localStorage.removeItem(`ccc-membership-${uid}`);
+      } catch {
+        // Local storage may be unavailable.
+      }
       clearUserState(uid);
     } catch (error) {
       console.error("Authentication failed completely:", error);
@@ -97,11 +117,31 @@ export function AuthProvider({ children }) {
     if (config.auth_signup_flow_enabled) window.location.assign("/login");
   };
 
-  const isAdmin = role === "admin" || role === "master_admin";
-  const can = (permission) => role === "master_admin" || (me?.permissions || []).includes(permission);
+  const online = useOnline();
+  const isAdmin = online && (role === "admin" || role === "master_admin");
+  const can = (permission) => online && (role === "master_admin" || (me?.permissions || []).includes(permission));
+
+  useEffect(() => {
+    if (online && user) refreshMe().catch(() => {});
+    // Restore the account's permissions after reconnecting.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+
+  let visibleMe = me;
+  if (!online && user) {
+    let premium = Boolean(me?.premium);
+    if (!me) {
+      try {
+        premium = Boolean(JSON.parse(localStorage.getItem(`ccc-membership-${user.uid}`) || "{}").premium);
+      } catch {
+        premium = false;
+      }
+    }
+    visibleMe = { ...(me || {}), premium, role: "member", permissions: [] };
+  }
 
   return (
-    <AuthContext.Provider value={{ user, loading, logout, role, isAdmin, isMaster: role === "master_admin", can, me, config, authMessage, refreshMe }}>
+    <AuthContext.Provider value={{ user, loading, logout, role: online ? role : "member", isAdmin, isMaster: online && role === "master_admin", can, me: visibleMe, config, authMessage, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

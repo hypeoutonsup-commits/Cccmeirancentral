@@ -1,0 +1,230 @@
+import { getDb, withTransaction } from "./db.js";
+import { calendarDate } from "./calendar.js";
+import { resolveBibleReference } from "./bible-reference.js";
+
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export const CLOSING = "Speak with your pastor about your church's teaching.";
+
+const SYSTEM_PROMPT = [
+  "Explain the supplied Bible passage in plain, accurate English, based only on the supplied King James Version text.",
+  "Write one paragraph of 100 to 130 words, and always between 80 and 150 words including the final sentence.",
+  "Do not make claims about the specific doctrine of any church or denomination.",
+  "Do not use Markdown, headings, or labels.",
+  `End with exactly this sentence: ${CLOSING}`,
+].join(" ");
+
+export function fail(status, message) {
+  throw Object.assign(new Error(message), { status });
+}
+
+const env = (name) => String(process.env[name] || "").trim();
+
+export function providerConfig() {
+  const provider = env("AI_PROVIDER").toLowerCase();
+  if (provider === "gemini") {
+    const key = env("GEMINI_API_KEY");
+    const model = (env("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL).replace(/^models\//, "");
+    if (key && /^[a-zA-Z0-9._-]+$/.test(model)) return { provider, key, model };
+  }
+  if (provider === "cloudflare") {
+    const key = env("CLOUDFLARE_AI_TOKEN");
+    const account = env("CLOUDFLARE_ACCOUNT_ID");
+    const model = env("CLOUDFLARE_AI_MODEL") || DEFAULT_CLOUDFLARE_MODEL;
+    if (key && /^[a-zA-Z0-9_-]+$/.test(account) && /^@?[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)*$/.test(model) && !model.split("/").includes("..")) {
+      return { provider, key, account, model };
+    }
+  }
+  return null;
+}
+
+export function explanationLabel(source) {
+  if (source === "ai") return "AI-generated";
+  if (source === "admin") return "admin-written";
+  return "";
+}
+
+export function serializeExplanation(row) {
+  if (!row) return null;
+  return {
+    reference: row.reference,
+    explanation: row.explanation,
+    source: row.source,
+    label: explanationLabel(row.source),
+    updated_at: row.updated_at,
+  };
+}
+
+export function savedExplanation(reference) {
+  const key = String(reference || "").toLowerCase();
+  return getDb().prepare("SELECT * FROM verse_explanations WHERE reference_key = ?").get(key) || null;
+}
+
+export function dailyLimit() {
+  return getDb().prepare("SELECT daily_limit FROM verse_explanation_settings WHERE id = 1").get()?.daily_limit ?? 15;
+}
+
+function wordCount(text) {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
+
+export function normalizeGenerated(raw, config = null) {
+  if (typeof raw !== "string") return null;
+  let text = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  if (config?.key && text.includes(config.key)) return null;
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const last = sentences[sentences.length - 1] || "";
+  const hasEnding = /\bpastor\b/i.test(last) && /\b(church|teaching|teachings)\b/i.test(last);
+  if (!hasEnding) {
+    if (!/[.!?]$/.test(text)) text += ".";
+    text += ` ${CLOSING}`;
+  }
+  const count = wordCount(text);
+  return count >= 80 && count <= 150 ? text : null;
+}
+
+async function callProvider(config, passage, retry = false) {
+  const input = `Bible reference: ${passage.reference}\nKJV text: ${passage.text}`;
+  const system = retry
+    ? `${SYSTEM_PROMPT} The previous response did not meet the length or format requirements. Write approximately 110 words.`
+    : SYSTEM_PROMPT;
+  let url;
+  let headers;
+  let body;
+  if (config.provider === "gemini") {
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent`;
+    headers = { "content-type": "application/json", "x-goog-api-key": config.key };
+    body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: input }] }],
+      generationConfig: { maxOutputTokens: 2048 },
+    };
+  } else {
+    url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.account)}/ai/run/${config.model}`;
+    headers = { "content-type": "application/json", authorization: `Bearer ${config.key}` };
+    body = {
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: input },
+      ],
+      ...(config.model === DEFAULT_CLOUDFLARE_MODEL ? { max_completion_tokens: 1024 } : { max_tokens: 1024 }),
+    };
+  }
+
+  let response;
+  let data;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      fail(response.status === 429 ? 429 : 503, "Try again later");
+    }
+    data = await response.json();
+  } catch (error) {
+    if (error?.status === 429) fail(429, "Try again later");
+    fail(503, "Try again later");
+  }
+
+  if (config.provider === "gemini") {
+    const parts = data?.candidates?.[0]?.content?.parts;
+    return Array.isArray(parts)
+      ? parts.filter((part) => !part?.thought && typeof part?.text === "string").map((part) => part.text).join("")
+      : "";
+  }
+  if (data?.success === false) fail(503, "Try again later");
+  const result = data?.result ?? data;
+  if (typeof result?.response === "string") return result.response;
+  const content = result?.choices?.[0]?.message?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((part) => typeof part?.text === "string" ? part.text : "").join("");
+  return "";
+}
+
+async function generate(config, passage) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const raw = await callProvider(config, passage, attempt > 0);
+    const text = normalizeGenerated(raw, config);
+    if (text) return text;
+  }
+  fail(503, "Try again later");
+}
+
+const inflight = new Map();
+const revisions = new Map();
+
+export function markExplanationChanged(key) {
+  revisions.set(key, (revisions.get(key) || 0) + 1);
+}
+
+function reserve(userId) {
+  const day = calendarDate(new Date());
+  withTransaction((db) => {
+    const limit = db.prepare("SELECT daily_limit FROM verse_explanation_settings WHERE id = 1").get()?.daily_limit ?? 15;
+    const used = db.prepare("SELECT count FROM verse_explanation_usage WHERE user_id = ? AND calendar_day = ?").get(userId, day)?.count || 0;
+    if (used >= limit) fail(429, "You have reached your daily limit for new explanations. Try again later");
+    db.prepare(
+      `INSERT INTO verse_explanation_usage (user_id, calendar_day, count) VALUES (?, ?, 1)
+       ON CONFLICT(user_id, calendar_day) DO UPDATE SET count = count + 1`
+    ).run(userId, day);
+  });
+}
+
+export async function explainReference(reference, { userId = null, regenerate = false } = {}) {
+  const passage = resolveBibleReference(reference);
+  const existing = savedExplanation(passage.reference);
+  if (existing && !regenerate) return { ...serializeExplanation(existing), cached: true };
+
+  const pending = inflight.get(passage.key);
+  if (pending) {
+    const result = await pending;
+    return { ...result, cached: true };
+  }
+
+  const config = providerConfig();
+  if (!config) fail(503, "Explanations are not configured. Try again later");
+  if (userId) reserve(userId);
+
+  const revision = revisions.get(passage.key) || 0;
+  const task = (async () => {
+    try {
+      const text = await generate(config, passage);
+      const db = getDb();
+      if ((revisions.get(passage.key) || 0) !== revision) {
+        const current = savedExplanation(passage.reference);
+        if (current) return serializeExplanation(current);
+        fail(503, "Try again later");
+      }
+      const now = new Date().toISOString();
+      if (regenerate) {
+        db.prepare(
+          `INSERT INTO verse_explanations (reference_key, reference, explanation, source, provider, model, created_at, updated_at)
+           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?)
+           ON CONFLICT(reference_key) DO UPDATE SET explanation = excluded.explanation, source = 'ai',
+             provider = excluded.provider, model = excluded.model, updated_at = excluded.updated_at`
+        ).run(passage.key, passage.reference, text, config.provider, config.model, now, now);
+      } else {
+        db.prepare(
+          `INSERT OR IGNORE INTO verse_explanations (reference_key, reference, explanation, source, provider, model, created_at, updated_at)
+           VALUES (?, ?, ?, 'ai', ?, ?, ?, ?)`
+        ).run(passage.key, passage.reference, text, config.provider, config.model, now, now);
+      }
+      return serializeExplanation(savedExplanation(passage.reference));
+    } catch (error) {
+      if (error?.status === 429) fail(429, "Try again later");
+      fail(503, "Try again later");
+    }
+  })();
+  inflight.set(passage.key, task);
+  try {
+    return { ...(await task), cached: false };
+  } finally {
+    if (inflight.get(passage.key) === task) inflight.delete(passage.key);
+  }
+}

@@ -50,6 +50,23 @@ self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") {
     event.waitUntil(self.skipWaiting());
   }
+  if (ENABLED && event.data?.type === "RESTORE_STATIC") {
+    event.waitUntil((async () => {
+      let ok = true;
+      try {
+        const cache = await caches.open(CACHE);
+        for (const file of PRECACHE) {
+          if (await cache.match(file)) continue;
+          const response = await fetch(new Request(file, { cache: "reload", credentials: "omit" }));
+          if (!response.ok) throw new Error("Could not restore offline files");
+          await cache.put(file, response);
+        }
+      } catch {
+        ok = false;
+      }
+      event.ports?.[0]?.postMessage({ ok });
+    })());
+  }
 });
 
 function excluded(url) {

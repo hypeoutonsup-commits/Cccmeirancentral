@@ -4,6 +4,7 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import { useOnline } from "../components/OfflineStatus";
 import { removeSavedLesson, saveLesson, savedLessons } from "../offline/lessons";
+import { SavedLabel } from "./SavedContentPage";
 
 function OfflineLessons({ course, title }) {
   const { user } = useAuth();
@@ -34,6 +35,7 @@ function OfflineLessons({ course, title }) {
       <Link to="/daily" className="btn-secondary">Daily Commit</Link>
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
       <p className="text-sm">You are offline. Saved lessons are read-only.</p>
+      {selected && <SavedLabel time={selected.opened_at} />}
       <div role="status" aria-live="polite" className="text-sm">{message}</div>
       {lessons === null && <p>Loading</p>}
       {lessons?.length === 0 && (

@@ -6,21 +6,10 @@ import { downloadDailyContent, syncDailyCommits } from "../offline/daily";
 import { getQueue } from "../offline/daily";
 import { isOffline, observeClock, resetClock } from "../offline/state";
 import { loadBible } from "../bible";
+import { useOnline } from "../hooks/useOnline";
+import { offlineContentPaused, refreshReading } from "../offline/content";
 
-export function useOnline() {
-  const [online, setOnline] = useState(() => !isOffline());
-  useEffect(() => {
-    const update = () => setOnline(!isOffline());
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
-    update();
-    return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
-    };
-  }, []);
-  return online;
-}
+export { useOnline };
 
 export function OfflinePage({ feature = "" }) {
   return (
@@ -83,6 +72,7 @@ export default function OfflineStatus() {
     let cancelled = false;
     let busy = false;
     let again = false;
+    let lastReadingRefresh = 0;
 
     const prepare = async () => {
       observeClock();
@@ -108,7 +98,13 @@ export default function OfflineStatus() {
         } catch {
           // Offline storage may be unavailable.
         }
-        await Promise.allSettled([downloadDailyContent(uid), loadBible()]);
+        if (!offlineContentPaused(uid)) {
+          await Promise.allSettled([downloadDailyContent(uid), loadBible()]);
+          if (!cancelled && !isOffline() && Date.now() - lastReadingRefresh >= 15 * 60 * 1000) {
+            lastReadingRefresh = Date.now();
+            refreshReading(uid).catch(() => {});
+          }
+        }
       } finally {
         busy = false;
         if (again && !cancelled) {
@@ -119,15 +115,17 @@ export default function OfflineStatus() {
     };
 
     prepare();
-    const onOnline = () => { prepare(); };
+    const onOnline = () => { lastReadingRefresh = 0; prepare(); };
     const onVisible = () => { if (!document.hidden) prepare(); };
     window.addEventListener("online", onOnline);
+    window.addEventListener("ccc-reconnected", onOnline);
     document.addEventListener("visibilitychange", onVisible);
     const clockTimer = window.setInterval(() => observeClock(), 15000);
     const refreshTimer = window.setInterval(prepare, 5 * 60 * 1000);
     return () => {
       cancelled = true;
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("ccc-reconnected", onOnline);
       document.removeEventListener("visibilitychange", onVisible);
       window.clearInterval(clockTimer);
       window.clearInterval(refreshTimer);

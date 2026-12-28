@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Repeat, Repeat1 } from "lucide-react";
 import { useAuthUrl } from "./AuthMedia";
+import { useOnline } from "../hooks/useOnline";
+import { isOffline } from "../offline/state";
 import { cycleRepeat, repeatLabel } from "../../player-repeat.js";
 import { nextPlayback, samePlayback } from "../../play-queue.js";
 import { findYoutube, installPlaybackCoordination, pauseYoutubePlayers } from "../playback";
@@ -67,8 +69,24 @@ export function PlayerProvider({ children }) {
     const stop = () => {
       mediaRef.current?.pause();
     };
+    const connection = () => {
+      if (!isOffline()) return;
+      mediaRef.current?.pause();
+      pauseYoutubePlayers();
+      currentRef.current = null;
+      setCurrent(null);
+      setPlaying(false);
+      setBlocked(false);
+      setAnnouncement("This needs internet to show correct information");
+    };
     window.addEventListener("parish-youtube-start", stop);
-    return () => window.removeEventListener("parish-youtube-start", stop);
+    window.addEventListener("offline", connection);
+    window.addEventListener("ccc-connectivity", connection);
+    return () => {
+      window.removeEventListener("parish-youtube-start", stop);
+      window.removeEventListener("offline", connection);
+      window.removeEventListener("ccc-connectivity", connection);
+    };
   }, []);
 
   const api = useMemo(() => {
@@ -107,6 +125,10 @@ export function PlayerProvider({ children }) {
         lists.current[listId] = items;
       },
       play(item) {
+        if (isOffline()) {
+          setAnnouncement("This needs internet to show correct information");
+          return;
+        }
         stopMedia();
         repeatedOnceRef.current = false;
         setRepeatedOnce(false);
@@ -267,7 +289,7 @@ export function usePlaylist(listId, items) {
   }, [player, listId, signature]);
 }
 
-export function MediaBlock({ id, src, type, poster, title, listId, className = "" }) {
+function OnlineMediaBlock({ id, src, type, poster, title, listId, className = "" }) {
   const player = usePlayer();
   const active = Boolean(player?.current && player.current.id === id && player.current.listId === listId);
   const mediaSrc = useAuthUrl(active ? src : "");
@@ -370,4 +392,13 @@ export function MediaBlock({ id, src, type, poster, title, listId, className = "
       </div>
     </div>
   );
+}
+
+export function MediaBlock(props) {
+  const online = useOnline();
+  if (!online) {
+    if (!props.src || (props.type !== "audio" && props.type !== "video")) return null;
+    return <p className={`mt-3 text-sm text-[var(--muted)] ${props.className || ""}`}>This needs internet to show correct information</p>;
+  }
+  return <OnlineMediaBlock {...props} />;
 }

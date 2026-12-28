@@ -7,6 +7,7 @@ import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
 import { publicAppUrl } from "./public-url.js";
 import { importBreakdown, parseMultipart, parseQuestionFile, readRaw } from "./question-import.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
+import { buildGamePack, poolSummary, studyContent, syncOfflineGame } from "./offline-game.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
 const GROUPS = {
@@ -207,14 +208,14 @@ function closestPool(rows, level) {
   return rows.filter((row) => Math.abs(row.difficulty - target) === best);
 }
 
-function eligibleRows(topics, used, recent, level, session) {
+function eligibleRows(topics, used, recent, level, session, pool = null) {
   const rows = getDb()
     .prepare(
       `SELECT * FROM question_bank
        WHERE active = 1 AND status = 'approved' AND hidden_at IS NULL AND topic IN (${topics.map(() => "?").join(",")})`
     )
     .all(...topics)
-    .filter((row) => !used.has(row.id));
+    .filter((row) => !used.has(row.id) && (!pool || row.question_pool === pool));
   if (!rows.length) return [];
   const fresh = rows.filter((row) => !recent.has(row.id));
   if (fresh.length) return closestPool(fresh, level);
@@ -224,25 +225,38 @@ function eligibleRows(topics, used, recent, level, session) {
   return closestPool(fallback.length ? fallback : ranked, level);
 }
 
-function pickFromGroup(group, used, recent, level, session) {
-  const pool = eligibleRows(GROUPS[group] || [group], used, recent, level, session);
+function pickFromGroup(group, used, recent, level, session, sourcePool = null) {
+  const pool = eligibleRows(GROUPS[group] || [group], used, recent, level, session, sourcePool);
   if (!pool.length) return null;
   return pool[crypto.randomInt(pool.length)];
 }
 
 export function chooseQuestion(level, mix, usedIds, session = null) {
+  if (session?.mode === "contest") {
+    // Nine of every ten contest questions come from the server-only pool.
+    const position = usedIds.length;
+    if (position % 10 === 9) {
+      const offline = chooseFromPool(level, mix, usedIds, session, "offline");
+      if (offline) return offline;
+    }
+    return chooseFromPool(level, mix, usedIds, session, "server");
+  }
+  return chooseFromPool(level, mix, usedIds, session, null);
+}
+
+function chooseFromPool(level, mix, usedIds, session, sourcePool) {
   const used = new Set(usedIds);
   const recent = session ? recentQuestionIds(session) : new Set();
   const groupMix = readGroupMix(mix) || settingsMix();
   const wanted = pickWeighted(Object.entries(groupMix)) || "bible";
-  const direct = pickFromGroup(wanted, used, recent, level, session);
+  const direct = pickFromGroup(wanted, used, recent, level, session, sourcePool);
   if (direct) return direct;
   const others = ["constitution", "hymns", "order_of_service"]
-    .filter((group) => group !== wanted && groupMix[group] > 0 && eligibleRows(GROUPS[group], used, recent, level, session).length)
+    .filter((group) => group !== wanted && groupMix[group] > 0 && eligibleRows(GROUPS[group], used, recent, level, session, sourcePool).length)
     .map((group) => [group, groupMix[group]]);
   const fallback = pickWeighted(others);
-  if (fallback) return pickFromGroup(fallback, used, recent, level, session);
-  if (wanted !== "bible") return pickFromGroup("bible", used, recent, level, session);
+  if (fallback) return pickFromGroup(fallback, used, recent, level, session, sourcePool);
+  if (wanted !== "bible") return pickFromGroup("bible", used, recent, level, session, sourcePool);
   return null;
 }
 
@@ -892,6 +906,7 @@ export async function handleGame(req, res) {
     path.startsWith("/api/admin/questions") ||
     path.startsWith("/api/admin/contests") ||
     path === "/api/admin/game-mix" ||
+    path === "/api/admin/game-offline" ||
     path === "/api/admin/game-flags" ||
     path.startsWith("/api/admin/birthday-templates");
   if (!owned) return false;
@@ -903,6 +918,55 @@ export async function handleGame(req, res) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end("<!doctype html><html><body><h1>Contest emails are off</h1><p>You will not receive contest emails.</p></body></html>");
     return true;
+  }
+
+  if (method === "GET" && path === "/api/game/offline-pack") {
+    const user = await optionalUser(req);
+    const { pack, raw, compressed } = buildGamePack(user, settingsMix());
+    res.writeHead(200, {
+      "content-type": "application/gzip",
+      "content-length": compressed.length,
+      "cache-control": "no-store",
+      "x-pack-compressed-bytes": String(compressed.length),
+      "x-pack-uncompressed-bytes": String(raw.length),
+      "x-pack-questions": String(pack.questions.length),
+    });
+    res.end(compressed);
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/game/study") {
+    await optionalUser(req);
+    json(res, 200, studyContent());
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/game/offline-sync") {
+    const user = await requireUser(req);
+    const body = await readBody(req, 2_000_000);
+    json(res, 200, syncOfflineGame(user, body));
+    return true;
+  }
+
+  if (path === "/api/admin/game-offline") {
+    const user = await requireUser(req);
+    requirePermission(user, "contests");
+    if (method === "GET") {
+      json(res, 200, poolSummary(settingsMix()));
+      return true;
+    }
+    if (method === "POST") {
+      const body = await readBody(req);
+      const share = body?.offline_share;
+      if (!Number.isInteger(share) || share < 0 || share > 100) {
+        json(res, 400, { error: "Offline share of questions must be a whole number from 0 to 100" });
+        return true;
+      }
+      getDb().prepare("UPDATE game_settings SET offline_share = ? WHERE id = 1").run(share);
+      audit(user.id, "set_offline_share", String(share));
+      json(res, 200, poolSummary(settingsMix()));
+      return true;
+    }
   }
 
   if (method === "GET" && path === "/api/leaderboard") {
@@ -1065,7 +1129,7 @@ export async function handleGame(req, res) {
     const body = await readBody(req);
     rateLimit(user?.id || body.guest_id || "guest");
     const session = loadSession(body.session_id);
-    if (!ownsSession(session, user, requestGuest(body))) {
+    if (!ownsSession(session, user, requestGuest(body)) || session.source === "offline") {
       json(res, 404, { error: "Game not found" });
       return true;
     }

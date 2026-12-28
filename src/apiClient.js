@@ -1,5 +1,5 @@
 import { auth } from "./firebase/config";
-import { deviceId, hasPending, isOffline, offlineHeaders, recordServerTime } from "./offline/state";
+import { deviceId, hasPending, isOffline, offlineHeaders, pingServer, recordServerTime } from "./offline/state";
 
 function offlineError() {
   const error = new Error("You are offline. Connect to the internet and try again.");
@@ -7,8 +7,14 @@ function offlineError() {
   return error;
 }
 
+const READING_PATH = /^\/api\/(posts|announcements|events|news|worldwide\/(documents|about|facts))(\/|\?|$)/;
+
 export async function api(path, { method = "GET", body, signal } = {}) {
-  if (isOffline()) throw offlineError();
+  if (isOffline()) {
+    const error = offlineError();
+    if (path.startsWith("/api/admin")) error.message = "Admin tools need internet";
+    throw error;
+  }
   const headers = {};
   if (body !== undefined) headers["content-type"] = "application/json";
   const user = auth.currentUser;
@@ -32,17 +38,27 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     });
   } catch (error) {
     if (error?.name === "AbortError") throw error;
+    if (typeof window !== "undefined") pingServer().catch(() => {});
     throw offlineError();
   }
   if (user) {
     recordServerTime(user.uid, response.headers?.get?.("X-Server-Time"), response.headers?.get?.("X-Daily-Anchor"));
   }
+  if ([502, 503, 504].includes(response.status) && typeof window !== "undefined") pingServer().catch(() => {});
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(data.error || "Request failed");
     error.status = response.status;
     error.data = data;
     throw error;
+  }
+  if (user && method === "GET" && READING_PATH.test(path) && typeof indexedDB !== "undefined") {
+    try {
+      const { captureReading } = await import("./offline/content.js");
+      if (auth.currentUser?.uid === user.uid) await captureReading(user.uid, path, method, data);
+    } catch {
+      // Online reading still works if the device cannot save content.
+    }
   }
   return data;
 }

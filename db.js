@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { questionPool } from "./question-pool.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.SQLITE_PATH || path.join(root, "data", "parish.sqlite");
@@ -12,6 +13,7 @@ export function getDb() {
   if (db) return db;
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   db = new DatabaseSync(dbPath);
+  db.function("ccc_question_pool", (id, share) => questionPool(id, share ?? 25));
   db.exec("PRAGMA foreign_keys = ON");
   db.exec("PRAGMA journal_mode = WAL");
   migrate(db);
@@ -57,6 +59,8 @@ function migrate(database) {
   applyMigration(database, "014_manual_payments", "014_manual_payments.sql");
   applyMigration(database, "015_sponsor_strip", "015_sponsor_strip.sql");
   applyMigration(database, "016_offline_daily_commit", "016_offline_daily_commit.sql");
+  applyMigration(database, "017_offline_practice", "017_offline_practice.sql");
+  applyMigration(database, "018_explanations_daily_readings", "018_explanations_daily_readings.sql");
 }
 
 export function withTransaction(fn) {

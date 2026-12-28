@@ -81,3 +81,55 @@ export async function removeData(predicate) {
     tx.onabort = () => reject(tx.error);
   });
 }
+
+export async function listData(predicate = () => true) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("data", "readonly");
+    const request = tx.objectStore("data").openCursor();
+    const items = [];
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const key = String(cursor.key);
+      if (predicate(key)) items.push({ key, value: cursor.value });
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => resolve(items);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("Could not read offline data"));
+  });
+}
+
+// Read and write several keys in one IndexedDB transaction.
+export async function updateMany(defaults, change) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("data", "readwrite");
+    const store = tx.objectStore("data");
+    const keys = Object.keys(defaults);
+    const values = {};
+    let loaded = 0;
+    let result;
+    let failure;
+    for (const key of keys) {
+      const request = store.get(key);
+      request.onsuccess = () => {
+        values[key] = request.result === undefined ? defaults[key] : request.result;
+        loaded += 1;
+        if (loaded !== keys.length) return;
+        try {
+          result = change(values);
+          for (const [changedKey, value] of Object.entries(result || {})) store.put(value, changedKey);
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+    }
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(failure || tx.error);
+    tx.onabort = () => reject(failure || tx.error || new Error("Could not save offline data"));
+  });
+}

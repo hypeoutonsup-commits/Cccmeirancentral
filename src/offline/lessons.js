@@ -9,6 +9,11 @@ export async function savedLessons(uid, course) {
 
 export async function saveLesson(uid, course, lesson) {
   if (!uid || !lesson) return;
+  try {
+    if (localStorage.getItem(`ccc-offline-cleared-${uid}`) === "1") return;
+  } catch {
+    // Continue if local storage is unavailable.
+  }
   // Save only the reading content. Quiz questions and answers are never stored.
   const saved = {
     day: lesson.day,

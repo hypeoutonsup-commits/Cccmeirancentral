@@ -110,6 +110,12 @@ export default function ProfilePage() {
         <div className="card p-4">
           <p className="font-medium">Practice Rank</p>
           <p className="mt-1 text-sm text-[var(--muted)]">{profile?.rank || "Unranked"}</p>
+          {profile?.practice_longest_streak > 0 && (
+            <>
+              <p className="mt-1 text-sm text-[var(--muted)]">Practice streak: {profile.practice_streak} {profile.practice_streak === 1 ? "day" : "days"}</p>
+              <p className="text-sm text-[var(--muted)]">Personal activity streak: {profile.personal_streak} {profile.personal_streak === 1 ? "day" : "days"}</p>
+            </>
+          )}
         </div>
         <div className="card p-4">
           <p className="font-medium">Daily Commit</p>

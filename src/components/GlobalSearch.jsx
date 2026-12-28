@@ -7,7 +7,9 @@ import { useAuth } from "../context/AuthContext";
 import Avatar from "./Avatar";
 import { MediaBlock } from "./SharedPlayer";
 import YouTubePost from "./YouTubePost";
-import { loadBible, parseBibleReference, searchBible } from "../bible";
+import { bibleQueryReady, loadBible, parseBibleReference, searchBible } from "../bible";
+import { isOffline } from "../offline/state";
+import { searchSavedContent } from "../offline/content";
 
 const GROUPS = [
   ["bible", "Bible"],
@@ -123,10 +125,23 @@ export default function GlobalSearch() {
       setLoading(false);
       return undefined;
     }
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setData({ groups: {}, offline: true });
-      setLoading(false);
-      return undefined;
+    if (isOffline()) {
+      let cancelledOffline = false;
+      setLoading(true);
+      searchSavedContent(user.uid, query)
+        .then((groups) => {
+          if (!cancelledOffline) {
+            setData({ groups, offline: true });
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelledOffline) {
+            setData({ groups: {}, offline: true });
+            setLoading(false);
+          }
+        });
+      return () => { cancelledOffline = true; };
     }
     const controller = new AbortController();
     let cancelled = false;
@@ -250,9 +265,22 @@ export default function GlobalSearch() {
                   </button>
                 ))}
               </div>
-              {data?.offline && <p className="mt-3 text-sm global-search-muted">You are offline. Bible search is available; other search results need an internet connection.</p>}
+              {data?.offline && (
+                <p className="mt-3 text-sm global-search-muted">
+                  You are offline. Search covers saved content, the Bible, and saved lessons. People search needs an internet connection.
+                </p>
+              )}
               <p className="mt-3 text-sm global-search-muted" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
               {!bibleOnly && bibleError && <p className="mt-2 text-sm global-search-muted">{bibleError}</p>}
+              {ready(query) && (
+                <Link
+                  to={bibleQueryReady(query) ? `/bible?${new URLSearchParams({ q: query.trim() }).toString()}` : "/bible"}
+                  onClick={onOpen}
+                  className="mt-2 flex min-h-11 items-center rounded-xl px-2 py-2 font-medium underline"
+                >
+                  Open Bible
+                </Link>
+              )}
               {ready(query) && visible.map(([key, label]) => {
                 const items = combined[key] || [];
                 if (!items.length) return null;

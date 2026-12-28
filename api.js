@@ -27,11 +27,13 @@ import {
 } from "./part2.js";
 import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
+import { personalGameProgress } from "./offline-game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
 import { handleManualPayments } from "./manual-payments.js";
 import { attachTimeHeaders, handleOfflineDaily, recordOnlineCommit, trackAuthenticated } from "./offline-daily.js";
 import { handleSponsorship } from "./sponsorship.js";
+import { handleReadings } from "./readings-api.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
@@ -468,12 +470,13 @@ function newsFeedItems() {
 }
 
 function publicApi(method, path, url) {
-  if (method === "GET" && path === "/api/config") return true;
+  if (method === "GET" && (path === "/api/config" || path === "/api/ping")) return true;
   if (method === "GET" && path === "/.well-known/assetlinks.json") return true;
   if (method === "POST" && path === "/api/paystack/webhook") return true;
   if (method === "GET" && path === "/api/contests/unsubscribe") return true;
   if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
   if (method === "GET" && path === "/api/practice/sponsor") return true;
+  if (method === "GET" && (path === "/api/game/offline-pack" || path === "/api/game/study")) return true;
   if (method === "GET" && (path === "/api/sponsors/strip" || path === "/api/sponsorship")) return true;
   if (method === "GET" && path.startsWith("/media/") && path.includes("/file") && url.searchParams.get("token")) return true;
   if ((method === "GET" || method === "HEAD") && path.startsWith("/media/") && path.endsWith("/stream") && url.searchParams.get("ticket")) return true;
@@ -505,6 +508,7 @@ export async function handleApi(req, res) {
       await optionalUser(req);
     }
     publicAppUrl(req);
+    if (method === "GET" && path === "/api/ping") return json(res, 200, { ok: true });
     if (method === "GET" && path === "/api/config") {
       return json(res, 200, {
         storage_provider: storageProvider(),
@@ -519,6 +523,7 @@ export async function handleApi(req, res) {
     if (!publicApi(method, path, url)) await requireUser(req);
 
     if (await handleOfflineDaily(req, res, { requireUser, readBody, dailyStatus })) return;
+    if (await handleReadings(req, res, { requireUser, readBody })) return;
     if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
@@ -599,6 +604,7 @@ export async function handleApi(req, res) {
     if (method === "GET" && path === "/api/profile") {
       const user = await requireUser(req);
       const status = dailyStatus(user);
+      const personal = personalGameProgress(user);
       return json(res, 200, {
         display_name: user.display_name || "Member",
         photo_url: user.photo_url || "",
@@ -616,11 +622,16 @@ export async function handleApi(req, res) {
         streak_current: status.streak_current,
         streak_longest: status.streak_longest,
         total_commits: status.total_commits,
-        practice_best: user.practice_best,
-        practice_level: user.practice_level || 0,
-        practice_score: user.practice_score || 0,
-        rank: user.practice_level > 0 ? `Level ${user.practice_level}` : "Unranked",
-        achievements: user.practice_level > 0 ? [`Practice level ${user.practice_level}, score ${user.practice_score}`] : [],
+        practice_best: personal.practice_best,
+        practice_level: personal.practice_level,
+        practice_score: personal.practice_score,
+        rank: personal.rank,
+        achievements: personal.achievements,
+        practice_streak: personal.practice_streak,
+        practice_longest_streak: personal.practice_longest_streak,
+        personal_streak: personal.streak_current,
+        personal_longest_streak: personal.streak_longest,
+        offline_practice_runs: personal.offline_runs,
         email_contests: user.email_contests !== 0,
         winner_badge: winnerBadge(user.id),
         contest_wins: contestWins(user.id),

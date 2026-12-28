@@ -474,6 +474,7 @@ before(async () => {
         export { default as HymnsPage } from "./src/components/HymnsPage.jsx";
         export { default as GlobalSearch } from "./src/components/GlobalSearch.jsx";
         export { default as DailyCommitPage } from "./src/pages/DailyCommitPage.jsx";
+        export { default as BiblePage } from "./src/pages/BiblePage.jsx";
         export { default as ManualPayment } from "./src/components/ManualPayment.jsx";
         export { default as PremiumPage } from "./src/pages/PremiumPage.jsx";
         export { default as ProfilePage } from "./src/pages/ProfilePage.jsx";
@@ -534,6 +535,7 @@ before(async () => {
             export const GuidelinesPage = make("GuidelinesPage");
             export const PrivacyPage = make("PrivacyPage");
             export const DeleteAccountPage = make("DeleteAccountPage");
+            export const NEEDS_INTERNET = "This page needs an internet connection.";
           `,
           loader: "js", resolveDir: root,
         }));
@@ -679,7 +681,10 @@ test("Bible references parse common abbreviations and open the existing reader",
   assert.ok(words.every((item) => /the lord/i.test(item.excerpt)));
 
   env.params = new URLSearchParams(referenceLink(parseBibleReference("1 Cor 13:4-6")[0]).split("?")[1]);
-  const r = mount(h(ui.DailyCommitPage));
+  const legacy = mount(h(ui.DailyCommitPage));
+  await settle(legacy, 100);
+  assert.equal(legacy.find((n) => n.props["data-redirect"])[0]?.props["data-redirect"], "/bible?book=1+Corinthians&chapter=13&verse=4&end=6");
+  const r = mount(h(ui.BiblePage));
   await settle(r, 100);
   assert.match(r.text(), /1 Corinthians 13/);
   assert.match(r.text(), /King James Version/);
@@ -697,8 +702,9 @@ test("global search shows a Bible group and a Bible filter chip", async () => {
   await settle(r);
   const bibleSection = () => r.find((n) => n.type === "section" && n.props["aria-labelledby"] === "global-search-bible");
   assert.equal(bibleSection().length, 1, r.text());
-  const link = r.find((n) => n.type === "a" && String(n.props.href).startsWith("/daily?"))[0];
-  assert.equal(link.props.href, "/daily?book=John&chapter=3&verse=16");
+  const link = r.find((n) => n.type === "a" && String(n.props.href).startsWith("/bible?book="))[0];
+  assert.equal(link.props.href, "/bible?book=John&chapter=3&verse=16");
+  assert.equal(r.button("Open Bible").props.href, "/bible?q=John+3%3A16");
 
   r.find((n) => n.props.id === "global-search-input")[0].props.onChange({ target: { value: "grace" } });
   await r.flush();

@@ -10,6 +10,7 @@ import MorePage from "./pages/MorePage";
 import ContactPage from "./pages/ContactPage";
 import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
+import BiblePage from "./pages/BiblePage";
 import ProfilePage from "./pages/ProfilePage";
 import PostPage from "./pages/PostPage";
 import AnnouncementPage from "./pages/AnnouncementPage";
@@ -34,14 +35,11 @@ import MemberPage from "./pages/MemberPage";
 import BecomeSponsorPage from "./pages/BecomeSponsorPage";
 import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
 import OfflineStatus, { OfflinePage, useOnline } from "./components/OfflineStatus";
-
-const OFFLINE_PAGES = ["/daily", "/more", "/worldwide/constitution", "/worldwide/order-of-service"];
+import SavedContentPage from "./pages/SavedContentPage";
+import { NEEDS_INTERNET, offlineRoute } from "./offline/routes";
 
 function offlineFeature(pathname) {
-  if (pathname === "/game") return "The Game page";
-  if (pathname === "/admin" || pathname.startsWith("/admin/")) return "The admin panel";
-  if (pathname === "/donate" || pathname === "/premium") return "The payments page";
-  if (pathname === "/community") return "Community posting";
+  if (pathname === "/members" || pathname.startsWith("/members/")) return "People search";
   return "";
 }
 
@@ -219,7 +217,25 @@ function Shell() {
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
-          ) : !online && !OFFLINE_PAGES.includes(location.pathname.replace(/\/+$/, "") || "/") ? (
+          ) : !online && offlineRoute(location.pathname) === "admin" ? (
+            <section className="mx-auto w-full max-w-[720px] px-4 py-6">
+              <div className="card space-y-3 p-5">
+                <h1 className="text-xl font-semibold">Admin tools need internet</h1>
+                <p>{NEEDS_INTERNET}</p>
+                <Link to="/more" className="btn-secondary inline-flex min-h-11 items-center">Back to More</Link>
+              </div>
+            </section>
+          ) : !online && offlineRoute(location.pathname) === "saved" ? (
+            user ? <SavedContentPage /> : <LoginGate />
+          ) : !online && offlineRoute(location.pathname) === "online-only" ? (
+            <section className="mx-auto w-full max-w-[720px] px-4 py-6">
+              <div className="card space-y-3 p-5">
+                <h1 className="text-xl font-semibold">You are offline</h1>
+                <p>{NEEDS_INTERNET}</p>
+                <Link to="/more" className="btn-secondary inline-flex min-h-11 items-center">Back to More</Link>
+              </div>
+            </section>
+          ) : !online && offlineRoute(location.pathname) !== "available" ? (
             <OfflinePage feature={offlineFeature(location.pathname.replace(/\/+$/, ""))} />
           ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
@@ -237,6 +253,7 @@ function Shell() {
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/daily" element={<DailyCommitPage />} />
+            <Route path="/bible" element={<BiblePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
