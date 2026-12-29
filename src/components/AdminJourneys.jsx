@@ -218,7 +218,7 @@ function ManageJourney({ summary, onChange, onClose }) {
           <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); run(async () => `${(await load()).length} found`); }}>
             <label htmlFor="journey-search" className="block text-sm font-medium">Search days</label>
             <input id="journey-search" type="search" className="min-h-11 w-full rounded-xl border px-3" value={query} onChange={(event) => setQuery(event.target.value)} />
-            <button type="submit" className="btn-secondary" disabled={busy}>Search days</button>
+            <button type="submit" className="btn-secondary" disabled={busy}>Find days</button>
           </form>
           {days?.length === 0 && <p className="text-sm">No days found.</p>}
           {days?.map((item) => (

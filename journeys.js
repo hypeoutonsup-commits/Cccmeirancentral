@@ -482,9 +482,13 @@ async function handleAdmin(req, res, url, user, send, readJson) {
   const journey = load();
 
   if (req.method === "GET" && !action) {
-    const words = (url.searchParams.get("q") || "").toLowerCase().split(/\s+/).filter(Boolean);
+    let query = (url.searchParams.get("q") || "").toLowerCase().trim();
+    const wanted = query.match(/^(?:day\s*)?(\d{1,3})$/)?.[1];
+    if (wanted) query = "";
+    const words = query.split(/\s+/).filter(Boolean);
     const days = all("SELECT * FROM journey_days WHERE journey_key = ? ORDER BY day", key)
       .filter((row) => {
+        if (wanted) return row.day === Number(wanted);
         const haystack = `day ${row.day} ${row.fruit || ""} ${row.title} ${row.reference} ${row.reflection} ${row.prayer} ${row.step} ${row.journal_prompt}`.toLowerCase();
         return words.every((word) => haystack.includes(word));
       })
