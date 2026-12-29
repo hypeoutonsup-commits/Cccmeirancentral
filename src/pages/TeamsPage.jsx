@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import LoginGate from "../components/LoginGate";
+import Avatar from "../components/Avatar";
 
 const TABS = [["this", "This week"], ["last", "Last week"], ["month", "This month"], ["history", "Past weeks"]];
 
@@ -74,7 +75,7 @@ export default function TeamsPage() {
           {detail.team.description && <p>{detail.team.description}</p>}
           <p className="text-sm">{detail.team.members} {detail.team.members === 1 ? "member" : "members"}{detail.team.leader ? ` · Leader ${detail.team.leader}` : ""}</p>
           <h3 className="font-medium">Members</h3>
-          <ul className="space-y-1">{detail.members.map((member) => <li key={member.name + member.role}>{member.name}{member.role === "leader" ? " · Leader" : ""}</li>)}</ul>
+          <ul className="space-y-1">{detail.members.map((member) => <li key={member.name + member.role} className="flex items-center gap-2"><Avatar name={member.name} photo={member.photo_url} size={32} />{member.name}{member.role === "leader" ? " · Leader" : ""}</li>)}</ul>
           <h3 className="font-medium">Top scorers this week</h3>
           {detail.scorers.length ? <ol className="list-decimal space-y-1 pl-5">{detail.scorers.map((row) => <li key={row.name}>{row.name}, {row.score} points</li>)}</ol> : <p className="text-sm">No scores yet.</p>}
           {user && detail.contribution != null && <p>Your contribution this week: {detail.contribution} points.</p>}

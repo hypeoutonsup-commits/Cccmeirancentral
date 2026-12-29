@@ -1041,7 +1041,7 @@ export async function handleGame(req, res) {
   if (method === "GET" && path === "/api/leaderboard") {
     const leaders = getDb()
       .prepare(
-        `SELECT display_name, practice_level, practice_score, premium_until
+        `SELECT display_name, practice_level, practice_score, premium_until, photo_url, avatar_url
          FROM users
          WHERE deleted_at IS NULL AND practice_level > 0
          ORDER BY practice_level DESC, practice_score DESC, practice_reached_at ASC
@@ -1054,6 +1054,7 @@ export async function handleGame(req, res) {
         level: row.practice_level,
         score: row.practice_score,
         premium: isPremium(row),
+        photo_url: row.avatar_url || row.photo_url || "",
       }));
     json(res, 200, { leaders });
     return true;

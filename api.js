@@ -44,6 +44,7 @@ import { discoverySettings } from "./most-loved.js";
 import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { handleBackups } from "./backups-api.js";
+import { handleGifts, noteMemberRequest, photoOf } from "./gifts-api.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
 
@@ -119,7 +120,7 @@ function publicUser(row) {
   return {
     id: row.id,
     display_name: row.display_name || "Member",
-    photo_url: row.photo_url || "",
+    photo_url: photoOf(row),
     role: roleOf(row),
   };
 }
@@ -175,6 +176,7 @@ async function requireUser(req) {
   const identity = await verifyIdToken(token);
   const user = ensureUser(identity);
   trackAuthenticated(req, user);
+  noteMemberRequest(user);
   return user;
 }
 
@@ -247,7 +249,7 @@ function serializePost(row, viewer) {
     id: row.id,
     author_id: row.author_id,
     author_name: row.author_name || "Member",
-    author_photo: row.author_photo || "",
+    author_photo: photoOf(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
     author_role: authorRole(row.author_id),
     category: row.category,
     title: row.title || "",
@@ -539,6 +541,7 @@ export async function handleApi(req, res) {
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
     if (await handleBackups(req, res, { requireUser })) return;
+    if (await handleGifts(req, res, { requireUser, readBody })) return;
 
     seedGame();
     if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide") || path.startsWith("/api/courses") || path.startsWith("/api/admin/courses")) {
@@ -559,11 +562,12 @@ export async function handleApi(req, res) {
       return json(res, 200, {
         id: user.id,
         display_name: user.display_name || "Member",
-        photo_url: user.photo_url || "",
+        photo_url: photoOf(user),
         role: roleOf(user),
         permissions: permissionsFor(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
+        gift_until: user.gift_until || null,
         premium_since: user.premium_since || null,
         terms_accepted: Boolean(user.terms_accepted_at),
         onboarding_completed: Boolean(user.onboarding_completed_at),
@@ -622,10 +626,11 @@ export async function handleApi(req, res) {
       const personal = personalGameProgress(user);
       return json(res, 200, {
         display_name: user.display_name || "Member",
-        photo_url: user.photo_url || "",
+        photo_url: photoOf(user),
         role: roleOf(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
+        gift_until: user.gift_until || null,
         premium_since: user.premium_since || null,
         profile_banner: user.profile_banner || "blue-700",
         pinned_post_id: user.pinned_post_id || "",
@@ -735,7 +740,7 @@ export async function handleApi(req, res) {
             post_id: reply.post_id,
             author_id: reply.author_id,
             author_name: reply.author_name || "Member",
-            author_photo: reply.author_photo || "",
+            author_photo: photoOf(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
             body: reply.body || "",
             photo_url: reply.photo_url || "",
             status: reply.status,

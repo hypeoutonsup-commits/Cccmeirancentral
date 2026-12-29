@@ -598,9 +598,9 @@ export async function handleEngine(req, res) {
     const type = engineGameType(board[1]);
     if (!type) fail(404, "Game not found");
     const leaders = getDb().prepare(
-      `SELECT users.display_name, users.premium_until, p.level, p.score FROM game_engine_progress p JOIN users ON users.id = p.user_id
+      `SELECT users.display_name, users.premium_until, users.photo_url, users.avatar_url, p.level, p.score FROM game_engine_progress p JOIN users ON users.id = p.user_id
        WHERE p.type = ? AND users.deleted_at IS NULL AND p.level > 0 ORDER BY p.level DESC, p.score DESC, p.reached_at ASC LIMIT 50`
-    ).all(type.key).map((row, i) => ({ rank: i + 1, name: row.display_name || "Member", level: row.level, score: row.score, premium: isPremium(row) }));
+    ).all(type.key).map((row, i) => ({ rank: i + 1, name: row.display_name || "Member", level: row.level, score: row.score, premium: isPremium(row), photo_url: row.avatar_url || row.photo_url || "" }));
     return send(200, { leaders });
   }
   if (req.method !== "POST") fail(404, "Not found");

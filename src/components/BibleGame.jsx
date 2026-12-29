@@ -6,6 +6,7 @@ import { api } from "../apiClient";
 import AnswerOptions, { resultMessage } from "./AnswerOptions";
 import OrderOptions, { orderMessage, tapMessage } from "./OrderOptions";
 import LoginGate from "./LoginGate";
+import Avatar from "./Avatar";
 import { useInstalled } from "../hooks/useInstalled";
 import { readGamePack } from "../offline/game";
 import { isOffline } from "../offline/state";
@@ -49,7 +50,7 @@ export function BoardList({ leaders, contest = false }) {
     <ol className="space-y-2" aria-label="Leaderboard">
       {leaders.map((row) => (
         <li key={row.rank} className="card flex justify-between gap-2 p-3 text-sm">
-          <span>{row.rank}. {row.name}{row.two_lives ? " · 2 lives" : ""}</span>
+          <span className="flex items-center gap-2"><Avatar name={row.name} photo={row.photo_url} size={28} />{row.rank}. {row.name}{row.two_lives ? " · 2 lives" : ""}</span>
           <span>Level {row.level} · {row.score}</span>
         </li>
       ))}

@@ -15,6 +15,7 @@ import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
 import BiblePage from "./pages/BiblePage";
 import ProfilePage from "./pages/ProfilePage";
+import InvitePage from "./pages/InvitePage";
 import PostPage from "./pages/PostPage";
 import AnnouncementPage from "./pages/AnnouncementPage";
 import EventPage from "./pages/EventPage";
@@ -103,6 +104,11 @@ function Shell() {
   useEffect(() => {
     loadNotes();
   }, [user, location.pathname]);
+
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get("invite");
+    if (code) localStorage.setItem("ccc-invite", code.trim().toUpperCase());
+  }, [location.search]);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -225,6 +231,7 @@ function Shell() {
             <Route path="/daily" element={<DailyCommitPage />} />
             <Route path="/bible" element={<BiblePage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/invite" element={<InvitePage />} />
             <Route path="/members/:id" element={<MemberPage />} />
             <Route path="/premium" element={<PremiumPage />} />
             <Route path="/supporters" element={<SupportersPage />} />

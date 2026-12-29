@@ -9,6 +9,7 @@ import AdminTeams from "../components/AdminTeams";
 import AdminJourneys from "../components/AdminJourneys";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminBackups, AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
+import { AdminInvites, AdminWelcomeGift } from "../components/AdminGifts";
 import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 import AdminSponsors from "../components/AdminSponsors";
@@ -178,6 +179,7 @@ function AdminPanel() {
     can("birthdays") && ["birthdays", "Birthdays"],
     can("prayer") && ["prayer", "Private prayer"],
     can("payments") && ["payments", "Payments and Premium"],
+    isAdmin && ["invites", "Invites"],
     can("payments") && ["payment-settings", "Payments settings"],
     (isMaster || can("about") || can("home_content")) && ["church-information", "Church information"],
     isMaster && ["settings", "Settings"],
@@ -217,7 +219,8 @@ function AdminPanel() {
             </form>
           )}
 
-          {open === "payments" && can("payments") && <AdminPayments />}
+          {open === "payments" && can("payments") && <><AdminWelcomeGift /><AdminPayments /></>}
+          {open === "invites" && isAdmin && <AdminInvites />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
           {open === "church-information" && <><AdminChurchInformation />{isMaster && <AdminBackups />}<AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
           {open === "settings" && isMaster && <><AdminMostLovedSettings /><div className="card p-4"><ExplanationLimitSettings /></div></>}

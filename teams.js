@@ -102,11 +102,11 @@ function publicTeam(team, user) {
 
 function memberList(teamId) {
   return db().prepare(
-    `SELECT team_members.user_id, team_members.role, users.display_name
+    `SELECT team_members.user_id, team_members.role, users.display_name, users.photo_url, users.avatar_url
      FROM team_members JOIN users ON users.id = team_members.user_id
      WHERE team_members.team_id = ? AND team_members.status = 'active'
      ORDER BY team_members.role = 'leader' DESC, users.display_name COLLATE NOCASE`
-  ).all(teamId).map((row) => ({ name: row.display_name || "Member", role: row.role, user_id: row.user_id }));
+  ).all(teamId).map((row) => ({ name: row.display_name || "Member", role: row.role, user_id: row.user_id, photo_url: row.avatar_url || row.photo_url || "" }));
 }
 
 function teamAt(userId, at) {

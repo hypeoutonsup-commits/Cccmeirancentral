@@ -75,7 +75,16 @@ function PremiumStatus() {
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <section className="card space-y-3 p-4">
         <h1 className="text-2xl font-semibold text-[var(--blue-900)]">Premium membership</h1>
-        <p className="text-sm font-medium">You are a Premium member. Your membership ends on {premiumDate(me.premium_until)}.</p>
+        {me?.gift_until && new Date(me.gift_until).getTime() > Date.now() ? (
+          <>
+            <p className="text-sm font-medium">Premium (welcome gift) until {premiumDate(me.gift_until)}</p>
+            {me.premium_until && new Date(me.premium_until).getTime() > new Date(me.gift_until).getTime() && (
+              <p className="text-sm font-medium">Paid Premium until {premiumDate(me.premium_until)}</p>
+            )}
+          </>
+        ) : (
+          <p className="text-sm font-medium">You are a Premium member. Your membership ends on {premiumDate(me.premium_until)}.</p>
+        )}
         <ul className="space-y-2 text-sm">
           {BENEFITS.filter((benefit) => benefit.startsWith("Bible Explain") || benefit.startsWith("Download")).map((benefit) => (
             <li key={benefit}>{benefit}</li>

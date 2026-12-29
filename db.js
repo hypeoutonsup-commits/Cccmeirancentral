@@ -36,6 +36,7 @@ const MIGRATIONS = [
   ["023_game_engine", "023_game_engine.sql"],
   ["024_devotion_journeys", "024_devotion_journeys.sql"],
   ["025_teams", "025_teams.sql"],
+  ["026_gifts_invites", "026_gifts_invites.sql"],
 ];
 
 let db;

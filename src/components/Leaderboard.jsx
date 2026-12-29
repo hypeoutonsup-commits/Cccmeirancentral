@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
+import Avatar from "./Avatar";
 
 export default function Leaderboard() {
   const [leaders, setLeaders] = useState([]);
@@ -13,7 +14,7 @@ export default function Leaderboard() {
       <h2 className="font-bold text-[var(--blue-700)]">Leaderboard</h2>
       {leaders.map((leader, index) => (
         <div key={`${leader.display_name}-${index}`} className="card flex justify-between p-3">
-          <span className="font-medium">{index + 1}. {leader.display_name || "Member"}{leader.premium ? <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span> : null}</span>
+          <span className="flex items-center gap-2 font-medium"><Avatar name={leader.name || leader.display_name} photo={leader.photo_url} size={28} premium={leader.premium} />{index + 1}. {leader.name || leader.display_name || "Member"}{leader.premium ? <span className="ml-1 text-[var(--gold)]" aria-label="Premium">♛</span> : null}</span>
           <span>{leader.practice_best} pts</span>
         </div>
       ))}

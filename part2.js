@@ -818,8 +818,9 @@ export async function handlePart2(req, res) {
 
   if (method === "GET" && path === "/api/premium") {
     const wall = getDb()
-      .prepare("SELECT display_name, photo_url FROM users WHERE premium_wall_opt_in = 1 AND premium_until > ? AND deleted_at IS NULL")
-      .all(nowIso());
+      .prepare("SELECT display_name, photo_url, avatar_url FROM users WHERE premium_wall_opt_in = 1 AND premium_until > ? AND deleted_at IS NULL")
+      .all(nowIso())
+      .map((row) => ({ display_name: row.display_name, photo_url: row.avatar_url || row.photo_url || "" }));
     json(res, 200, {
       payments_enabled: flags().premium_payments_enabled,
       is_store_app: flags().is_store_app,
@@ -881,10 +882,10 @@ export async function handlePart2(req, res) {
     const fundRow = getDb().prepare("SELECT * FROM needs WHERE pinned = 1").get();
     const parts = lagosParts();
     const celebrants = getDb()
-      .prepare("SELECT id, display_name, photo_url, birth_month, birth_day, birthday_share_consent FROM users WHERE birthday_share_consent = 1 AND deleted_at IS NULL")
+      .prepare("SELECT id, display_name, photo_url, avatar_url, birth_month, birth_day, birthday_share_consent FROM users WHERE birthday_share_consent = 1 AND deleted_at IS NULL")
       .all()
       .filter((user) => birthdayMatches(user, parts))
-      .map((user) => ({ id: user.id, first_name: String(user.display_name || "Member").split(/\s+/)[0], photo_url: user.photo_url || "" }));
+      .map((user) => ({ id: user.id, first_name: String(user.display_name || "Member").split(/\s+/)[0], photo_url: user.avatar_url || user.photo_url || "" }));
     json(res, 200, {
       content: {
         hymn_post_id: content.hymn_post_id || "",
@@ -1085,7 +1086,7 @@ export async function handlePart2(req, res) {
     const user = await requireUser(req);
     getDb()
       .prepare(
-        `UPDATE users SET email = '', display_name = 'Deleted member', photo_url = '', phone = '', birth_month = NULL, birth_day = NULL,
+        `UPDATE users SET email = '', display_name = 'Deleted member', photo_url = '', avatar_url = '', phone = '', birth_month = NULL, birth_day = NULL,
          birthday_share_consent = 0, premium_wall_opt_in = 0, deleted_at = ? WHERE id = ?`
       )
       .run(nowIso(), user.id);
@@ -1172,8 +1173,20 @@ export async function handlePart2(req, res) {
         nowIso(),
         user.id
       );
+    const { applyInvite, finishInviteGift, grantWelcomeGift } = await import("./gifts.js");
+    grantWelcomeGift(user.id);
+    let inviteError = "";
+    if (body.invite_code) {
+      try {
+        const address = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket?.remoteAddress || "unknown";
+        applyInvite(user, body.invite_code, address);
+      } catch (error) {
+        inviteError = error.message;
+      }
+    }
+    finishInviteGift(user.id);
     sendWelcomeEmail(user, publicAppUrl(req)).catch(() => {});
-    json(res, 200, { ok: true });
+    json(res, 200, { ok: true, ...(inviteError ? { invite_error: inviteError } : {}) });
     return true;
   }
 

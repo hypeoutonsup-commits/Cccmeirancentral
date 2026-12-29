@@ -14,13 +14,15 @@ const banners = {
 };
 
 export default function ProfilePage() {
-  const { user, logout, me } = useAuth();
+  const { user, logout, me, refreshMe } = useAuth();
   const [profile, setProfile] = useState(null);
   const [replies, setReplies] = useState([]);
   const [pinned, setPinned] = useState(null);
   const [prayers, setPrayers] = useState([]);
   const [form, setForm] = useState(null);
   const [closePrayer, setClosePrayer] = useState(null);
+  const [photoMessage, setPhotoMessage] = useState("");
+  const [lateCode, setLateCode] = useState("");
 
   const load = () => {
     api("/api/profile").then((data) => {
@@ -60,6 +62,30 @@ export default function ProfilePage() {
     }
   };
 
+  const changePhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const { squarePhoto, uploadAvatar } = await import("../avatarPhoto");
+      const saved = await uploadAvatar(await squarePhoto(file));
+      setProfile((current) => ({ ...current, photo_url: saved.photo_url }));
+      setPhotoMessage("Profile picture saved");
+      await refreshMe?.();
+    } catch (error) {
+      setPhotoMessage(error.message);
+    }
+  };
+
+  const saveInvite = async () => {
+    try {
+      await api("/api/invites/apply", { method: "POST", body: { code: lateCode } });
+      setPhotoMessage("Invite code saved");
+    } catch (error) {
+      setPhotoMessage(error.message);
+    }
+  };
+
   const remove = async () => {
     if (!window.confirm("Delete your account? Personal details will be removed.")) return;
     await api("/api/account/delete", { method: "POST", body: {} });
@@ -70,7 +96,7 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       <div className={`mb-4 rounded-2xl p-5 text-center text-white ${banners[profile?.profile_banner] || banners["blue-700"]} ${profile?.premium ? "profile-premium" : ""}`}>
         <div className="mb-2 flex justify-center">
-          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} />
+          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} label="Your profile picture" />
         </div>
         <p className="font-medium">
           {profile?.display_name || user.displayName}
@@ -79,7 +105,19 @@ export default function ProfilePage() {
         </p>
         {profile?.premium && <p className="text-sm">Premium member since {premiumDate(profile.premium_since)}</p>}
         <div className="mt-3 flex justify-center"><PremiumEntry profile={profile} /></div>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <label className="btn-secondary inline-flex min-h-11 cursor-pointer items-center px-3">
+            Choose a different photo
+            <input type="file" accept="image/*" className="sr-only" aria-label="Choose a different photo" onChange={changePhoto} />
+          </label>
+          <label className="btn-secondary inline-flex min-h-11 cursor-pointer items-center px-3">
+            Take a new photo
+            <input type="file" accept="image/*" capture="user" className="sr-only" aria-label="Take a new photo" onChange={changePhoto} />
+          </label>
+        </div>
+        <p role="status" aria-live="polite" className="mt-2 text-sm">{photoMessage}</p>
       </div>
+      <p className="mb-4 text-center"><Link to="/invite" className="text-sm font-medium underline">Invite friends</Link></p>
       <div className="space-y-2">
         {pinned && (
           <Link to={`/post/${pinned.id}`} className="card block p-4">
@@ -137,6 +175,11 @@ export default function ProfilePage() {
         {form && (
           <div className="card space-y-2 p-4">
             <p className="font-medium">Profile settings</p>
+            <label className="block text-sm" htmlFor="late-invite">Invite code</label>
+            <div className="flex flex-wrap gap-2">
+              <input id="late-invite" value={lateCode} onChange={(e) => setLateCode(e.target.value.toUpperCase())} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
+              <button type="button" className="btn-secondary shrink-0 whitespace-nowrap" onClick={saveInvite}>Save invite code</button>
+            </div>
             <input value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} className="min-h-11 w-full rounded-xl border px-3 text-sm" />
             <div className="flex gap-2">
               <input value={form.birth_month} onChange={(e) => setForm({ ...form, birth_month: e.target.value })} placeholder="Birth month" className="min-h-11 w-full rounded-xl border px-3 text-sm" />

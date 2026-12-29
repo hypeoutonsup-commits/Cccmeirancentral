@@ -16,6 +16,7 @@ export default function MorePage() {
       <Link to="/community?tab=Events" className="card block min-h-11 p-4">Events</Link>
       <Link to="/donate?tab=Needs" className="card block min-h-11 p-4">Needs</Link>
       <Link to="/profile" className="card block min-h-11 p-4">Profile</Link>
+      {user && <Link to="/invite" className="card block min-h-11 p-4">Invite friends</Link>}
       {user && <div className="card flex min-h-11 items-center p-4"><PremiumEntry /></div>}
       {user && <Link to="/supporters" className="card block min-h-11 p-4">Supporters</Link>}
       <OfflineContent />
