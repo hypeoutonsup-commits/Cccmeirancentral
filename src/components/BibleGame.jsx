@@ -4,12 +4,13 @@ import { useAuth } from "../context/AuthContext";
 import { sendStep } from "../answers";
 import { api } from "../apiClient";
 import AnswerOptions, { resultMessage } from "./AnswerOptions";
+import OrderOptions, { orderMessage, tapMessage } from "./OrderOptions";
 import LoginGate from "./LoginGate";
 import { useInstalled } from "../hooks/useInstalled";
 import { readGamePack } from "../offline/game";
 import { isOffline } from "../offline/state";
 import { answerSavedGame, canFallBack, keepSavedGame, readEngineProgress, savedGame, startSavedGame } from "../offline/engine";
-import { clueState, PRACTICE_SECONDS, scoreFor } from "../offline/engineRules";
+import { correctPause, clueState, PRACTICE_SECONDS, scoreFor } from "../offline/engineRules";
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -70,6 +71,10 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
   const [session, setSession] = useState(null);
   const [clues, setClues] = useState({ clues: null });
   const [chosen, setChosen] = useState(null);
+  const [picked, setPickedState] = useState([]);
+  const picks = useRef([]);
+  const lastReference = useRef("");
+  const setPicked = (next) => { picks.current = next; setPickedState(next); };
   const [locked, setLocked] = useState(false);
   const [result, setResult] = useState(null);
   const [ready, setReady] = useState(false);
@@ -106,6 +111,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
     setSession(next);
     setClues(nextClues);
     setNow(Date.now());
+    setPicked([]);
     for (const reset of [setChosen, setResult, setEnded]) reset(null);
     setLocked(false);
     setReady(false);
@@ -118,7 +124,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
     // Clues follow the server's clock, so timed items use it in every mode.
     const deadline = data.mode === "practice" && !data.question.clues ? received + data.question.seconds * 1000 : received + left;
     taps.current = [];
-    show({ ...data, turn: data.question.token, deadline }, clueClock(data.question));
+    show({ ...data, turn: data.question.token, deadline, before: data.mode === "contest" && session?.question.ordered ? lastReference.current : "" }, clueClock(data.question));
   };
   const showSaved = (input) => {
     const run = { ...input, rules: { key: type, scoring: game.scoring } };
@@ -126,7 +132,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
     taps.current = [...run.current.taps];
     show({
       run, turn: `${run.id}:${run.answers.length}`, mode: "practice", session_id: run.id, level: run.level, score: run.score, lives_left: 1, lives_total: 1, deadline,
-      question: { id, question: payload.prompt, reference: payload.reference, seconds: PRACTICE_SECONDS, question_number: run.item_index + 1, options: options.map(({ index, text }) => ({ index, text })) },
+      question: { id, question: payload.prompt, reference: payload.hide_reference ? "" : payload.reference, ordered: Boolean(payload.ordered), seconds: PRACTICE_SECONDS, question_number: run.item_index + 1, options: options.map(({ index, text }) => ({ index, text })) },
     }, savedClues(run, taps.current, Date.now()));
   };
 
@@ -231,7 +237,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
 
   useEffect(() => {
     if (!session || result || locked) return undefined;
-    const timer = setTimeout(() => { if (!busy.current) answer(-1); }, Math.max(0, session.deadline - Date.now() + 50));
+    const timer = setTimeout(() => { if (!busy.current) answer(session.question.ordered ? picks.current : -1); }, Math.max(0, session.deadline - Date.now() + 50));
     return () => clearTimeout(timer);
   }, [session, locked, Boolean(result)]);
 
@@ -312,9 +318,11 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
     busy.current = true;
     setLocked(true);
     setResult(judged);
+    lastReference.current = reply.correct && reply.reveal?.correct_order ? reply.reveal.reference : "";
     setClueNews("");
-    setAnnouncement(reply.correct ? `Correct. ${reply.points} points. Score ${reply.score}.` : resultMessage(reply));
-    if (reply.correct) later(900, () => (reply.finished ? openScore(judged) : reply.saved ? showSaved(reply.run) : showOnline(reply)));
+    setAnnouncement(reply.reveal?.correct_order ? orderMessage(reply) : reply.correct ? `Correct. ${reply.points} points. Score ${reply.score}.` : resultMessage(reply));
+    // A contest item starts its clock on the server, so contests keep the short pause.
+    if (reply.correct) later(session.mode === "contest" ? 900 : correctPause(type), () => (reply.finished ? openScore(judged) : reply.saved ? showSaved(reply.run) : showOnline(reply)));
     else if (!reply.finished) later(3000, () => setReady(true));
     else if (session.mode === "contest") later(4000, () => openScore(judged));
   };
@@ -340,7 +348,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
 
   const answerOnline = async (option) => {
     if (tapSent.current) await tapSent.current;
-    const body = { session_id: session.session_id, token: session.question.token, option_index: option, hold_next: true, ...player() };
+    const body = { session_id: session.session_id, token: session.question.token, ...(Array.isArray(option) ? { order: option } : { option_index: option }), hold_next: true, ...player() };
     const practice = session.mode === "practice";
     const controller = new AbortController();
     const pack = practice && installed ? await readGamePack(uid).catch(() => null) : null;
@@ -365,17 +373,36 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
     const mine = turn.current;
     const started = Date.now();
     setLocked(true);
-    if (option >= 0) {
+    const complete = Array.isArray(option) ? option.length === session.question.options.length : option >= 0;
+    if (complete && Array.isArray(option)) {
+      setAnnouncement(tapMessage(option.length, option.length, session.question.options[option.at(-1)].text));
+    } else if (option >= 0) {
       setChosen(option);
       setAnnouncement(`You chose ${session.question.options[option].text}.`);
     }
     await attempt(mine, async () => {
       const reply = await (session.run ? answerSaved(option) : answerOnline(option));
-      if (option >= 0) await pause(Math.max(0, 350 - (Date.now() - started)));
+      if (complete) await pause(Math.max(0, 350 - (Date.now() - started)));
       if (mine !== turn.current) return;
       if (reply.moved) showSaved(reply.moved);
       else judge(reply);
     });
+  };
+
+  const tapItem = (index) => {
+    if (busy.current || picks.current.includes(index)) return;
+    const next = [...picks.current, index];
+    const { options } = session.question;
+    setPicked(next);
+    if (next.length === options.length) answer(next);
+    else setAnnouncement(tapMessage(next.length, options.length, options[index].text));
+  };
+  const undoTap = () => {
+    if (busy.current || !picks.current.length) return;
+    const { options } = session.question;
+    const removed = options[picks.current.at(-1)].text;
+    setPicked(picks.current.slice(0, -1));
+    setAnnouncement(`Removed ${removed}. ${picks.current.length} of ${options.length} chosen.`);
   };
 
   const start = async () => {
@@ -511,9 +538,12 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
             <div className="card space-y-2 p-4">
               {question.reference && <p className="text-sm font-semibold text-[var(--blue-700)]">{question.reference} (KJV)</p>}
               <h2 ref={heading} tabIndex={-1} className="text-base font-medium"><Spoken text={question.question} /></h2>
+              {session.before && !result && <p className="text-sm text-[var(--muted)]">Previous verse: {session.before}</p>}
             </div>
           )}
-          <AnswerOptions options={question.options} chosen={chosen} locked={locked} result={result} onChoose={answer} />
+          {question.ordered
+            ? <OrderOptions options={question.options} taps={picked} locked={locked} result={result} onTap={tapItem} onUndo={undoTap} />
+            : <AnswerOptions options={question.options} chosen={chosen} locked={locked} result={result} onChoose={answer} />}
           {result && <p className="text-sm font-medium">{result.correct ? `Correct, +${result.points} points` : result.reveal?.timed_out ? "Time is up" : "Not correct"}</p>}
           {result && !result.correct && (result.finished ? (
             <div className="flex flex-col gap-2">
@@ -537,10 +567,10 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
       {ended && !(sponsor && adsAllowed) && (
         <section className="celebrate card p-6 text-center">
           <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold">{ended.mode === "contest" ? "Well done! You finished the contest" : "Round finished"}</h2>
-          {ended.out_of_items && <p className="mt-2 text-sm">You have played every question available in this game.</p>}
+          {ended.out_of_items && <p className="mt-2 text-sm">You have played every question available in this game.{ended.reveal?.correct_order && ended.reveal.reference ? ` The last verse was ${ended.reveal.reference}.` : ""}</p>}
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
-          {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">The correct answer was: {ended.reveal.correct_text}</p>}
+          {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">{ended.reveal.correct_order && ended.reveal.reference ? `${ended.reveal.reference}: ` : ""}The correct {ended.reveal.correct_order ? "order" : "answer"} was: {ended.reveal.correct_text}</p>}
           {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (

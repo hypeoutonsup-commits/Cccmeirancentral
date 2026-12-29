@@ -1,3 +1,4 @@
+import { automaticParts, splitVerse, verseWords } from "./verse-split.js";
 import { bundledBible, resolveBibleReference } from "./bible-reference.js";
 import { parseBibleReference } from "./src/bible.js";
 import { CLUE_COUNT, CLUE_INTERVAL_MS, CLUE_POINTS, CONTEST_TIMERS, ITEMS_PER_LEVEL, PRACTICE_SECONDS, scoreFor } from "./src/offline/engineRules.js";
@@ -17,13 +18,17 @@ export class RejectedRow extends Error {
 
 const isEnglish = (value) => /^[\t\n\r\x20-\x7E\u00A0-\u024F\u2010-\u2027\u2030-\u205E]*$/.test(value);
 const clean = (value) => (typeof value === "string" || typeof value === "number" ? String(value).replace(/\s+/g, " ").trim() : "");
-const maxLength = (column) => (CLUES.includes(column) || column === "question" ? 400 : 120);
+const maxLength = (column) => (CLUES.includes(column) || column === "question" ? 400 : column === "instruction" ? 200 : 120);
 
 /** Checks the fields every game has in common. */
 function readFields(fields, columns) {
   const values = {};
-  const errors = [];
   for (const column of columns) values[column] = clean(fields?.[column]);
+  return checkFields(values, columns);
+}
+
+function checkFields(values, columns) {
+  const errors = [];
   const missing = columns.filter((column) => !values[column]);
   if (missing.length) errors.push(`Missing ${missing.join(", ")}`);
   const difficulty = Number(values.difficulty);
@@ -173,6 +178,98 @@ registerGameType({
   example: ["1", "Psalm 23:1", "shepherd", "king", "father", "rock"],
 });
 
+const ORDER_ITEMS = ["item1", "item2", "item3", "item4", "item5", "item6"];
+const ORDER_REQUIRED = ["difficulty", "topic", "instruction"];
+
+function validateBibleOrder(fields) {
+  const errors = [];
+  let checked;
+  try {
+    checked = readFields(fields, ORDER_REQUIRED);
+  } catch (error) {
+    if (!error.messages) throw error;
+    errors.push(...error.messages);
+  }
+  const cells = ORDER_ITEMS.map((column) => clean(fields?.[column]));
+  const last = cells.findLastIndex(Boolean);
+  const options = cells.slice(0, last + 1).filter(Boolean);
+  cells.slice(0, last + 1).forEach((cell, i) => { if (!cell) errors.push(`${ORDER_ITEMS[i]} is blank. Fill the items in order without gaps`); });
+  if (options.length < 3) errors.push("At least 3 items are required");
+  cells.forEach((cell, i) => { if (cell.length > 120) errors.push(`${ORDER_ITEMS[i]} must be at most 120 characters`); });
+  if (!isEnglish(options.join(" "))) errors.push("Items must be in English");
+  const seen = new Set();
+  for (const option of options) {
+    const key = option.toLowerCase();
+    if (seen.has(key)) errors.push(`"${option}" appears more than once in this row`);
+    seen.add(key);
+  }
+  if (errors.length) throw new RejectedRow([...new Set(errors)]);
+  const { values, difficulty } = checked;
+  return { difficulty, topic: values.topic, dedupe_key: [values.instruction, ...options].join("|").toLowerCase(), payload: { prompt: values.instruction, ordered: true, options } };
+}
+
+function validateVerseBuilder(fields) {
+  const { values, difficulty } = readFields(fields, ["difficulty", "reference"]);
+  const raw = clean(fields?.parts);
+  if (raw && !/^[3-6]$/.test(raw)) throw new RejectedRow("parts must be a whole number from 3 to 6, or empty");
+  let passage;
+  try {
+    passage = resolveBibleReference(values.reference, { requireVerse: true, maxVerses: 1 });
+  } catch (error) {
+    if (error.status !== 400) throw error;
+    throw new RejectedRow(/shorter passage/.test(error.message) ? `Use a single verse: ${values.reference}` : error.message);
+  }
+  const words = verseWords(passage.text).length;
+  if (words < 6 || words > 40) throw new RejectedRow(`${passage.reference} has ${words} words. Choose a verse with 6 to 40 words`);
+  const { book, index } = parseBibleReference(passage.reference)[0];
+  return {
+    difficulty,
+    topic: bundledBible()[index]?.[0] || book,
+    dedupe_key: passage.key,
+    payload: {
+      prompt: "Tap the phrases in order to rebuild the verse.", reference: passage.reference, hide_reference: true, ordered: true,
+      parts: raw ? Number(raw) : null, options: splitVerse(passage.text, raw ? Number(raw) : automaticParts(words)),
+    },
+  };
+}
+
+const orderSchema = (description) => ({ type: "array", minItems: 3, maxItems: 6, items: "string", description });
+const orderScoring = { kind: "fixed", points: 10, label: "10 points for each fully correct order" };
+
+registerGameType({
+  key: "bible_order",
+  name: "Bible Order",
+  answer_kind: "order",
+  scoring: orderScoring,
+  description: "Put Bible books, people, and events in the right order.",
+  how_to_play: "Tap the items in the order you believe is correct. Your answer is checked after the last tap. You earn 10 points when the whole order is right.",
+  import_columns: [...ORDER_REQUIRED, ...ORDER_ITEMS],
+  optional_columns: ["item4", "item5", "item6"],
+  import_note: "Write 3 to 6 items in the correct order, starting at item1 with no blank gaps. The app shuffles them for players.",
+  labels: { instruction: "Instruction", ...Object.fromEntries(ORDER_ITEMS.map((key, i) => [key, `Item ${i + 1}${i > 2 ? " (optional)" : ""}`])) },
+  schema: { prompt: "string", options: orderSchema("Items in the correct order") },
+  validate: validateBibleOrder,
+  toFields: (payload) => ({ instruction: payload.prompt, ...Object.fromEntries(ORDER_ITEMS.map((key, i) => [key, payload.options[i] || ""])) }),
+  example: ["1", "Events", "Put these events in the order they happened.", "Creation", "The Flood", "The Exodus", "David becomes king", "", ""],
+});
+
+registerGameType({
+  key: "verse_builder",
+  name: "Verse Builder",
+  answer_kind: "order",
+  scoring: orderScoring,
+  description: "Rebuild a KJV verse one phrase at a time.",
+  how_to_play: "Tap the phrases in order to rebuild the verse. Your answer is checked after the last tap, and then you see the reference. You earn 10 points when the whole verse is right.",
+  import_columns: ["difficulty", "reference", "parts"],
+  optional_columns: ["parts"],
+  import_note: "Give one verse of 6 to 40 words per row. The text comes from the KJV in the app. Leave parts empty for an automatic split, or choose 3 to 6.",
+  labels: { parts: "Number of parts, 3 to 6 (optional)" },
+  schema: { prompt: "string", reference: "string", parts: "number or null", options: orderSchema("Phrases in the correct order") },
+  validate: validateVerseBuilder,
+  toFields: (payload) => ({ reference: payload.reference, parts: payload.parts ?? "" }),
+  example: ["1", "John 3:16", ""],
+});
+
 export function gameType(key) {
   return typeof key === "string" ? registry.get(key) || null : null;
 }
@@ -192,5 +289,5 @@ export function engineGameTypes() {
 
 export function describeGameType(type) {
   const { key, name, group, description, how_to_play: howToPlay = "", items_per_level, points_per_item, timer, scoring, flags, clues, clue_interval_ms = null } = type;
-  return { key, name, group, description, how_to_play: howToPlay, items_per_level, points_per_item, max_points_per_level: items_per_level * points_per_item, timer, scoring, flags, clues, clue_interval_ms };
+  return { ...(type.answer_kind ? { answer_kind: type.answer_kind } : {}), key, name, group, description, how_to_play: howToPlay, items_per_level, points_per_item, max_points_per_level: items_per_level * points_per_item, timer, scoring, flags, clues, clue_interval_ms };
 }

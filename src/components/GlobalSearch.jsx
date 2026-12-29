@@ -12,6 +12,7 @@ import { isInstalled } from "../offline/installed";
 import { searchSavedContent } from "../offline/content";
 
 const GROUPS = [
+  ["games", "Games"],
   ["bible", "Bible"],
   ["people", "People"],
   ["posts", "Posts"],
@@ -170,7 +171,7 @@ export default function GlobalSearch() {
     [open, user, bible, query]
   );
   const isReference = parseBibleReference(query).length > 0;
-  const groups = isReference ? GROUPS : [...GROUPS.filter(([key]) => key !== "bible"), GROUPS[0]];
+  const groups = isReference ? GROUPS : [...GROUPS.filter(([key]) => key !== "bible"), ...GROUPS.filter(([key]) => key === "bible")];
   const visible = groups.filter(([key]) => filter === "all" || filter === key);
   const combined = { ...(data?.groups || {}), bible: bibleResults };
   const count = visible.reduce((sum, [key]) => sum + (combined[key]?.length || 0), 0);

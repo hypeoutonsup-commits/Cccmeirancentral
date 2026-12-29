@@ -22,6 +22,16 @@ function download(file) {
 
 function Content({ item }) {
   const { payload } = item;
+  if (payload.ordered) {
+    return (
+      <div className="space-y-1 break-words text-sm">
+        <p className="text-[var(--muted)]">{[payload.reference || item.topic, `difficulty ${item.difficulty}`, `${payload.options.length} ${payload.reference ? "parts" : "items"}`, item.pool && (item.pool === "offline" ? "offline pool" : "server only"), item.active === false && "hidden"].filter(Boolean).join(" · ")}</p>
+        {!payload.reference && <p className="font-semibold">{payload.prompt}</p>}
+        <p className="font-medium">Correct order</p>
+        <ol className="list-decimal pl-5">{payload.options.map((text, i) => <li key={i}>{text}</li>)}</ol>
+      </div>
+    );
+  }
   const [answer, ...wrong] = payload.options;
   return (
     <div className="space-y-1 text-sm">
@@ -117,6 +127,7 @@ function ManageGame({ summary, onChange, onClose }) {
       <div className="space-y-2">
         <h4 className="font-medium">Import</h4>
         <p className="text-sm">Columns: {summary.import_columns.join(", ")}. Excel or CSV, up to {Math.round(summary.import_max_bytes / 1048576)} MB.</p>
+        {summary.import_note && <p className="text-sm">{summary.import_note}</p>}
         {summary.key === "fill_blank" && <p className="text-sm">Give one verse per row, such as John 3:16. The verse text comes from the KJV in the app, and the book becomes the topic.</p>}
         <div className="flex flex-wrap gap-2">
           {[["xlsx", "Excel"], ["csv", "CSV"]].map(([format, label]) => (
@@ -167,7 +178,7 @@ function ManageGame({ summary, onChange, onClose }) {
       </form>
 
       {found?.map((item) => {
-        const name = [item.payload.reference, item.payload.options[0]].filter(Boolean).join(" ");
+        const name = item.payload.ordered ? (item.payload.reference || `${item.payload.prompt} ${item.payload.options[0]}`) : [item.payload.reference, item.payload.options[0]].filter(Boolean).join(" ");
         return (
           <article key={item.id} className="space-y-2 rounded-xl border p-3">
             {editing?.id === item.id ? (
@@ -177,11 +188,11 @@ function ManageGame({ summary, onChange, onClose }) {
               }}>
                 {summary.import_columns.map((column, i) => {
                   const id = `game-edit-${column}`;
-                  const Tag = column.startsWith("clue") ? "textarea" : "input";
+                  const Tag = column.startsWith("clue") || column === "instruction" ? "textarea" : "input";
                   return (
                     <div key={column}>
-                      <label htmlFor={id} className="block text-sm font-medium">{LABELS[column] || column}</label>
-                      <Tag id={id} required autoFocus={i === 0} className={`${INPUT} ${Tag === "textarea" ? "p-3" : ""}`} inputMode={column === "difficulty" ? "numeric" : undefined}
+                      <label htmlFor={id} className="block text-sm font-medium">{LABELS[column] || summary.labels?.[column] || column}</label>
+                      <Tag id={id} required={!summary.optional_columns?.includes(column)} autoFocus={i === 0} className={`${INPUT} ${Tag === "textarea" ? "p-3" : ""}`} inputMode={column === "difficulty" || column === "parts" ? "numeric" : undefined}
                         value={editing.fields[column] ?? ""} onChange={(event) => setEditing({ ...editing, fields: { ...editing.fields, [column]: event.target.value } })} />
                     </div>
                   );

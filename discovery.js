@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db.js";
+import { gameTypes } from "./game-registry.js";
+import { isGameLive } from "./game-items.js";
 import { foldText } from "./hymn-search.js";
 import { celestialSections } from "./celestial-sections.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
@@ -359,6 +361,11 @@ function globalSearch(user, query) {
       });
     }
   }
+
+  const games = gameTypes().filter((type) => type.flags.practice && (!type.engine || isGameLive(type)))
+    .map((type) => ({ id: `game-${type.key}`, title: type.name, excerpt: type.description, link: `/game?play=${type.key}`, rank: searchRank(query, type.name) }))
+    .filter((game) => game.rank >= 0);
+  if (games.length) groups.games = games;
 
   let count = 0;
   for (const key of Object.keys(groups)) {

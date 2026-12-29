@@ -253,7 +253,7 @@ async function pack(token) {
 }
 
 test("the registry describes every game type", () => {
-  assert.deepEqual(registry.gameTypes().map((type) => type.key), ["trivia", "who_am_i", "fill_blank"]);
+  assert.deepEqual(registry.gameTypes().map((type) => type.key), ["trivia", "who_am_i", "fill_blank", "bible_order", "verse_builder"]);
   for (const type of registry.gameTypes()) {
     assert.ok(type.name && type.schema && type.scoring.kind && type.import_columns.length);
     assert.equal(typeof type.validate, "function");
@@ -303,7 +303,7 @@ test("admins preview and import both games from CSV and Excel, then manage items
   assert.equal((await request("GET", "/api/admin/engine", { token: "ada" })).status, 403);
   assert.deepEqual((await request("GET", "/api/engine/games", { token: null })).data.games, []);
 
-  for (const type of registry.engineGameTypes()) {
+  for (const type of registry.engineGameTypes().filter((item) => ["who_am_i", "fill_blank"].includes(item.key))) {
     const file = await upload(`${type.key}/preview`, "sample.csv", Buffer.from((await itemTemplate(type, "csv")).data, "base64"));
     assert.equal(file.data.created, 1);
     const sheet = await (await request("GET", `/api/admin/engine/${type.key}/template?format=xlsx`, { token: "master" })).data;

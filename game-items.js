@@ -156,7 +156,7 @@ export async function parseItemFile(type, filename, buffer) {
     const key = cell.trim().toLowerCase();
     if (key) map[key] ??= i;
   });
-  const missing = type.import_columns.filter((column) => map[column] == null);
+  const missing = type.import_columns.filter((column) => map[column] == null && !type.optional_columns?.includes(column));
   if (missing.length) return { ...result, errors: [rowError(1, `Missing columns ${missing.join(", ")}`)] };
 
   const seen = new Map();

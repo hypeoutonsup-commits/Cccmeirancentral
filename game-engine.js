@@ -7,7 +7,7 @@ import { MAX_SYNC_LEVELS } from "./offline-game.js";
 import { engineHooks as hooks, contestAllowance } from "./game.js";
 import { describeGameType, engineGameType, engineGameTypes } from "./game-registry.js";
 import { importItems, isGameEnabled, isGameLive, itemShare, itemTemplate, liveCount, parseItemFile, personalProgress, previewItems, recentHistory, recordResult, setGameEnabled, updateItem } from "./game-items.js";
-import { chooseItem, clueState, contestSecondsFor, OPTION_KEYS } from "./src/offline/engineRules.js";
+import { isTapList, orderIsRight, orderResult, orderText, shuffleOrder, tapsToOrder, validOrder, chooseItem, clueState, contestSecondsFor, OPTION_KEYS } from "./src/offline/engineRules.js";
 
 export const ENGINE_PUBLIC_GET = ["/api/engine/games"];
 export const ENGINE_PUBLIC_POST = ["/api/engine/start", "/api/engine/clue", "/api/engine/answer", "/api/engine/leave"];
@@ -25,7 +25,8 @@ function shuffle(items) {
   }
   return copy;
 }
-const optionText = (payload, key) => payload.options[OPTION_KEYS.indexOf(key)];
+const optionText = (payload, key) => payload.ordered ? orderText(payload, key) : payload.options[OPTION_KEYS.indexOf(key)];
+const orderFor = (payload) => (payload.ordered ? shuffleOrder(payload, shuffle) : shuffle(OPTION_KEYS));
 const load = (id) => getDb().prepare("SELECT * FROM game_engine_sessions WHERE id = ?").get(str(id));
 const secondsFor = (s) => {
   const { timer } = engineGameType(s.type);
@@ -52,7 +53,7 @@ function serve(s) {
   getDb().prepare(
     `UPDATE game_engine_sessions SET used_ids = ?, current_item_id = ?, current_payload = ?, option_order = ?, item_token = ?,
      served_at = ?, deadline_at = ?, clue_taps = '[]', awaiting_next = 0, updated_at = ? WHERE id = ?`
-  ).run(JSON.stringify([...used, item.id]), item.id, payload, JSON.stringify(shuffle(OPTION_KEYS)), crypto.randomBytes(16).toString("hex"),
+  ).run(JSON.stringify([...used, item.id]), item.id, payload, JSON.stringify(orderFor(JSON.parse(payload))), crypto.randomBytes(16).toString("hex"),
     new Date(now).toISOString(), new Date(now + secondsFor(s) * 1000).toISOString(), new Date(now).toISOString(), s.id);
   return load(s.id);
 }
@@ -75,7 +76,8 @@ function publicItem(s) {
     id: s.current_item_id,
     token: s.item_token,
     question: payload.prompt,
-    reference: payload.reference || "",
+    reference: payload.hide_reference ? "" : payload.reference || "",
+    ...(payload.ordered ? { ordered: true } : {}),
     options: JSON.parse(s.option_order).map((key, index) => ({ index, text: optionText(payload, key) })),
     deadline_at: s.deadline_at,
     seconds: secondsFor(s),
@@ -207,8 +209,10 @@ function judge(s, option, holdNext) {
   const payload = JSON.parse(s.current_payload);
   const order = JSON.parse(s.option_order);
   const elapsed = elapsedOf(s);
-  const chosen = option === null ? null : order[option];
-  const correct = chosen === "a";
+  let chosen = null;
+  if (payload.ordered) chosen = option && tapsToOrder(option, order);
+  else if (option !== null) chosen = order[option];
+  const correct = payload.ordered ? orderIsRight(payload, chosen) : chosen === "a";
   const clues = type.clues ? cluesOf(s, elapsed).shown : 1;
   const points = type.score(correct, clues);
   const now = nowIso();
@@ -231,7 +235,8 @@ function judge(s, option, holdNext) {
   }
   const next = load(s.id);
   const result = { correct, points, clues_shown: clues };
-  if (!correct) {
+  if (payload.ordered) result.reveal = orderResult(payload, chosen);
+  else if (!correct) {
     result.reveal = {
       question: payload.prompt,
       options: order.map((key, i) => ({ index: i, text: optionText(payload, key) })),
@@ -275,10 +280,19 @@ function answer(user, body, left) {
       if (s.status !== "playing") return { ...state(s), closed: true, finished: true, question: null };
       fail(409, "This question is already closed");
     }
-    const option = !left && Number.isInteger(body.option_index) && body.option_index >= 0 && body.option_index <= 3 ? body.option_index : null;
+    let option = !left && Number.isInteger(body.option_index) && body.option_index >= 0 && body.option_index <= 3 ? body.option_index : null;
+    let answered = option !== null;
+    if (!left && engineGameType(s.type)?.answer_kind === "order") {
+      if (body.order === undefined && answered) fail(409, "Please refresh the app to play this game");
+      const size = JSON.parse(s.option_order).length;
+      const taps = body.order ?? [];
+      if (!isTapList(taps, size)) invalid("Choose each item once");
+      option = taps.length ? taps : null;
+      answered = taps.length === size;
+    }
     const late = !left && Date.now() > Date.parse(s.deadline_at) + contestAllowance() * 1000;
     let result;
-    if (late && option !== null && s.mode === "practice") result = advance(s, { skipped: true });
+    if (late && answered && s.mode === "practice") result = advance(s, { skipped: true });
     else if (late) result = { error: "Time is up", timed_out: true, ...judge(s, null, body.hold_next === true) };
     else result = judge(s, option, body.hold_next === true);
     db.prepare("UPDATE game_engine_sessions SET last_token = ?, last_result = ? WHERE id = ?").run(token, JSON.stringify(result), s.id);
@@ -366,8 +380,9 @@ function syncRun(db, user, run, now) {
     const elapsed = a.elapsed_ms;
     if (typeof elapsed !== "number" || !Number.isFinite(elapsed) || elapsed < 1000 || elapsed > limit) invalid("Each answer must take between 1 and 20 seconds");
     const chosen = a.chosen ?? null;
-    if (chosen !== null && !OPTION_KEYS.includes(chosen)) invalid("Invalid chosen answer");
-    if (chosen === null && elapsed !== limit) invalid("A timeout must use the full 20 seconds");
+    const ordered = type.answer_kind === "order" ? JSON.parse(item.payload) : null;
+    if (chosen !== null && !(ordered ? validOrder(ordered, chosen) : OPTION_KEYS.includes(chosen))) invalid("Invalid chosen answer");
+    if ((chosen === null || (ordered && chosen.length < ordered.options.length)) && elapsed !== limit) invalid("A timeout must use the full 20 seconds");
     if (seen.has(item.id) && available >= 10) invalid("A question was repeated within the same level");
     if (used.at(-1) === item.id && available > 1) invalid("The same question was repeated consecutively");
     const taps = a.taps ?? [];
@@ -375,7 +390,7 @@ function syncRun(db, user, run, now) {
       || taps.some((tap, i) => !Number.isFinite(tap) || tap < (taps[i - 1] ?? 0) || tap > elapsed)) invalid("Invalid clue taps");
 
     const clues = type.clues ? clueState(elapsed, taps).shown : 1;
-    const correct = chosen === "a";
+    const correct = ordered ? orderIsRight(ordered, chosen) : chosen === "a";
     const points = type.score(correct, clues);
     db.prepare("INSERT INTO game_engine_answers (session_id, item_id, level, chosen, correct, clues_shown, points, elapsed_ms, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(sessionId, item.id, current.level, chosen, correct ? 1 : 0, clues, points, Math.round(elapsed), playedAt);
@@ -441,6 +456,7 @@ function adminSummary(type) {
   return {
     ...describeGameType(type),
     import_columns: type.import_columns,
+    ...(type.answer_kind ? { optional_columns: type.optional_columns, import_note: type.import_note, labels: type.labels } : {}),
     schema: type.schema,
     enabled: isGameEnabled(type.key),
     live: isGameLive(type),
@@ -499,7 +515,7 @@ async function handleAdmin(req, res, url, send, readJson) {
     if (phrase || difficulty) {
       for (const row of db.prepare("SELECT * FROM game_items WHERE type = ? AND (? IS NULL OR difficulty = ?) ORDER BY updated_at DESC, rowid DESC").all(type.key, difficulty, difficulty)) {
         const item = adminItem(type, row);
-        const text = [item.topic, item.payload.prompt, item.payload.reference || "", ...(item.payload.clues || []), ...item.payload.options].join("\n").toLowerCase();
+        const text = [item.topic, item.payload.prompt, item.payload.reference || "", ...(item.payload.clues || []), ...item.payload.options, ...(item.payload.ordered ? [item.payload.options.join(" ")] : [])].join("\n").toLowerCase();
         if (phrase && !text.includes(phrase)) continue;
         items.push(item);
         if (items.length === 50) break;
