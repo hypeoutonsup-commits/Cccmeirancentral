@@ -7,6 +7,7 @@ import { isPremium } from "./part2.js";
 import { requirePermission } from "./permissions.js";
 import { parseCsv, parseMultipart, readRaw } from "./question-import.js";
 import { engineHooks as hooks } from "./game.js";
+import { backupBeforeImport } from "./backups.js";
 import { FRUITS, fruitFor, JOURNAL_MAX, JOURNEY_COLUMNS, journalProblem, journeyStatus, lengthOf, matchesWords } from "./src/devotion.js";
 
 const FIVE_MINUTES = 5 * 60 * 1000;
@@ -508,6 +509,7 @@ async function handleAdmin(req, res, url, user, send, readJson) {
     let status = 200;
     if (action === "import") {
       if (items.length) {
+        backupBeforeImport(items.length);
         withTransaction(() => items.forEach((item) => saveDay(key, item)));
         hooks.audit(user.id, "import_journey_days", `${key} ${name} ${items.length}`);
         body = { ...body, imported: items.length, journey: summary() };

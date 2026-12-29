@@ -4,6 +4,7 @@ import { getDb, withTransaction } from "./db.js";
 import { parseCsv } from "./question-import.js";
 import { fail } from "./explanations.js";
 import { reconcileAssignments, validateReading } from "./daily-readings.js";
+import { backupBeforeImport } from "./backups.js";
 
 function cellText(value) {
   if (value == null) return "";
@@ -149,6 +150,7 @@ export async function previewDailyImport(user, body) {
 export async function importDailyReadings(user, body) {
   const { hash, preview } = await analyze(body);
   if (preview.errors.length) fail(400, "Fix the errors in the file and preview it again");
+  backupBeforeImport(preview.rows.length);
   return withTransaction((db) => {
     const saved = typeof body.preview_token === "string"
       ? db.prepare("SELECT * FROM daily_reading_import_previews WHERE token = ? AND user_id = ?").get(body.preview_token, user.id)

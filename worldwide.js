@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getDb } from "./db.js";
+import { databaseFolder, getDb } from "./db.js";
 import { verifyIdToken } from "./auth-verify.js";
 import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
@@ -13,7 +13,16 @@ import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
 import { answerQuiz, constitutionSummary as courseSummary, courseOverview, lessonDetail, readLesson, startQuiz, syncConstitutionCourse } from "./courses.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const storeDir = path.join(root, "data", "worldwide");
+const legacyStoreDir = path.join(root, "data", "worldwide");
+function storeDir() {
+  return path.join(databaseFolder(), "worldwide");
+}
+function storedFile(name) {
+  const current = path.join(storeDir(), name);
+  if (fs.existsSync(current)) return current;
+  const legacy = path.join(legacyStoreDir, name);
+  return fs.existsSync(legacy) ? legacy : current;
+}
 const SOURCE = "https://celestialchurch.com";
 const FACTS_URL = "https://celestialchurch.com/some-amazing-facts-about-celestial-church-of-christ/";
 const OFFICIAL_CONSTITUTION = "https://celestialchurch.com/wp-content/uploads/2018/01/Constitution-Celestial-Church-of-Christ.pdf";
@@ -203,8 +212,8 @@ async function fetchBytes(url) {
 }
 
 async function storeFile(id, bytes, contentType) {
-  fs.mkdirSync(storeDir, { recursive: true });
-  const local = path.join(storeDir, id);
+  fs.mkdirSync(storeDir(), { recursive: true });
+  const local = path.join(storeDir(), id);
   fs.writeFileSync(local, bytes);
   let fileUrl = `/api/worldwide/file/${id}`;
   if (storageProvider() === "r2") {
@@ -231,7 +240,7 @@ function upsertDocument(row) {
 }
 
 export async function seedWorldwide() {
-  fs.mkdirSync(storeDir, { recursive: true });
+  fs.mkdirSync(storeDir(), { recursive: true });
   const docs = getDb().prepare("SELECT COUNT(*) AS count FROM worldwide_documents").get().count;
   if (!docs) {
     const constitutionLocal = path.join(root, "seed", "constitution.pdf");
@@ -397,7 +406,7 @@ export async function handleWorldwide(req, res) {
     const id = decodeURIComponent(pathName.slice("/api/worldwide/file/".length));
     const row = getDb().prepare("SELECT * FROM worldwide_documents WHERE id = ?").get(id);
     const localName = id === "constitution" ? "constitution.pdf" : id === "order-sunday" ? "order-sunday.pdf" : id === "order-weekday" ? "order-weekday.pdf" : id;
-    const local = path.join(storeDir, localName);
+    const local = storedFile(localName);
     if (fs.existsSync(local)) {
       const bytes = fs.readFileSync(local);
       res.writeHead(200, {

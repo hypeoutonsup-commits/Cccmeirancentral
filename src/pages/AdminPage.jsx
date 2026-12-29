@@ -8,7 +8,7 @@ import AdminGames from "../components/AdminGames";
 import AdminTeams from "../components/AdminTeams";
 import AdminJourneys from "../components/AdminJourneys";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
-import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
+import { AdminBackups, AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
 import AdminPayments, { AdminPaymentSettings } from "../components/AdminPayments";
 import AdminSponsors from "../components/AdminSponsors";
@@ -219,7 +219,7 @@ function AdminPanel() {
 
           {open === "payments" && can("payments") && <AdminPayments />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
-          {open === "church-information" && <><AdminChurchInformation /><AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
+          {open === "church-information" && <><AdminChurchInformation />{isMaster && <AdminBackups />}<AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
           {open === "settings" && isMaster && <><AdminMostLovedSettings /><div className="card p-4"><ExplanationLimitSettings /></div></>}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}

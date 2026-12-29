@@ -43,6 +43,7 @@ import { handleCourses, syncConstitutionCourse } from "./courses.js";
 import { discoverySettings } from "./most-loved.js";
 import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
+import { handleBackups } from "./backups-api.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
 
@@ -537,6 +538,7 @@ export async function handleApi(req, res) {
     if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
+    if (await handleBackups(req, res, { requireUser })) return;
 
     seedGame();
     if (path.startsWith("/api/worldwide") || path.startsWith("/api/constitution") || path.startsWith("/api/admin/worldwide") || path.startsWith("/api/courses") || path.startsWith("/api/admin/courses")) {

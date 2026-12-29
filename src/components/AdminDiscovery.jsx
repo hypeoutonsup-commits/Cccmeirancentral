@@ -120,6 +120,84 @@ export function AdminChurchInformation() {
   );
 }
 
+export function AdminBackups() {
+  const [backups, setBackups] = useState([]);
+  const [warning, setWarning] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = () => api("/api/admin/backups").then((data) => {
+    setBackups(data.backups || []);
+    setWarning(data.warning || "");
+  }).catch((err) => setError(err.message));
+
+  useEffect(() => { load(); }, []);
+
+  const create = async () => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api("/api/admin/backups", { method: "POST", body: {} });
+      setBackups(data.backups || []);
+      setWarning(data.warning || "");
+      setMessage(data.skipped ? data.warning : "Backup created");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async (name) => {
+    if (!window.confirm("This file contains private member data. Keep it safe.")) return;
+    setError("");
+    setMessage("");
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch(`/api/admin/backups/${encodeURIComponent(name)}/download`, { headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "The backup could not be downloaded");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage("Download started");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  return (
+    <section className="card space-y-3 p-4" aria-labelledby="admin-backups-heading">
+      <h2 id="admin-backups-heading" className="text-lg font-semibold">Backups</h2>
+      <p className="text-sm text-[var(--muted)]">Database snapshots only. Media files stay in storage.</p>
+      {warning && <p role="alert" className="text-sm text-[var(--danger)]">{warning}</p>}
+      {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+      <p role="status" aria-live="polite" className="text-sm">{message}</p>
+      <button type="button" className="btn-primary" onClick={create} disabled={busy}>{busy ? "Creating backup…" : "Create backup now"}</button>
+      {backups.length === 0 ? <p className="text-sm">No backups yet.</p> : (
+        <ul className="space-y-2">
+          {backups.map((item) => (
+            <li key={item.name} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm">{new Date(item.created_at).toLocaleString()} · {item.size} bytes</span>
+              <button type="button" className="btn-secondary" onClick={() => download(item.name)} aria-label={`Download backup ${item.name}`}>Download backup</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function AdminMostLovedSettings() {
   const [min, setMin] = useState("3");
   const [days, setDays] = useState("7");

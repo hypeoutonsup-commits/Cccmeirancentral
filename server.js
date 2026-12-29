@@ -12,6 +12,8 @@ import { startJourneyScheduler } from "./journeys.js";
 import { seedWorldwide } from "./worldwide.js";
 import { startExplanationJobs } from "./explanation-jobs.js";
 import { startTeamScheduler } from "./teams.js";
+import { logDatabasePath } from "./db.js";
+import { startBackupScheduler } from "./backups.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -143,6 +145,8 @@ const server = http.createServer((req, res) => {
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`CCC Meiran Central listening on ${port}`);
+  logDatabasePath();
+  startBackupScheduler();
   seedPart2();
   seedGame();
   seedWorldwide().catch((error) => console.error("Worldwide seed failed", error.message));

@@ -10,6 +10,7 @@ import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { DEFAULT_GAME_TYPE, gameType } from "./game-registry.js";
 import { isGameLive, liveCount } from "./game-items.js";
 import { buildGamePack, poolSummary, studyContent, syncOfflineGame } from "./offline-game.js";
+import { backupBeforeImport } from "./backups.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
 const GROUPS = {
@@ -1652,6 +1653,7 @@ export async function handleGame(req, res) {
       } else json(res, status, previewBody);
       return true;
     }
+    backupBeforeImport(parsed.questions.length);
     const now = nowIso();
     const insert = getDb().prepare(
       `INSERT INTO question_bank

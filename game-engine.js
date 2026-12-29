@@ -7,6 +7,7 @@ import { MAX_SYNC_LEVELS } from "./offline-game.js";
 import { engineHooks as hooks, contestAllowance } from "./game.js";
 import { describeGameType, engineGameType, engineGameTypes } from "./game-registry.js";
 import { importItems, isGameEnabled, isGameLive, itemShare, itemTemplate, liveCount, parseItemFile, personalProgress, previewItems, recentHistory, recordResult, setGameEnabled, updateItem } from "./game-items.js";
+import { backupBeforeImport } from "./backups.js";
 import { isTapList, orderIsRight, orderResult, orderText, shuffleOrder, tapsToOrder, validOrder, chooseItem, clueState, contestSecondsFor, OPTION_KEYS } from "./src/offline/engineRules.js";
 
 export const ENGINE_PUBLIC_GET = ["/api/engine/games"];
@@ -533,6 +534,7 @@ async function handleAdmin(req, res, url, send, readJson) {
     let status = 200;
     if (action === "import") {
       if (parsed.items.length) {
+        backupBeforeImport(parsed.items.length);
         const imported = importItems(type, parsed.items);
         hooks.audit(user.id, "import_game_items", `${type.key} ${name} ${imported}`);
         body = { ...body, imported, game: adminSummary(type) };
