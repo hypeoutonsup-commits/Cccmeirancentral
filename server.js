@@ -11,6 +11,7 @@ import { seedGame, startContestScheduler } from "./game.js";
 import { startJourneyScheduler } from "./journeys.js";
 import { seedWorldwide } from "./worldwide.js";
 import { startExplanationJobs } from "./explanation-jobs.js";
+import { startTeamScheduler } from "./teams.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -148,6 +149,7 @@ server.listen(port, "0.0.0.0", () => {
   startBirthdayScheduler();
   startContestScheduler();
   startJourneyScheduler();
+  startTeamScheduler();
   startExplanationJobs();
   const flagged = reviewInflatedStreaks();
   if (!flagged.length) {

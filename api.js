@@ -29,6 +29,7 @@ import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsF
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { ENGINE_PUBLIC_GET, ENGINE_PUBLIC_POST, handleEngine } from "./game-engine.js";
 import { handleJourneys } from "./journeys.js";
+import { handleTeams } from "./teams.js";
 import { personalGameProgress } from "./offline-game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
@@ -481,6 +482,7 @@ function publicApi(method, path, url) {
   if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
   if (method === "GET" && path === "/api/practice/sponsor") return true;
   if (method === "GET" && ENGINE_PUBLIC_GET.includes(path)) return true;
+  if (method === "GET" && (path === "/api/teams" || path === "/api/teams/standings" || /^\/api\/teams\/[a-zA-Z0-9-]{8,80}$/.test(path))) return true;
   if (method === "POST" && ENGINE_PUBLIC_POST.includes(path)) return true;
   if (method === "GET" && (path === "/api/game/offline-pack" || path === "/api/game/study")) return true;
   if (method === "GET" && (path === "/api/sponsors/strip" || path === "/api/sponsorship")) return true;
@@ -542,6 +544,7 @@ export async function handleApi(req, res) {
       syncConstitutionCourse();
     }
     if (await handleJourneys(req, res, { requireUser })) return;
+    if (await handleTeams(req, res, { requireUser, optionalUser })) return;
     if (await handleEngine(req, res)) return;
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;

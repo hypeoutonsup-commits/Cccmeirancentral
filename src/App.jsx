@@ -138,6 +138,7 @@ function Shell() {
     else if (item.type === "prayer") navigate("/profile");
     else if (item.type === "payment") navigate("/profile");
     else if (item.type === "journey") navigate("/devotion");
+    else if (item.type === "team") navigate("/game?tab=teams");
   };
 
   if (loading) {

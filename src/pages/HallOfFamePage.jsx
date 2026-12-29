@@ -17,10 +17,10 @@ export default function HallOfFamePage() {
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">Hall of Fame</h1>
       {contests.map((contest) => (
         <article key={contest.id} className="card space-y-2 p-4">
-          <h2 className="font-semibold">{contest.title}</h2>
+          <h2 className="font-semibold">{contest.kind === "team" ? `Team · ${contest.title}` : contest.title}</h2>
           {contest.places.map((place) => (
             <div key={place.place} className="rounded-xl p-3" style={{ background: styles[place.place]?.background }}>
-              <p className="font-medium">{styles[place.place]?.label} place</p>
+              <p className="font-medium">{styles[place.place]?.label} place{contest.kind === "team" ? " · Team" : ""}</p>
               <p>{place.name}</p>
               <p className="text-sm">{place.prize_text}</p>
             </div>

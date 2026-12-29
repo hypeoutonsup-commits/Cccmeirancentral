@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db.js";
 import { gameTypes } from "./game-registry.js";
 import { isGameLive } from "./game-items.js";
+import { teamsAreLive } from "./teams.js";
 import { foldText } from "./hymn-search.js";
 import { celestialSections } from "./celestial-sections.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
@@ -365,6 +366,14 @@ function globalSearch(user, query) {
   const games = gameTypes().filter((type) => type.flags.practice && (!type.engine || isGameLive(type)))
     .map((type) => ({ id: `game-${type.key}`, title: type.name, excerpt: type.description, link: `/game?play=${type.key}`, rank: searchRank(query, type.name) }))
     .filter((game) => game.rank >= 0);
+  if (teamsAreLive()) {
+    const rank = searchRank(query, "Teams");
+    if (rank >= 0) games.push({ id: "game-teams", title: "Teams", excerpt: "Play the weekly team challenge.", link: "/game?tab=teams", rank });
+    for (const team of getDb().prepare("SELECT id, name, description FROM teams WHERE active = 1").all()) {
+      const teamRank = searchRank(query, team.name, team.description);
+      if (teamRank >= 0) games.push({ id: `team-${team.id}`, title: team.name, excerpt: team.description || "Team", link: `/game?tab=teams&team=${encodeURIComponent(team.id)}`, rank: teamRank });
+    }
+  }
   if (games.length) groups.games = games;
 
   let count = 0;

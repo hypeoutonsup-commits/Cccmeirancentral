@@ -5,6 +5,7 @@ import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminOfflineGame from "../components/AdminOfflineGame";
 import AdminGames from "../components/AdminGames";
+import AdminTeams from "../components/AdminTeams";
 import AdminJourneys from "../components/AdminJourneys";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
@@ -432,6 +433,7 @@ function AdminPanel() {
           {open === "contests" && (
             <div className="space-y-3">
               <AdminGames games={games} setGames={setGames} />
+              <AdminTeams />
               <form className="card space-y-3 p-4" onSubmit={(event) => {
                 event.preventDefault();
                 const filled = ["bible", "constitution", "hymns", "order_of_service"].every((key) => String(contestForm[key] ?? "").trim() !== "");

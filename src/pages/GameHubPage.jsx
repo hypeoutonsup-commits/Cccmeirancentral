@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import GamePage from "./GamePage";
 import BibleGame from "../components/BibleGame";
+import TeamsPage from "./TeamsPage";
 import LoginGate from "../components/LoginGate";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
@@ -70,6 +71,10 @@ export default function GameHubPage() {
   const navigate = useNavigate();
   const uid = user?.uid || null;
   const { games, loaded } = useGames(uid, installed);
+  const [teams, setTeams] = useState(false);
+  useEffect(() => {
+    api("/api/teams").then((data) => setTeams((data.teams || []).length > 0)).catch(() => setTeams(false));
+  }, []);
   const params = new URLSearchParams(location.search);
   const play = params.get("play") || "";
   const tabName = (params.get("tab") || (play === "trivia" ? "trivia" : "")).toLowerCase();
@@ -82,6 +87,8 @@ export default function GameHubPage() {
       {children}
     </div>
   );
+
+  if (tabName === "teams") return shell("/game", "All games", <TeamsPage />);
 
   if (tab && (!play || play === "trivia")) {
     return shell("/game", "All games", (
@@ -124,6 +131,7 @@ export default function GameHubPage() {
         </Group>
       )}
       <Group id="hub-more" title="Compete and learn">
+        {teams && <Tile to="/game?tab=teams" title="Teams">Join a team and play the weekly challenge.</Tile>}
         <Tile to="/game?tab=contests" title="Contests">Play live contests and win prizes.</Tile>
         <Tile to="/game?tab=study" title="Study">Read questions with their answers.</Tile>
         <Tile to="/game?tab=leaderboard" title="Leaderboard">See the top players.</Tile>

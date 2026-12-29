@@ -1064,7 +1064,8 @@ export async function handleGame(req, res) {
       ...contest,
       places: getDb().prepare("SELECT place, name, prize_text, paid, level, score FROM hall_of_fame WHERE contest_id = ? ORDER BY place").all(contest.id),
     }));
-    json(res, 200, { contests: cards });
+    const { teamHall } = await import("./teams.js");
+    json(res, 200, { contests: [...cards, ...teamHall()] });
     return true;
   }
 
