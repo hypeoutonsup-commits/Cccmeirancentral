@@ -330,9 +330,9 @@ export class ListenController {
 
   /**
    * Reads from a position to the end of the Bible (or daily reading).
-   * With `single`, reads only that verse and keeps the saved listening place unchanged.
+   * With `single`, reads only that verse (or up to `until`) and keeps the saved listening place unchanged.
    */
-  play(position, { single = false } = {}) {
+  play(position, { single = false, until = 0 } = {}) {
     let start;
     if (position) {
       start = { ...position, chunk: position.chunk || 0 };
@@ -353,6 +353,7 @@ export class ListenController {
     this.clearEngine();
     this.retries = 0;
     this.hiddenDuringUtterance = false;
+    this.until = single ? until : 0;
     if (!single) {
       this.beforeSingle = null;
     } else if (!this.state.single) {
@@ -588,8 +589,12 @@ export class ListenController {
     if (current.chunk + 1 < chunks.length) {
       next = { ...current, chunk: current.chunk + 1 };
     } else if (this.state.single) {
-      this.finishSingle();
-      return;
+      next = this.until ? nextVerse(this.bible, current) : null;
+      if (!next || next.book !== current.book || next.chapter !== current.chapter || next.verse > this.until) {
+        this.finishSingle();
+        return;
+      }
+      newSegment = true;
     } else {
       newSegment = true;
       if (this.mode === "daily") {
@@ -654,7 +659,7 @@ export class ListenController {
   resume() {
     if (this.state.status === "playing") return false;
     if (!this.state.hasSaved || this.state.finished) return false;
-    return this.play({ ...this.state.position }, { single: this.state.single });
+    return this.play({ ...this.state.position }, { single: this.state.single, until: this.until });
   }
 
   stop() {

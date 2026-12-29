@@ -694,7 +694,7 @@ test("Bible references parse common abbreviations and open the existing reader",
   assert.deepEqual(selected, [4, 5, 6]);
 });
 
-test("tapping a verse reads only that verse and shows Explain beside it, and Play reads on", async () => {
+test("every verse has Explain, and a verse chosen in the selector is isolated without autoplay", async () => {
   const synth = new EventTarget();
   Object.assign(synth, {
     spoken: [], speaking: false, pending: false, paused: false,
@@ -722,53 +722,124 @@ test("tapping a verse reads only that verse and shows Explain beside it, and Pla
     const r = mount(h(ui.BiblePage));
     await settle(r, 100);
     const explain = () => r.find((n) => n.type === "button" && String(n.props["aria-label"]).startsWith("Explain "));
-    assert.equal(explain().length, 0, "Explain appears only for a chosen verse");
-    assert.equal(r.find((n) => n.props["data-verse"]).length, 2, "the whole chapter is shown");
+    const byId = (id) => r.find((n) => n.props.id === id)[0];
+    const shown = () => r.find((n) => n.props["data-verse"]).map((n) => n.props["data-verse"]);
+    const open = async (id) => { byId(id).props.onClick(); await r.flush(); };
+    const type = async (id, value) => { byId(`${id}-search`).props.onChange({ target: { value } }); await r.flush(); };
+    const enter = async (id) => {
+      const form = byId(`${id}-search`).parent;
+      form.props.onSubmit({ preventDefault() {} });
+      await settle(r, 30);
+    };
+    const choices = (id) => r.find((n) => n.props.id === `${id}-list`).flatMap((list) => {
+      const found = [];
+      walk([list], (n) => { if (n.type === "button") found.push(Number(textOf(n))); });
+      return found;
+    });
 
-    await r.click("Listen to Psalm 117:2 only");
+    assert.deepEqual(shown(), [1, 2], "the whole chapter is shown");
+    assert.deepEqual(explain().map((n) => n.props["aria-label"]), ["Explain Psalm 117:1", "Explain Psalm 117:2"]);
+    for (const verse of r.find((n) => n.props["data-verse"])) {
+      const buttons = [];
+      walk([verse], (n) => { if (n.type === "button") buttons.push(textOf(n)); });
+      assert.deepEqual(buttons, ["Explain"], "Explain is the only button on a verse");
+    }
+    await r.click("Explain Psalm 117:1");
     await settle(r, 50);
-    assert.equal(synth.spoken.length, 1);
-    assert.match(synth.spoken[0].text, /^For his merciful kindness/);
-    assert.deepEqual(r.find((n) => n.props["data-verse"]).map((n) => n.props["data-verse"]), [2], "only the chosen verse stays on screen");
-    assert.equal(explain().length, 1);
-    assert.equal(explain()[0].props["aria-label"], "Explain Psalm 117:2");
+    assert.deepEqual(asked, ["Psalm 117:1"]);
+    assert.match(textOf(r.find((n) => n.props["data-verse"] === 1)[0]), /Verse ReflectionSaved meaning/);
+    assert.deepEqual(shown(), [1, 2], "Explain keeps the full chapter");
 
-    finishVerse();
-    await settle(r, 50);
-    assert.equal(synth.spoken.length, 1, "reading stops after one verse");
+    // Choosing a verse while the chapter is being read stops the audio.
+    await r.click("Play reading");
+    await settle(r, 20);
+    assert.match(synth.spoken[0].text, /^O praise the LORD/);
+    await open("bible-verse");
+    assert.equal(byId("bible-verse-search").props.placeholder, "Type verse...");
+    assert.equal(byId("bible-verse-search").props.inputMode, "numeric");
+    await type("bible-verse", "2");
+    assert.deepEqual(choices("bible-verse"), [2]);
+    assert.ok(r.button("All Verses"), "All Verses stays available while filtering");
+    await enter("bible-verse");
+    assert.deepEqual(shown(), [2], "only the chosen verse stays on screen");
+    assert.equal(synth.speaking, false);
+    assert.equal(synth.spoken.length, 1, "choosing a verse does not start audio");
+    assert.equal(r.button("Resume reading").props["aria-disabled"], true, "Resume cannot return to the chapter");
+    assert.deepEqual(explain().map((n) => n.props["aria-label"]), ["Explain Psalm 117:2"]);
 
     await r.click("Explain Psalm 117:2");
     await settle(r, 50);
-    assert.deepEqual(asked, ["Psalm 117:2"]);
+    assert.deepEqual(asked, ["Psalm 117:1", "Psalm 117:2"]);
     assert.match(r.text(), /Saved meaning/);
     assert.match(r.text(), /Verse Reflection/);
     assert.doesNotMatch(r.text(), /AI-generated/);
 
     await r.click("Play reading");
     await settle(r, 20);
-    assert.equal(synth.spoken.length, 2);
     assert.match(synth.spoken[1].text, /^For his merciful kindness/);
     finishVerse();
     await settle(r, 20);
     assert.equal(synth.spoken.length, 2, "Play reads only the isolated verse");
 
+    await open("bible-verse");
+    await r.click("Verse 1");
+    await settle(r, 20);
+    assert.deepEqual(shown(), [1]);
+    await open("bible-verse");
+    await r.click("All Verses");
+    await settle(r, 20);
+    assert.deepEqual(shown(), [1, 2]);
+    assert.equal(explain().length, 2);
+    assert.equal(synth.spoken.length, 2, "changing the selection does not start audio");
+
     // No verse is chosen: Play reads the whole chapter and goes on to Psalm 118.
-    r.unmount();
-    env.params = new URLSearchParams("book=Psalms&chapter=117");
     synth.spoken.length = 0;
-    const page = mount(h(ui.BiblePage));
-    await settle(page, 100);
-    await page.click("Play reading");
-    await settle(page, 20);
+    await r.click("Play reading");
+    await settle(r, 20);
     assert.match(synth.spoken[0].text, /^O praise the LORD/);
     finishVerse();
-    await settle(page, 20);
-    assert.deepEqual(page.find((n) => n.props["aria-current"] === "true").map((n) => n.props["data-verse"]), [2]);
+    await settle(r, 20);
+    assert.deepEqual(r.find((n) => n.props["aria-current"] === "true").map((n) => n.props["data-verse"]), [2]);
     finishVerse();
-    await settle(page, 20);
-    assert.match(page.text(), /Psalm 118/);
+    await settle(r, 20);
+    assert.match(r.text(), /Psalm 118/);
     assert.match(synth.spoken.at(-1).text, /^O give thanks unto the LORD/);
-    page.unmount();
+    await r.click("Stop reading");
+
+    // Typing a chapter.
+    await open("bible-chapter");
+    assert.equal(byId("bible-chapter-search").props.placeholder, "Type chapter...");
+    assert.equal(choices("bible-chapter").length, 150);
+    await type("bible-chapter", "999");
+    assert.match(r.text(), /No chapter 999/);
+    await enter("bible-chapter");
+    assert.match(textOf(byId("bible-chapter-title")), /Psalm 118/);
+    await type("bible-chapter", "14");
+    assert.deepEqual(choices("bible-chapter"), [14, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149]);
+    await type("bible-chapter", "131");
+    await enter("bible-chapter");
+    assert.equal(textOf(byId("bible-chapter-title")), "Psalm 131");
+    assert.equal(explain().length, 3);
+    await open("bible-chapter");
+    await type("bible-chapter", "13");
+    await r.click("Chapter 133");
+    await settle(r, 20);
+    assert.equal(textOf(byId("bible-chapter-title")), "Psalm 133");
+    r.unmount();
+
+    // A linked range reads only the verses shown.
+    env.params = new URLSearchParams("book=Psalms&chapter=133&verse=1&end=2");
+    synth.spoken.length = 0;
+    const range = mount(h(ui.BiblePage));
+    await settle(range, 100);
+    await range.click("Play reading");
+    await settle(range, 20);
+    for (let i = 0; i < 6 && synth.speaking; i += 1) finishVerse();
+    await settle(range, 20);
+    assert.equal(synth.speaking, false);
+    assert.ok(!synth.spoken.some((u) => u.text.startsWith(bible[18][1][132][2].slice(0, 20))));
+    assert.ok(synth.spoken.some((u) => u.text.startsWith(bible[18][1][132][1].slice(0, 20))));
+    range.unmount();
   } finally {
     env.api = originalApi;
     delete window.speechSynthesis;
@@ -872,6 +943,9 @@ test("Explain uses the saved explanation when the connection is lost, without an
     // Without a provider the button remains only for verses that have an explanation.
     enabled = false;
     setOnline(true);
+    let lookups = 0;
+    const withLookups = env.api;
+    env.api = (url, options) => { if (url.startsWith("/api/explanations/saved?")) lookups += 1; return withLookups(url, options); };
     r = await open("John 3:19");
     await settle(r, 50);
     assert.equal(r.find((n) => n.type === "button").length, 0);
@@ -880,6 +954,14 @@ test("Explain uses the saved explanation when the connection is lost, without an
     await r.click("Explain John 3:16");
     await settle(r, 30);
     assert.match(r.text(), /Admin meaning/);
+    r.unmount();
+
+    // The Bible page keeps Explain under every verse without one lookup for each.
+    lookups = 0;
+    r = mount(h(ui.ExplainVerse, { reference: "John 3:20", alwaysShown: true }));
+    await settle(r, 50);
+    assert.ok(r.button("Explain John 3:20"));
+    assert.equal(lookups, 0);
     r.unmount();
   } finally {
     env.api = originalApi;

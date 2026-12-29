@@ -33,7 +33,8 @@ export function useListen({ mode, bible = null, reading = null }) {
   return { controller, state };
 }
 
-export default function ListenControls({ controller, state, onPlay, disabled = false, title = "Listen" }) {
+/** `resumeAllowed` lets a page limit Resume to the passage it is showing. */
+export default function ListenControls({ controller, state, onPlay, disabled = false, resumeAllowed = true, restartWhilePlaying = true, title = "Listen" }) {
   const [voiceWarning, setVoiceWarning] = useState("");
   const id = useId();
 
@@ -65,14 +66,15 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
 
   const playing = state.status === "playing";
   const active = playing || state.status === "paused";
-  const canResume = !playing && state.hasSaved && !state.finished;
+  const canResume = !playing && state.hasSaved && !state.finished && resumeAllowed;
+  const playLocked = disabled || (playing && !(state.single && restartWhilePlaying));
   const warning = state.error || voiceWarning;
   const unavailable = "aria-disabled:cursor-default aria-disabled:opacity-65";
 
   return (
     <section className="card p-4" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="font-semibold">{title}</h2>
-      {(state.hasSaved || playing) && (
+      {((state.hasSaved && resumeAllowed) || playing) && (
         <p className="mt-1 text-sm text-[var(--muted)]">
           {playing ? "Reading: " : "Stopped at: "}
           {controller.label()}
@@ -96,9 +98,9 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
           type="button"
           className={`btn-primary ${unavailable}`}
           aria-label="Play reading"
-          aria-disabled={disabled || (playing && !state.single)}
+          aria-disabled={playLocked}
           onClick={() => {
-            if (disabled || (playing && !state.single)) return;
+            if (playLocked) return;
             if (onPlay) onPlay();
             else controller.play();
           }}

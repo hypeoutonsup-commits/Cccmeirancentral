@@ -68,14 +68,15 @@ function useHasSaved(reference, uid, needed) {
   return needed && found;
 }
 
-export default function ExplainVerse({ reference }) {
+/** With `alwaysShown`, the button stays visible without looking up whether this verse has a saved explanation. */
+export default function ExplainVerse({ reference, alwaysShown = false }) {
   const auth = useAuth();
   const uid = auth?.user?.uid || "";
   if (!reference) return null;
-  return <Explanation key={`${uid}:${reference}`} reference={reference} uid={uid} />;
+  return <Explanation key={`${uid}:${reference}`} reference={reference} uid={uid} alwaysShown={alwaysShown} />;
 }
 
-function Explanation({ reference, uid }) {
+function Explanation({ reference, uid, alwaysShown }) {
   const enabled = useAvailability(uid);
   const id = useId();
   const [result, setResult] = useState(null);
@@ -85,10 +86,12 @@ function Explanation({ reference, uid }) {
   const [reason, setReason] = useState("");
   const [reported, setReported] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
-  const hasSaved = useHasSaved(reference, uid, enabled === false);
+  const hasSaved = useHasSaved(reference, uid, !alwaysShown && enabled === false);
 
-  if (enabled === false && !hasSaved && !result) return null;
-  if (enabled === null && !(isInstalled() && isOffline())) return null;
+  if (!alwaysShown) {
+    if (enabled === false && !hasSaved && !result) return null;
+    if (enabled === null && !(isInstalled() && isOffline())) return null;
+  }
 
   // The installed app opens the saved explanation if the server cannot be reached.
   const load = async () => {
@@ -116,6 +119,7 @@ function Explanation({ reference, uid }) {
     } catch (error) {
       if ([400, 401, 403].includes(error.status)) setMessage(error.message);
       else if (error.status === 429) setMessage(error.message || "You have reached your daily limit. Try again later");
+      else if (alwaysShown && error.status === 503 && error.message?.includes("not configured")) setMessage("There is no explanation for this verse yet.");
       else setMessage("Try again later");
       checkStatus();
     } finally {
@@ -143,10 +147,10 @@ function Explanation({ reference, uid }) {
   };
 
   return (
-    <div className="my-2 space-y-2 text-sm">
+    <div className={`text-sm ${alwaysShown ? "my-1" : "my-2 space-y-2"}`}>
       <button
         type="button"
-        className="btn-secondary min-h-11"
+        className={`btn-secondary min-h-11 ${alwaysShown ? "!px-4 text-sm" : ""}`}
         onClick={explain}
         disabled={busy}
         aria-label={`Explain ${reference}`}
@@ -155,7 +159,7 @@ function Explanation({ reference, uid }) {
       >
         {busy ? "Loading explanation…" : "Explain"}
       </button>
-      <div id={`${id}-content`} aria-live="polite" aria-atomic="true">
+      <div id={`${id}-content`} aria-live="polite" aria-atomic="true" className={alwaysShown && (result || message) ? "mt-2" : undefined}>
         {result && (
           <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
             <p className="text-xs font-semibold">{result.source === "admin" ? "admin-written" : "Verse Reflection"}</p>
@@ -167,7 +171,7 @@ function Explanation({ reference, uid }) {
       </div>
       {result && !reported && (
         reporting ? (
-          <form onSubmit={report} className="space-y-2">
+          <form onSubmit={report} className={`space-y-2 ${alwaysShown ? "mt-2" : ""}`}>
             <label htmlFor={`${id}-reason`} className="block font-medium">Reason for reporting (optional)</label>
             <textarea
               id={`${id}-reason`}

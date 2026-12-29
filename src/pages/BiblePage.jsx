@@ -4,6 +4,7 @@ import { BIBLE_BOOKS, bibleQueryReady, loadBible, parseBibleReference, reference
 import { adjacentChapter, findBibleBook, verseText } from "../listen";
 import ListenControls, { useListen } from "../components/ListenControls";
 import ExplainVerse from "../components/ExplainVerse";
+import NumberPicker from "../components/NumberPicker";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 
@@ -98,8 +99,6 @@ function BibleReader({ bible }) {
   controllerRef.current = controller;
   const previousRoute = useRef(null);
   const initializedController = useRef(null);
-  const ownRoute = useRef(null);
-  const continueSaved = useRef(true);
   const reader = useRef(null);
   const [scrollTarget, setScrollTarget] = useState(0);
   const { me, isAdmin } = useAuth();
@@ -134,10 +133,6 @@ function BibleReader({ bible }) {
     if (previousRoute.current === routeKey) return;
     const first = previousRoute.current === null;
     previousRoute.current = routeKey;
-    // Choosing a verse here updates the address but must not stop its reading or move the page.
-    const own = ownRoute.current === search;
-    ownRoute.current = null;
-    if (own) return;
     const next = parseView(bible, params);
     if (params.has("q")) {
       setQuery(params.get("q") || "");
@@ -148,14 +143,12 @@ function BibleReader({ bible }) {
       if (current) current.stop();
     }
     if (next) {
-      continueSaved.current = false;
       setView(next);
       if (next.verse || !first) setScrollTarget((value) => value + 1);
     } else {
-      continueSaved.current = true;
       const saved = controllerRef.current?.getSnapshot();
       if (saved?.hasSaved) {
-        setView({ book: saved.position.book, chapter: saved.position.chapter, verse: saved.position.verse, end: saved.position.verse });
+        setView({ book: saved.position.book, chapter: saved.position.chapter, verse: 0, end: 0 });
       } else if (!first) {
         setView({ book: 0, chapter: 1, verse: 0, end: 0 });
       }
@@ -202,7 +195,7 @@ function BibleReader({ bible }) {
 
   useEffect(() => {
     if (!scrollTarget || !reader.current) return;
-    const target = view.verse ? reader.current.querySelector(`[data-verse="${view.verse}"]`) : reader.current;
+    const target = reader.current;
     target?.scrollIntoView?.({ block: "start", behavior: "auto" });
     // Scroll only when the member opens or selects a passage.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,9 +212,9 @@ function BibleReader({ bible }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spokenHere, spoken?.book, spoken?.chapter, spoken?.verse, state?.status]);
 
+  // Choosing a passage only sets what Play will read. Reading never starts by itself.
   const navigateTo = (nextView) => {
     controller?.stop();
-    continueSaved.current = false;
     const link = bibleLink({
       book: bible[nextView.book][0],
       chapter: nextView.chapter,
@@ -229,48 +222,25 @@ function BibleReader({ bible }) {
       end: nextView.end || null,
     });
     setView(nextView);
-    setParams(new URLSearchParams(link.split("?")[1]));
+    const nextParams = new URLSearchParams(link.split("?")[1]);
+    if (nextParams.toString() !== search) setParams(nextParams);
   };
 
-  const chooseVerse = (verse) => {
-    navigateTo({ book: view.book, chapter: view.chapter, verse, end: verse });
-  };
-
-  const readVerse = (verse) => {
-    if (!controller) return;
-    continueSaved.current = false;
-    const next = new URLSearchParams(bibleLink({ book: bookName, chapter: view.chapter, verse }).split("?")[1]);
-    if (next.toString() !== search) {
-      ownRoute.current = next.toString();
-      setParams(next, { replace: true });
-    }
-    setView({ book: view.book, chapter: view.chapter, verse, end: verse });
-    // Phones allow speech only when it starts directly from the tap.
-    controller.play({ book: view.book, chapter: view.chapter, verse, chunk: 0 }, { single: true });
-  };
-
-  const startPosition = continueSaved.current && state?.hasSaved && !state.finished
-    ? { ...state.position }
-    : {
-      book: view.book,
-      chapter: view.chapter,
-      verse: view.verse || 1,
-      chunk: 0,
-    };
-
-  const isolated = view.verse > 0 && (view.end || view.verse) === view.verse;
+  const lastVerse = view.verse ? view.end || view.verse : verses.length;
+  const isolated = view.verse > 0 && lastVerse === view.verse;
+  const firstVerse = view.verse || verses.findIndex(Boolean) + 1;
+  const startPosition = { book: view.book, chapter: view.chapter, verse: firstVerse, chunk: 0 };
+  const passageLabel = view.verse
+    ? referenceLabel({ book: bookName, chapter: view.chapter, verse: view.verse, end: lastVerse })
+    : referenceLabel({ book: bookName, chapter: view.chapter });
+  // Resume continues only inside the passage on screen.
+  const resumeAllowed = Boolean(spoken && firstVerse && spoken.book === view.book && spoken.chapter === view.chapter
+    && (view.verse ? state.single : !state.single));
 
   const play = () => {
-    if (!controller) return;
-    // One chosen verse: Play reads only that verse.
-    if (isolated) {
-      continueSaved.current = false;
-      controller.play({ book: view.book, chapter: view.chapter, verse: view.verse, chunk: 0 }, { single: true });
-      return;
-    }
-    if (!verseText(bible, startPosition)) return;
-    continueSaved.current = true;
-    controller.play(startPosition);
+    if (!controller || !firstVerse || !verseText(bible, startPosition)) return;
+    if (view.verse) controller.play(startPosition, { single: true, until: isolated ? 0 : lastVerse });
+    else controller.play(startPosition);
   };
 
   // Resuming a saved passage should display that passage.
@@ -278,17 +248,11 @@ function BibleReader({ bible }) {
     if (!controller) return undefined;
     return controller.subscribe((snapshot) => {
       if (snapshot.status !== "playing" || snapshot.single) return;
-      continueSaved.current = true;
       const p = snapshot.position;
       setView((current) => (
-        current.book === p.book && current.chapter === p.chapter && !current.invalid
+        current.book === p.book && current.chapter === p.chapter && !current.invalid && !current.verse
           ? current
-          : {
-            book: p.book,
-            chapter: p.chapter,
-            verse: 0,
-            end: 0,
-          }
+          : { book: p.book, chapter: p.chapter, verse: 0, end: 0 }
       ));
     });
   }, [controller]);
@@ -299,10 +263,6 @@ function BibleReader({ bible }) {
     if (!nextView) return;
     navigateTo(nextView);
   };
-
-  const explanationReference = view.verse && verses[view.verse - 1]
-    ? referenceLabel({ book: bookName, chapter: view.chapter, verse: view.verse, end: view.end || view.verse })
-    : "";
 
   const chapterNavigation = (suffix) => (
     <nav aria-label={`Chapter navigation${suffix ? ` (${suffix})` : ""}`} className="flex flex-wrap items-center justify-between gap-2">
@@ -392,7 +352,7 @@ function BibleReader({ bible }) {
       </section>
 
       <section className="card p-4" aria-label="Choose a Bible passage">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="col-span-2 sm:col-span-1">
             <label htmlFor="bible-book" className="mb-1 block text-sm font-medium">Book</label>
             <select
@@ -404,52 +364,46 @@ function BibleReader({ bible }) {
               {bible.map(([name], index) => <option key={name} value={index}>{name}</option>)}
             </select>
           </div>
-          <div>
-            <label htmlFor="bible-chapter" className="mb-1 block text-sm font-medium">Chapter</label>
-            <select
-              id="bible-chapter"
-              value={chapters[view.chapter - 1] ? view.chapter : ""}
-              onChange={(event) => navigateTo({ book: view.book, chapter: Number(event.target.value), verse: 0, end: 0 })}
-              className="min-h-11 w-full rounded-lg border bg-white px-2 text-sm"
-            >
-              {!chapters[view.chapter - 1] && <option value="" disabled>Unavailable</option>}
-              {chapters.map((_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="bible-verse" className="mb-1 block text-sm font-medium">Verse</label>
-            <select
-              id="bible-verse"
-              value={view.verse || ""}
-              disabled={!verses.length}
-              onChange={(event) => {
-                const verse = Number(event.target.value);
-                if (verse) chooseVerse(verse);
-                else navigateTo({ book: view.book, chapter: view.chapter, verse: 0, end: 0 });
-              }}
-              className="min-h-11 w-full rounded-lg border bg-white px-2 text-sm"
-            >
-              <option value="">All Verses</option>
-              {verses.map((_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
-            </select>
-          </div>
+          <NumberPicker
+            id="bible-chapter"
+            label="Chapter"
+            placeholder="Type chapter..."
+            count={chapters.length}
+            value={view.chapter}
+            display={chapters[view.chapter - 1] ? String(view.chapter) : "Unavailable"}
+            onChange={(chapter) => navigateTo({ book: view.book, chapter, verse: 0, end: 0 })}
+          />
+          <NumberPicker
+            id="bible-verse"
+            label="Verse"
+            placeholder="Type verse..."
+            count={verses.length}
+            value={view.verse}
+            display={!view.verse ? "All Verses" : isolated ? String(view.verse) : `${view.verse}-${lastVerse}`}
+            allLabel="All Verses"
+            disabled={!verses.length}
+            align="right"
+            onChange={(verse) => navigateTo({ book: view.book, chapter: view.chapter, verse, end: verse })}
+          />
         </div>
         <div className="mt-3">{chapterNavigation("")}</div>
       </section>
 
       <div>
         <p className="mb-2 text-sm text-[var(--muted)]">
-          {isolated
-            ? `Play reads only ${referenceLabel({ book: bookName, chapter: view.chapter, verse: view.verse })}. Choose All Verses to read the whole chapter.`
-            : verseText(bible, startPosition)
-              ? `Listen from ${referenceLabel({ book: bible[startPosition.book][0], chapter: startPosition.chapter, verse: startPosition.verse })}. Play reads verse by verse and continues to the next chapter and book. Tap a verse number to hear only that verse.`
+          {view.verse
+            ? `Play reads only ${passageLabel}. Choose All Verses to read the whole chapter.`
+            : firstVerse
+              ? `Play reads the whole of ${passageLabel}, verse by verse, and continues to the next chapter and book.`
               : "Choose an available chapter to listen."}
         </p>
         <ListenControls
           controller={controller}
           state={state}
           onPlay={play}
-          disabled={isolated ? !verses[view.verse - 1] : !verseText(bible, startPosition)}
+          disabled={!firstVerse || !verseText(bible, startPosition)}
+          resumeAllowed={resumeAllowed}
+          restartWhilePlaying={false}
           title="Listen to the Bible"
         />
         {downloadReady && (
@@ -468,36 +422,30 @@ function BibleReader({ bible }) {
         {view.invalid && <p role="alert" className="mb-3 text-sm text-[var(--danger)]">This passage is not available. Choose another book, chapter, or verse.</p>}
         {verses.map((text, index) => {
           const number = index + 1;
-          if (view.verse > 0 && (number < view.verse || number > (view.end || view.verse))) return null;
-          const selected = view.verse > 0 && number >= view.verse && number <= (view.end || view.verse);
+          if (view.verse > 0 && (number < view.verse || number > lastVerse)) return null;
+          const selected = view.verse > 0;
           const reading = Boolean(spokenHere && spoken.verse === number);
+          const reference = referenceLabel({ book: bookName, chapter: view.chapter, verse: number });
           return (
             <div
-              key={number}
+              key={reference}
               data-verse={number}
               aria-current={reading || (!spokenHere && selected) ? "true" : undefined}
-              className={`mb-2 scroll-mt-24 rounded px-1 py-1 ${
+              className={`mb-3 scroll-mt-24 rounded px-1 py-1 ${
                 reading
                   ? "bg-[var(--blue-100)] ring-2 ring-[var(--blue-700)]"
                   : selected ? "bg-[var(--blue-50)]" : ""
               }`}
             >
               <p className="scripture leading-relaxed">
-                <button
-                  type="button"
-                  onClick={() => readVerse(number)}
-                  aria-label={`Listen to ${referenceLabel({ book: bookName, chapter: view.chapter, verse: number })} only`}
-                  className="mr-1 inline-flex min-h-8 min-w-8 items-center justify-center rounded font-sans text-xs font-semibold text-[var(--blue-700)]"
-                >
-                  {number}
-                </button>
+                <span className="mr-2 inline-block min-w-5 font-sans text-xs font-semibold text-[var(--blue-700)]">{number}</span>
                 {text}
                 {reading && <span className="sr-only"> (currently reading)</span>}
               </p>
+              {text && <ExplainVerse reference={reference} alwaysShown />}
             </div>
           );
         })}
-        {explanationReference && <ExplainVerse key={explanationReference} reference={explanationReference} />}
       </article>
 
       {chapterNavigation("end of chapter")}
