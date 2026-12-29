@@ -8,6 +8,7 @@ import { celestialSections } from "./celestial-sections.js";
 import { hasPermission, isMasterUser } from "./permissions.js";
 import { lessonAccess, syncConstitutionCourse } from "./courses.js";
 import { androidAppUrl } from "./android-link.js";
+import { buildKjvWorkbook, KJV_FILE } from "./kjv-export.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
 import {
   isVideoId,
@@ -392,6 +393,7 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     path === "/api/search" ||
     path === "/api/most-loved" ||
     path === "/api/admin/church-information" ||
+    path === "/api/admin/kjv.xlsx" ||
     path === "/api/admin/most-loved" ||
     path.startsWith("/api/members/") ||
     /^\/api\/youtube\/[^/]+$/.test(path);
@@ -450,6 +452,19 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     ).get(postId);
     if (!post || !isVideoId(post.youtube_id) || blockedFor(user.id).has(post.author_id)) fail(404, "Video not found");
     json(res, 200, await youtubeDetails(post.youtube_id));
+    return true;
+  }
+
+  if (method === "GET" && path === "/api/admin/kjv.xlsx") {
+    if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
+    const file = await buildKjvWorkbook();
+    res.writeHead(200, {
+      "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "content-disposition": `attachment; filename="${KJV_FILE}"`,
+      "content-length": file.buffer.length,
+      "cache-control": "no-store",
+    });
+    res.end(file.buffer);
     return true;
   }
 

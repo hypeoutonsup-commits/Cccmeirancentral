@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
+import { auth } from "../firebase/config";
 import { youtubeChannelUrl } from "../../youtube-links.js";
 import { androidAppUrl } from "../../android-link.js";
 
@@ -49,7 +50,33 @@ export function AdminChurchInformation() {
     }
   };
 
+  const downloadBible = async () => {
+    setError("");
+    setMessage("");
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch("/api/admin/kjv.xlsx", { headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "The Bible file could not be downloaded");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "CCC-KJV-Bible.xlsx";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage("Download started");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   return (
+    <div className="space-y-3">
     <form className="card space-y-3 p-4" onSubmit={save} noValidate>
       <label htmlFor="church-youtube-channel" className="block text-sm font-medium">YouTube channel link</label>
       <input
@@ -86,6 +113,10 @@ export function AdminChurchInformation() {
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
       <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
     </form>
+    <div className="card space-y-2 p-4">
+      <button type="button" className="btn-secondary" onClick={downloadBible}>Download KJV as Excel</button>
+    </div>
+    </div>
   );
 }
 
