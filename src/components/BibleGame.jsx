@@ -38,7 +38,7 @@ function savedClues(run, taps, now) {
 function Spoken({ text }) {
   const [before, after] = text.split("_____");
   if (after === undefined) return text;
-  return <>{before}<span aria-hidden="true">_____</span><span className="sr-only"> blank </span>{after}</>;
+  return <>{before}<span aria-hidden="true">_____</span><span className="sr-only">blank</span>{after}</>;
 }
 
 export function BoardList({ leaders, contest = false }) {

@@ -78,7 +78,7 @@ export default function GameHubPage() {
 
   const shell = (back, label, children) => (
     <div className="mx-auto w-full max-w-[720px]">
-      <div className="px-4"><Link to={back} className="inline-flex min-h-11 items-center text-sm text-[var(--blue-700)]"><span aria-hidden="true">←&nbsp;</span>{label}</Link></div>
+      <div className="px-4"><Link to={back} className="inline-flex min-h-11 items-center text-sm text-[var(--blue-700)]"><span aria-hidden="true" className="mr-1">←</span>{label}</Link></div>
       {children}
     </div>
   );

@@ -44,7 +44,7 @@ export default function DevotionPage() {
 
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
-      <Link to="/more" className="inline-flex min-h-11 items-center text-sm text-[var(--blue-700)]"><span aria-hidden="true">←&nbsp;</span>Back to More</Link>
+      <Link to="/more" className="inline-flex min-h-11 items-center text-sm text-[var(--blue-700)]"><span aria-hidden="true" className="mr-1">←</span>Back to More</Link>
       <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold text-[var(--blue-900)]">Devotion</h1>
       <nav aria-label="Devotion">
         <ul role="list" className="space-y-2">
