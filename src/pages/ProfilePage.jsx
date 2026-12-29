@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api, timeLabel } from "../apiClient";
 import Avatar from "../components/Avatar";
+import { JourneyBadges } from "../components/JourneyExtras";
 import { PremiumBadge, PremiumEntry, premiumDate } from "../components/Premium";
 
 const banners = {
@@ -103,6 +104,7 @@ export default function ProfilePage() {
             </article>
           ))}
         </div>
+        <JourneyBadges />
         <div className="card p-4">
           <p className="font-medium">Game Achievements</p>
           <p className="mt-1 text-sm text-[var(--muted)]">{profile?.achievements?.length ? profile.achievements.join(", ") : "No achievements yet"}</p>

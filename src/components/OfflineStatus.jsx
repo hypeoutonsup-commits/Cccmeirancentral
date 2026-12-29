@@ -8,6 +8,7 @@ import { loadBible } from "../bible";
 import { useInstalled } from "../hooks/useInstalled";
 import { offlineContentPaused, refreshReading } from "../offline/content";
 import { downloadExplanations } from "../offline/explanations";
+import { setDevotionOwner, syncDevotion } from "../offline/devotion";
 
 /** Keeps saved content and Daily Commits up to date in the background. It never reports the connection. */
 export default function OfflineStatus() {
@@ -30,6 +31,7 @@ export default function OfflineStatus() {
   }, []);
 
   useEffect(() => {
+    setDevotionOwner(uid);
     if (!uid) return undefined;
     let cancelled = false;
     let busy = false;
@@ -51,6 +53,7 @@ export default function OfflineStatus() {
           // Keep queued commits and try again later.
         }
         if (cancelled || isOffline()) return;
+        syncDevotion(uid).catch(() => {});
         try {
           const queue = await getQueue(uid);
           if (!queue.length) {

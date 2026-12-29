@@ -37,5 +37,5 @@ export async function removeSavedLesson(uid, course, day) {
 export async function clearPersonalOfflineData(uid) {
   if (!uid) return;
   // Unsynced commits remain tied to this member and sync when the same member signs in again.
-  await removeData((key) => key.startsWith(`lessons:${uid}:`) || key === `daily-status:${uid}`);
+  await removeData((key) => key.startsWith(`lessons:${uid}:`) || key === `daily-status:${uid}` || key.startsWith(`devotion:${uid}:`));
 }

@@ -5,6 +5,7 @@ import { api, apiImport, apiImportFile } from "../apiClient";
 import AdminAnnouncements from "../components/AdminAnnouncements";
 import AdminOfflineGame from "../components/AdminOfflineGame";
 import AdminGames from "../components/AdminGames";
+import AdminJourneys from "../components/AdminJourneys";
 import AdminPrivatePrayer from "../components/AdminPrivatePrayer";
 import { AdminChurchInformation, AdminMostLovedSettings } from "../components/AdminDiscovery";
 import { uploadFile } from "../media";
@@ -167,6 +168,7 @@ function AdminPanel() {
     can("hymns") && ["hymns", "Hymns"],
     can("needs") && ["needs", "Needs"],
     can("contests") && ["contests", "Game"],
+    can("contests") && ["devotion", "Devotion"],
     can("reports") && ["reports", "Reports"],
     can("suspend") && !isMaster && ["members", "Members"],
     can("home_content") && ["home", "Home content"],
@@ -424,6 +426,8 @@ function AdminPanel() {
               ))}
             </div>
           )}
+
+          {open === "devotion" && <AdminJourneys />}
 
           {open === "contests" && (
             <div className="space-y-3">

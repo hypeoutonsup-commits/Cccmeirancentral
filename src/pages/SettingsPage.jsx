@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
+import { JourneyReminder } from "../components/JourneyExtras";
 
 const labels = {
   loved: "Someone loved my post",
@@ -53,6 +54,7 @@ export default function SettingsPage() {
           <input type="checkbox" checked={Boolean(settings[key])} onChange={(event) => save({ ...settings, [key]: event.target.checked ? 1 : 0 })} />
         </label>
       ))}
+      <JourneyReminder />
     </div>
   );
 }

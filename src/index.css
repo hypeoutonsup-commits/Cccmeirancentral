@@ -921,3 +921,19 @@ body {
   font-size: 0.8125rem;
   color: var(--muted);
 }
+
+@media print {
+  .printing-journal, .printing-journal .app-shell, .printing-journal .app-main, .printing-journal .app-content {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  .printing-journal .app-shell > :not(.app-main),
+  .printing-journal .app-main > :not(.app-content),
+  .printing-journal > :not(#root),
+  .journal-print-tools { display: none !important; }
+  .printing-journal .journal-print, .printing-journal .journal-print * { color: #000 !important; }
+}

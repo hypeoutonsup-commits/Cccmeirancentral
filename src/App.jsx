@@ -6,6 +6,8 @@ import HomePage from "./pages/HomePage";
 import CommunityPage from "./pages/CommunityPage";
 import GameHubPage from "./pages/GameHubPage";
 import DevotionPage from "./pages/DevotionPage";
+import JourneyPage from "./pages/JourneyPage";
+import JournalPage from "./pages/JournalPage";
 import DonatePage from "./pages/DonatePage";
 import MorePage from "./pages/MorePage";
 import ContactPage from "./pages/ContactPage";
@@ -135,6 +137,7 @@ function Shell() {
     else if (item.type === "constitution") navigate("/worldwide/constitution");
     else if (item.type === "prayer") navigate("/profile");
     else if (item.type === "payment") navigate("/profile");
+    else if (item.type === "journey") navigate("/devotion");
   };
 
   if (loading) {
@@ -211,6 +214,9 @@ function Shell() {
             <Route path="/news" element={<NewsPage />} />
             <Route path="/game" element={<GameHubPage />} />
             <Route path="/devotion" element={<DevotionPage />} />
+            <Route path="/devotion/prayer" element={<JourneyPage kind="prayer" />} />
+            <Route path="/devotion/fruit" element={<JourneyPage kind="fruit" />} />
+            <Route path="/devotion/journal" element={<JournalPage />} />
             <Route path="/donate" element={<DonatePage />} />
             <Route path="/more" element={<MorePage />} />
             <Route path="/contact" element={<ContactPage />} />

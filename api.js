@@ -28,6 +28,7 @@ import {
 import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
 import { ENGINE_PUBLIC_GET, ENGINE_PUBLIC_POST, handleEngine } from "./game-engine.js";
+import { handleJourneys } from "./journeys.js";
 import { personalGameProgress } from "./offline-game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
@@ -540,6 +541,7 @@ export async function handleApi(req, res) {
       await seedWorldwide();
       syncConstitutionCourse();
     }
+    if (await handleJourneys(req, res, { requireUser })) return;
     if (await handleEngine(req, res)) return;
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;

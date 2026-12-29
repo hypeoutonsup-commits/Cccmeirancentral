@@ -586,8 +586,8 @@ test("Devotion replaces the two More rows and old links still work", async () =>
   await until(() => text().includes("4-day streak"), "streak");
   assert.equal(document.querySelector("h1").textContent, "Devotion");
   assert.equal(document.activeElement, document.querySelector("h1"));
-  assert.deepEqual([...document.querySelectorAll("nav a")].map((link) => link.getAttribute("href")), ["/bible", "/daily"]);
-  assert.doesNotMatch(text(), /Prayer Journey|Fruit of the Spirit|My Journal/);
+  assert.deepEqual([...document.querySelectorAll("nav a")].map((link) => link.getAttribute("href")), ["/bible", "/daily", "/devotion/journal"]);
+  assert.doesNotMatch(text(), /Prayer Journey|Fruit of the Spirit/);
   assert.doesNotMatch(text(), OFFLINE);
 
   const app = fs.readFileSync(path.join(root, "src/App.jsx"), "utf8");

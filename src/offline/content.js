@@ -362,6 +362,7 @@ export async function clearOfflineContent(uid) {
     key.startsWith("reading:") ||
     key.startsWith("lessons:") ||
     key.startsWith("game-pack:") ||
+    key.startsWith("devotion:") ||
     key.startsWith("explanations:") ||
     key === "daily-content"
   );

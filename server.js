@@ -8,6 +8,7 @@ import { handleApi } from "./api.js";
 import { reviewInflatedStreaks } from "./db.js";
 import { seedPart2, startBirthdayScheduler } from "./part2.js";
 import { seedGame, startContestScheduler } from "./game.js";
+import { startJourneyScheduler } from "./journeys.js";
 import { seedWorldwide } from "./worldwide.js";
 import { startExplanationJobs } from "./explanation-jobs.js";
 
@@ -146,6 +147,7 @@ server.listen(port, "0.0.0.0", () => {
   seedWorldwide().catch((error) => console.error("Worldwide seed failed", error.message));
   startBirthdayScheduler();
   startContestScheduler();
+  startJourneyScheduler();
   startExplanationJobs();
   const flagged = reviewInflatedStreaks();
   if (!flagged.length) {

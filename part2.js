@@ -1217,7 +1217,7 @@ export async function handlePart2(req, res) {
       .prepare(
         `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
          FROM notifications
-         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment')
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment', 'journey')
          ORDER BY created_at DESC LIMIT 50`
       )
       .all(user.id);
