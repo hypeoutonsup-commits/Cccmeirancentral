@@ -27,6 +27,7 @@ import {
 } from "./part2.js";
 import { activatePermissions, hasPermission, isMasterUser, isStaff, permissionsFor, requirePermission } from "./permissions.js";
 import { contestWins, handleGame, seedGame, winnerBadge } from "./game.js";
+import { ENGINE_PUBLIC_GET, ENGINE_PUBLIC_POST, handleEngine } from "./game-engine.js";
 import { personalGameProgress } from "./offline-game.js";
 import { constitutionSummary, handleWorldwide, seedWorldwide } from "./worldwide.js";
 import { handlePrayer } from "./prayer.js";
@@ -478,6 +479,8 @@ function publicApi(method, path, url) {
   if (method === "GET" && path === "/api/contests/unsubscribe") return true;
   if (method === "POST" && ["/api/practice/start", "/api/practice/answer", "/api/practice/leave", "/api/game/answer", "/api/game/leave"].includes(path)) return true;
   if (method === "GET" && path === "/api/practice/sponsor") return true;
+  if (method === "GET" && ENGINE_PUBLIC_GET.includes(path)) return true;
+  if (method === "POST" && ENGINE_PUBLIC_POST.includes(path)) return true;
   if (method === "GET" && (path === "/api/game/offline-pack" || path === "/api/game/study")) return true;
   if (method === "GET" && (path === "/api/sponsors/strip" || path === "/api/sponsorship")) return true;
   if (method === "GET" && path.startsWith("/media/") && path.includes("/file") && url.searchParams.get("token")) return true;
@@ -537,6 +540,7 @@ export async function handleApi(req, res) {
       await seedWorldwide();
       syncConstitutionCourse();
     }
+    if (await handleEngine(req, res)) return;
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;
     if (await handleCourses(req, res, { requireUser, readBody })) return;

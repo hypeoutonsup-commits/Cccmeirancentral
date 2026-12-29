@@ -55,11 +55,11 @@ function savedRound(run) {
   };
 }
 
-export default function GamePage() {
+export default function GamePage({ initialTab = "Practice", onOtherContest, extraBoards = null }) {
   const { user, me, loading } = useAuth();
   const uid = user?.uid || null;
   const installed = useInstalled();
-  const [tab, setTab] = useState("Practice");
+  const [tab, setTab] = useState(initialTab);
   const [contests, setContests] = useState([]);
   const [leaders, setLeaders] = useState([]);
   const [board, setBoard] = useState([]);
@@ -409,6 +409,10 @@ export default function GamePage() {
 
   const playContest = async (contest) => {
     if (starting) return;
+    if (onOtherContest && contest.game_type && contest.game_type !== "trivia") {
+      onOtherContest(contest);
+      return;
+    }
     setStarting(true);
     setNotice("");
     const mine = turn.current;
@@ -495,6 +499,7 @@ export default function GamePage() {
       {tab === "Leaderboard" && user && (
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice leaderboard</h1>
+          {extraBoards}
           <div className="grid grid-cols-3 gap-2">
             {leaders.slice(0, 3).map((leader) => (
               <div key={leader.rank} className="card p-3 text-center" style={{ background: leader.rank === 1 ? "#F8E8C0" : leader.rank === 2 ? "var(--silver)" : "#F3E0D0" }}>
@@ -524,6 +529,7 @@ export default function GamePage() {
             return (
               <article key={contest.id} className="card space-y-2 p-4">
                 <h2 className="font-semibold">{contest.title}</h2>
+                {contest.game_type && contest.game_type !== "trivia" && <p className="text-sm font-medium">Game: {contest.game_name}</p>}
                 <p className="text-sm">{contest.description}</p>
                 <p className="text-sm">Starts {contest.starts_at_lagos} Africa/Lagos</p>
                 <p className="text-sm">{contest.entered_count} entered</p>

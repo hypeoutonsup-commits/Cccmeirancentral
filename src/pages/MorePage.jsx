@@ -9,7 +9,7 @@ export default function MorePage() {
   const { isAdmin, user } = useAuth();
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-2 px-4 pb-8">
-      <Link to="/bible" className="card block min-h-11 p-4 font-semibold">Bible</Link>
+      <Link to="/devotion" className="card block min-h-11 p-4 font-semibold">Devotion</Link>
       <InstallButton />
       <Link to="/game" className="card block min-h-11 p-4">Game</Link>
       <Link to="/community?tab=Message" className="card block min-h-11 p-4">Message</Link>
@@ -20,7 +20,6 @@ export default function MorePage() {
       {user && <Link to="/supporters" className="card block min-h-11 p-4">Supporters</Link>}
       <OfflineContent />
       <Link to="/settings" className="card block min-h-11 p-4">Settings</Link>
-      <Link to="/daily" className="card block min-h-11 p-4">Daily Commit</Link>
       <Link to="/hall-of-fame" className="card block min-h-11 p-4">Hall of Fame</Link>
       <Link to="/become-a-sponsor" className="card block min-h-11 p-4">Become a sponsor</Link>
       <Link to="/contact" className="card block min-h-11 p-4">Contact Us</Link>

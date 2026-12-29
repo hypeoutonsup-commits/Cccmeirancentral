@@ -68,6 +68,7 @@ function migrate(database) {
   applyMigration(database, "020_part7", "020_part7.sql");
   applyMigration(database, "021_bible_explain", "021_bible_explain.sql");
   applyMigration(database, "022_explain_quota", "022_explain_quota.sql");
+  applyMigration(database, "023_game_engine", "023_game_engine.sql");
   prepareExplanations(database);
 }
 

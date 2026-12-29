@@ -7,6 +7,8 @@ import { BIBLE_QUESTIONS } from "./seed-bible-questions.js";
 import { publicAppUrl } from "./public-url.js";
 import { importBreakdown, parseMultipart, parseQuestionFile, readRaw } from "./question-import.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
+import { DEFAULT_GAME_TYPE, gameType } from "./game-registry.js";
+import { isGameLive, liveCount } from "./game-items.js";
 import { buildGamePack, poolSummary, studyContent, syncOfflineGame } from "./offline-game.js";
 
 const TOPICS = new Set(["bible", "ccc_hymns", "ccc_constitution", "ccc_history", "order_of_service"]);
@@ -339,12 +341,12 @@ function flagGame(userId, sessionId, reason, detail) {
     .run(crypto.randomUUID(), userId || null, sessionId || null, reason, String(detail || "").slice(0, 300), nowIso());
 }
 
-function rateLimit(key) {
+function rateLimit(key, max = 40) {
   const now = Date.now();
   const recent = (attemptLog.get(key) || []).filter((at) => now - at < 60_000);
   recent.push(now);
   attemptLog.set(key, recent);
-  if (recent.length > 40) {
+  if (recent.length > max) {
     const error = new Error("Too many attempts. Please wait.");
     error.status = 429;
     throw error;
@@ -634,6 +636,8 @@ function publicContest(contest, user) {
     play_open: Boolean(start) && now >= start && now < entryEnds && contest.status !== "ended",
     ended: contest.status === "ended",
     my_status: mine?.status || null,
+    game_type: contest.game_type || DEFAULT_GAME_TYPE,
+    game_name: gameType(contest.game_type || DEFAULT_GAME_TYPE)?.name || "Trivia",
     server_now: nowIso(),
   };
 }
@@ -685,6 +689,7 @@ export function maybeEndContest(contestId) {
   if (playing && idle) {
     db.prepare("UPDATE contest_entries SET status = 'finished', finished_at = ? WHERE contest_id = ? AND status = 'playing'").run(nowIso(), contestId);
     db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+    db.prepare("UPDATE game_engine_sessions SET status = 'finished', current_item_id = NULL, item_token = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
   }
   const stillPlaying = db.prepare("SELECT COUNT(*) AS count FROM contest_entries WHERE contest_id = ? AND status = 'playing'").get(contestId).count;
   if (stillPlaying) return;
@@ -698,6 +703,7 @@ export function forceEndContest(contestId) {
   db.prepare("UPDATE contest_entries SET status = 'forfeited', finished_at = ? WHERE contest_id = ? AND status = 'entered'").run(nowIso(), contestId);
   db.prepare("UPDATE contest_entries SET status = 'finished', finished_at = ? WHERE contest_id = ? AND status = 'playing'").run(nowIso(), contestId);
   db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+  db.prepare("UPDATE game_engine_sessions SET status = 'finished', current_item_id = NULL, item_token = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
   db.prepare("UPDATE contests SET status = 'ended', ended_at = ? WHERE id = ?").run(nowIso(), contestId);
   writeHall(contestId);
 }
@@ -940,6 +946,21 @@ function isEnglish(value) {
   return /^[\t\n\r\x20-\x7E\u00A0-\u024F\u2010-\u2027\u2030-\u205E]*$/.test(String(value || ""));
 }
 
+function contestTypeError(type, before, id) {
+  if (!type) return [400, "Choose a game type from the list"];
+  if (!type.flags.contest_eligible) return [400, `${type.name} cannot be used for contests`];
+  if (before === type.key) return null;
+  if (before && getDb().prepare("SELECT 1 FROM contest_entries WHERE contest_id = ? AND started_at IS NOT NULL").get(id)) {
+    return [409, "The game type cannot change after members have started this contest"];
+  }
+  if (type.engine && !isGameLive(type)) return [400, `Enable ${type.name} and import items for it first`];
+  if (type.engine && !liveCount(type.key, "server")) return [400, `Import more ${type.name} items. Contests need items kept on the server.`];
+  return null;
+}
+
+/** Shared with the engine that runs the other games. */
+export const engineHooks = { json, readBody, importLimit, audit, optionalUser, requireUser, rateLimit, flagGame, practiceSponsor, publicContest, maybeEndContest, tickContests };
+
 export async function handleGame(req, res) {
   const url = new URL(req.url, "http://127.0.0.1");
   const path = url.pathname;
@@ -1127,6 +1148,10 @@ export async function handleGame(req, res) {
         json(res, 409, { error: "This contest is not open for play" });
         return true;
       }
+      if ((contest.game_type || DEFAULT_GAME_TYPE) !== DEFAULT_GAME_TYPE) {
+        json(res, 409, { error: "Please refresh the app to play this contest" });
+        return true;
+      }
       let entry = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
       if (!entry) {
         if (contest.max_participants && view.entered_count >= contest.max_participants) {
@@ -1266,6 +1291,13 @@ export async function handleGame(req, res) {
       return true;
     }
     const max = body.max_participants === "" || body.max_participants == null ? null : Number(body.max_participants);
+    const before = body.id ? getDb().prepare("SELECT game_type FROM contests WHERE id = ?").get(body.id)?.game_type : null;
+    const chosenType = gameType(body.game_type === undefined || body.game_type === "" ? before || DEFAULT_GAME_TYPE : body.game_type);
+    const typeError = contestTypeError(chosenType, before, id);
+    if (typeError) {
+      json(res, typeError[0], { error: typeError[1] });
+      return true;
+    }
     if (body.id) {
       getDb()
         .prepare(
@@ -1273,6 +1305,7 @@ export async function handleGame(req, res) {
            WHERE id = ?`
         )
         .run(title, String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, override ? 1 : 0, override?.bible ?? null, override?.constitution ?? null, override?.hymns ?? null, override?.order_of_service ?? null, id);
+      if (before && before !== chosenType.key) getDb().prepare("UPDATE contests SET game_type = ? WHERE id = ?").run(chosenType.key, id);
       audit(user.id, "edit_contest", id);
     } else {
       getDb()
@@ -1281,6 +1314,7 @@ export async function handleGame(req, res) {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(id, title, nowIso(), String(body.description || ""), starts.toISOString(), max, body.prize_first || "", body.prize_second || "", body.prize_third || "", body.status || "scheduled", mix, override ? 1 : 0, override?.bible ?? null, override?.constitution ?? null, override?.hymns ?? null, override?.order_of_service ?? null);
+      if (chosenType.engine) getDb().prepare("UPDATE contests SET game_type = ? WHERE id = ?").run(chosenType.key, id);
       audit(user.id, "create_contest", id);
       notifyContest(getDb().prepare("SELECT * FROM contests WHERE id = ?").get(id), "new");
     }

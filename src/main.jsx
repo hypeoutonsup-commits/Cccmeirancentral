@@ -5,10 +5,12 @@ import './index.css'
 import { startPwa } from './offline/pwa.js'
 import { startConnectivity } from './offline/state.js'
 import { startGameSync } from './offline/game.js'
+import { startEngineSync } from './offline/engine.js'
 
 startPwa()
 startConnectivity()
 startGameSync()
+startEngineSync()
 
 class AppErrorBoundary extends React.Component {
   constructor(props) {

@@ -7,6 +7,7 @@ import { getDb, withTransaction } from "./db.js";
 import { isPremium } from "./part2.js";
 import { calendarDate, nextStreak } from "./calendar.js";
 import { questionPool } from "./question-pool.js";
+import { enginePackGames } from "./game-items.js";
 import { STUDY_BIBLE_REFS } from "./study-bible-refs.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -261,6 +262,7 @@ export function buildGamePack(user, mix) {
     version: 1,
     generated_at: new Date().toISOString(),
     ...content,
+    games: enginePackGames(user),
     settings: gameSettings(mix),
     membership: user
       ? { premium: isPremium(user), premium_until: user.premium_until || null }

@@ -4,7 +4,8 @@ import { Home, Users, Globe, Heart, MoreHorizontal, Bell } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import HomePage from "./pages/HomePage";
 import CommunityPage from "./pages/CommunityPage";
-import GamePage from "./pages/GamePage";
+import GameHubPage from "./pages/GameHubPage";
+import DevotionPage from "./pages/DevotionPage";
 import DonatePage from "./pages/DonatePage";
 import MorePage from "./pages/MorePage";
 import ContactPage from "./pages/ContactPage";
@@ -130,7 +131,7 @@ function Shell() {
     await api("/api/notifications/read", { method: "POST", body: { id: item.id }, retry: false }).catch(() => {});
     loadNotes();
     if (item.post_id) navigate(`/post/${item.post_id}`);
-    else if (item.type === "contest") navigate("/game");
+    else if (item.type === "contest") navigate("/game?tab=contests");
     else if (item.type === "constitution") navigate("/worldwide/constitution");
     else if (item.type === "prayer") navigate("/profile");
     else if (item.type === "payment") navigate("/profile");
@@ -208,7 +209,8 @@ function Shell() {
             <Route path="/announcement/:id" element={<AnnouncementPage />} />
             <Route path="/event/:id" element={<EventPage />} />
             <Route path="/news" element={<NewsPage />} />
-            <Route path="/game" element={<GamePage />} />
+            <Route path="/game" element={<GameHubPage />} />
+            <Route path="/devotion" element={<DevotionPage />} />
             <Route path="/donate" element={<DonatePage />} />
             <Route path="/more" element={<MorePage />} />
             <Route path="/contact" element={<ContactPage />} />
