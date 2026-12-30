@@ -738,11 +738,11 @@ function notifyContest(contest, kind) {
   const members = getDb().prepare("SELECT * FROM users WHERE deleted_at IS NULL").all();
   const text =
     kind === "start"
-      ? `${contest.title} has started, join now`
-      : `New contest: ${contest.title} starts ${lagosLabel(contest.starts_at)}`;
+      ? `${contest.title} has started. Join the Hallelujah Cup now`
+      : `New Hallelujah Cup: ${contest.title} starts ${lagosLabel(contest.starts_at)}`;
   for (const member of members) {
     notify(member.id, "contest", text);
-    sendContestEmail(member, kind === "start" ? "Contest starting" : "New contest", text).catch(() => {});
+    sendContestEmail(member, kind === "start" ? "Hallelujah Cup starting" : "New Hallelujah Cup", text).catch(() => {});
   }
 }
 
@@ -985,7 +985,7 @@ export async function handleGame(req, res) {
     const token = url.searchParams.get("token") || "";
     if (token) getDb().prepare("UPDATE users SET email_contests = 0 WHERE contest_unsub_token = ?").run(token);
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    res.end("<!doctype html><html><body><h1>Contest emails are off</h1><p>You will not receive contest emails.</p></body></html>");
+    res.end("<!doctype html><html><body><h1>Hallelujah Cup emails are off</h1><p>You will not receive Hallelujah Cup emails.</p></body></html>");
     return true;
   }
 
@@ -1100,7 +1100,7 @@ export async function handleGame(req, res) {
     tickContests();
     const contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(body.contest_id);
     if (!contest) {
-      json(res, 404, { error: "Contest not found" });
+      json(res, 404, { error: "This Hallelujah Cup round is not available." });
       return true;
     }
     const view = publicContest(contest, user);
@@ -1114,7 +1114,7 @@ export async function handleGame(req, res) {
       return true;
     }
     if (contest.max_participants && view.entered_count >= contest.max_participants) {
-      json(res, 409, { error: "This contest is full" });
+      json(res, 409, { error: "This Hallelujah Cup round is full" });
       return true;
     }
     const now = nowIso();
@@ -1143,22 +1143,22 @@ export async function handleGame(req, res) {
       tickContests();
       contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(body.contest_id);
       if (!contest) {
-        json(res, 404, { error: "Contest not found" });
+        json(res, 404, { error: "This Hallelujah Cup round is not available." });
         return true;
       }
       const view = publicContest(contest, user);
       if (!view.play_open) {
-        json(res, 409, { error: "This contest is not open for play" });
+        json(res, 409, { error: "This Hallelujah Cup round is not open for play" });
         return true;
       }
       if ((contest.game_type || DEFAULT_GAME_TYPE) !== DEFAULT_GAME_TYPE) {
-        json(res, 409, { error: "Please refresh the app to play this contest" });
+        json(res, 409, { error: "Please refresh the app to play this Hallelujah Cup round" });
         return true;
       }
       let entry = getDb().prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
       if (!entry) {
         if (contest.max_participants && view.entered_count >= contest.max_participants) {
-          json(res, 409, { error: "This contest is full" });
+          json(res, 409, { error: "This Hallelujah Cup round is full" });
           return true;
         }
         const now = nowIso();
@@ -1179,7 +1179,7 @@ export async function handleGame(req, res) {
         return true;
       }
       if (entry.started_at || entry.status !== "entered") {
-        json(res, 409, { error: "You already played this contest" });
+        json(res, 409, { error: "You already played this Hallelujah Cup round" });
         return true;
       }
       mode = "contest";

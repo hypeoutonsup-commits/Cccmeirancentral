@@ -41,6 +41,7 @@ import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
 import { discoverySettings } from "./most-loved.js";
+import { publicBrand } from "./brand.js";
 import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { handleBackups } from "./backups-api.js";
@@ -529,6 +530,7 @@ export async function handleApi(req, res) {
         ...flags(),
         public_app_url: publicAppUrl(req),
         android_app_url: discoverySettings().android_app_url || "",
+        ...publicBrand(discoverySettings()),
       });
     }
 
@@ -571,9 +573,19 @@ export async function handleApi(req, res) {
         premium_since: user.premium_since || null,
         terms_accepted: Boolean(user.terms_accepted_at),
         onboarding_completed: Boolean(user.onboarding_completed_at),
+        welcome_tour_seen: Boolean(user.welcome_tour_seen_at),
+        first_name: String(user.display_name || "").trim().split(/\s+/)[0] || "",
         birthday_decor_off: Boolean(user.birthday_decor_off),
         birthday_today: Boolean(user.birthday_share_consent && !user.birthday_decor_off && birthdayMatches(user)),
       });
+    }
+
+    if (method === "POST" && path === "/api/welcome-tour") {
+      const user = await requireUser(req);
+      if (!user.welcome_tour_seen_at) {
+        getDb().prepare("UPDATE users SET welcome_tour_seen_at = ? WHERE id = ?").run(new Date().toISOString(), user.id);
+      }
+      return json(res, 200, { ok: true, welcome_tour_seen: true });
     }
 
     if (method === "GET" && path === "/daily-commit/status") {

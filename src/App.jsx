@@ -40,6 +40,7 @@ import BecomeSponsorPage from "./pages/BecomeSponsorPage";
 import { DesktopSponsorColumn, SponsorProvider, SponsorStrip, useSponsors } from "./components/SponsorStrip";
 import OfflineStatus from "./components/OfflineStatus";
 import AndroidInstallCard from "./components/AndroidInstallCard";
+import WelcomeTour from "./components/WelcomeTour";
 
 const links = [
   { to: "/", label: "Home", icon: Home },
@@ -262,7 +263,8 @@ function Shell() {
         <DesktopSponsorColumn />
       </div>
 
-      <SponsorStrip />
+      {location.pathname.replace(/\/+$/, "") !== "/admin" && <SponsorStrip />}
+      <WelcomeTour />
       <nav className="bottom-nav" aria-label="Main menu">
         {links.map((link) => (
           <NavLink key={link.to} to={link.to} end={link.to === "/"} className={({ isActive }) => `flex min-h-11 min-w-11 flex-col items-center justify-center px-2 text-xs ${isActive ? "font-medium text-[var(--blue-700)]" : "text-[var(--muted)]"}`}>

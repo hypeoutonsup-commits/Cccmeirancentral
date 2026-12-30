@@ -4,6 +4,7 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import LoginGate from "../components/LoginGate";
 import Avatar from "../components/Avatar";
+import { useBrand } from "../brandClient";
 
 const TABS = [["this", "This week"], ["last", "Last week"], ["month", "This month"], ["history", "Past weeks"]];
 
@@ -14,6 +15,7 @@ function announce(text) {
 
 export default function TeamsPage() {
   const { user } = useAuth();
+  const brand = useBrand();
   const [params] = useSearchParams();
   const teamId = params.get("team") || "";
   const [home, setHome] = useState(null);
@@ -49,6 +51,7 @@ export default function TeamsPage() {
   return (
     <div className="space-y-5 px-4 pb-8">
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">Teams</h1>
+      <p>Play together each week, and cheer one another on in the {brand.cup_name}.</p>
       <p id="team-live" className="sr-only" role="status" aria-live="polite">{note}</p>
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       {!user && <LoginGate />}

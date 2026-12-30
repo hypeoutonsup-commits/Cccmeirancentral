@@ -24,10 +24,11 @@ function LessonQuiz({ base, quiz, onFinished, onNext, onReadAgain, onTryAgain, o
   const heading = useRef(null);
   const busy = useRef(false);
   const open = useRef(null);
+  if (!open.current) open.current = new AbortController();
 
   useEffect(() => {
-    const controller = new AbortController();
-    open.current = controller;
+    if (!open.current || open.current.signal.aborted) open.current = new AbortController();
+    const controller = open.current;
     return () => controller.abort();
   }, []);
 
@@ -186,7 +187,7 @@ function Lessons({ course }) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
+    <div className="reading-page space-y-3 px-4 pb-8">
       <Link to="/worldwide" className="btn-secondary">Back</Link>
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
       <p>Streak {data.streak}. Longest streak {data.longest_streak}.</p>

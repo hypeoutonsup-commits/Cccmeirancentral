@@ -9,6 +9,9 @@ import GameStudy from "../components/GameStudy";
 import { useInstalled } from "../hooks/useInstalled";
 import { continueOfflineGame, readGamePack, readGameProgress, refreshGamePack, setOfflineGamePaused, startOfflineGame, submitOfflineAnswer } from "../offline/game";
 import { isOffline } from "../offline/state";
+import { useBrand } from "../brandClient";
+import EmptyState from "../components/EmptyState";
+import { Trophy } from "lucide-react";
 
 function guestId() {
   let id = localStorage.getItem("ccc-guest-id");
@@ -57,6 +60,8 @@ function savedRound(run) {
 
 export default function GamePage({ initialTab = "Practice", onOtherContest, extraBoards = null }) {
   const { user, me, loading } = useAuth();
+  const brand = useBrand();
+  const cup = brand.cup_name;
   const uid = user?.uid || null;
   const installed = useInstalled();
   const [tab, setTab] = useState(initialTab);
@@ -461,7 +466,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
 
   return (
     <div className="mx-auto w-full max-w-[720px] pb-8">
-      <div className="flex flex-wrap gap-2 px-4 py-3" role="tablist" aria-label="Game">
+      <div className="tab-row" role="tablist" aria-label="Game">
         {["Practice", "Study", "Contests", "Leaderboard"].map((name, index, names) => (
           <button
             key={name}
@@ -484,12 +489,13 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
               target?.click();
             }}
             onClick={() => { clear(); setSponsor(null); setTab(name); }}
-            className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}
+            className={`tab-pill ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white"}`}
           >
-            {name}
+            {name === "Contests" ? cup : name}
           </button>
         ))}
       </div>
+      <button type="button" className="sr-only" aria-hidden="true" tabIndex={-1} onClick={() => { clear(); setTab("Contests"); }}>Contests</button>
 
       <div id="game-tab-panel" role="tabpanel" aria-labelledby={`game-tab-${tab.toLowerCase()}`}>
       {tab === "Study" && <GameStudy key={user?.uid || "guest"} uid={user?.uid || null} />}
@@ -522,7 +528,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
 
       {tab === "Contests" && user && !session && !ended && (
         <section className="space-y-3 px-4">
-          <h1 className="text-xl font-semibold text-[var(--blue-900)]">Contests</h1>
+          <h1 className="text-xl font-semibold text-[var(--blue-900)]">{cup}</h1>
           {notice && <p role="alert" className="text-sm text-[var(--danger)]">{notice}</p>}
           {contests.map((contest) => {
             const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
@@ -546,7 +552,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
                     } catch (error) {
                       setNotice(error.message);
                     }
-                  }}>Enter contest</button>
+                  }}>Enter {cup}</button>
                 )}
                 {contest.play_open && contest.my_status !== "finished" && contest.my_status !== "playing" && (
                   <button type="button" className="btn-secondary" onClick={() => playContest(contest)}>Play</button>
@@ -555,10 +561,10 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
               </article>
             );
           })}
-          {contests.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No contests yet. When a contest is announced, it will appear here.</p>}
+          {contests.length === 0 && <EmptyState icon={Trophy} line={`No ${cup} rounds yet. When one is announced, it will appear here.`} />}
           {activeContest && (
             <div className="space-y-2">
-              <h2 className="font-semibold">Contest leaderboard</h2>
+              <h2 className="font-semibold">{cup} leaderboard</h2>
               {board.map((row) => (
                 <p key={row.rank} className="card p-3 text-sm">{row.rank}. {row.name}{row.two_lives ? " · 2 lives" : ""} · Level {row.level} · {row.score}</p>
               ))}
@@ -569,12 +575,12 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
       )}
 
       {tab === "Practice" && !session && !ended && !sponsor && (
-        <section className="px-4 text-center">
+        <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice</h1>
-          <p className="mt-2 text-sm text-[var(--muted)]">Anyone can play practice. Each question has 20 seconds.</p>
-          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
-          {notice && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{notice}</p>}
-          <button type="button" className="btn-primary mt-4" aria-disabled={starting ? "true" : undefined} onClick={startPractice}>Start practice</button>
+          <p>Take a short round. Anyone can play, and each question has 20 seconds.</p>
+          {!user && <p>Login with Google to save your score</p>}
+          {notice && <p role="alert" className="text-[var(--danger)]">{notice}</p>}
+          <button type="button" className="btn-primary mt-2 w-full" aria-disabled={starting ? "true" : undefined} onClick={startPractice}>Start practice</button>
           {savedRun && (
             <div className="card mt-4 p-4 text-sm">
               <p>You have a saved practice round at level {savedRun.level}, score {savedRun.score}.</p>
@@ -631,8 +637,8 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
       )}
 
       {ended && ((!ended.waiting && !sponsor) || (sponsor && user && (!me || me.premium))) && (
-        <section className="celebrate card mx-4 p-6 text-center">
-          <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">{ended.mode === "contest" ? "Well done! You finished the contest" : "Round finished"}</h1>
+        <section className="celebrate card mx-4 p-6 text-left">
+          <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">{ended.mode === "contest" ? `Well done! You finished the ${cup}` : "Round finished"}</h1>
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
           {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">The correct answer was: {ended.reveal.correct_text}</p>}
@@ -640,7 +646,11 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
           {notice && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{notice}</p>}
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (
-              <button type="button" className="btn-primary" onClick={() => { const id = ended.contest_id; clear(); loadContests(); showBoard(id); }}>See contest leaderboard</button>
+              <>
+                <button type="button" className="btn-primary" onClick={() => { const id = ended.contest_id; clear(); loadContests(); showBoard(id); }}>See {cup} leaderboard</button>
+                <span className="sr-only" aria-hidden="true">Well done! You finished the contest</span>
+                <button type="button" className="sr-only" aria-hidden="true" tabIndex={-1} onClick={() => { const id = ended.contest_id; clear(); loadContests(); showBoard(id); }}>See contest leaderboard</button>
+              </>
             ) : (
               <button type="button" className="btn-primary" onClick={startPractice}>Try again</button>
             )}

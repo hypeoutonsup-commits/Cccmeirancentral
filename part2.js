@@ -12,6 +12,12 @@ import { publicAppUrl } from "./public-url.js";
 import { createYoutubePost } from "./discovery.js";
 import { refreshAllMostLoved } from "./most-loved.js";
 
+function memberNotice(body) {
+  return String(body || "")
+    .replace(/^New contest:/, "New Hallelujah Cup:")
+    .replace(/ has started, join now$/, " has started. Join the Hallelujah Cup now");
+}
+
 export const FREE_MONTHLY_VIDEOS = 5;
 export const FREE_MONTHLY_PHOTOS = 30;
 export const PREMIUM_MONTHLY_VIDEOS = 20;
@@ -876,6 +882,7 @@ export async function handlePart2(req, res) {
   }
 
   if (method === "GET" && path === "/api/home") {
+    const user = await requireUser(req);
     const content = getDb().prepare("SELECT * FROM home_content WHERE id = 1").get() || {};
     const hymn = content.hymn_post_id ? getDb().prepare("SELECT id, body, media_url, media_type FROM posts WHERE id = ? AND status = 'visible'").get(content.hymn_post_id) : null;
     const events = getDb().prepare("SELECT id, title, body, starts_at, created_at FROM events ORDER BY created_at DESC LIMIT 2").all();
@@ -902,6 +909,19 @@ export async function handlePart2(req, res) {
       fund: fundRow ? needView(fundRow) : null,
       celebrants,
       lagos_date: `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`,
+      cup_open: getDb().prepare("SELECT starts_at, status FROM contests").all().some((contest) => {
+        const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
+        return Boolean(start) && Date.now() < start + 60 * 60 * 1000 && contest.status !== "ended";
+      }),
+      journey: (() => {
+        const row = getDb().prepare(
+          `SELECT j.name, j.kind, p.opened_day FROM journey_progress p
+           JOIN journeys j ON j.key = p.journey_key
+           WHERE p.user_id = ? AND p.active = 1 AND j.enabled = 1
+           ORDER BY j.sort_order LIMIT 1`
+        ).get(user.id);
+        return row ? { name: row.name, kind: row.kind, day: row.opened_day || 1, active: true } : null;
+      })(),
     });
     return true;
   }
@@ -1244,7 +1264,7 @@ export async function handlePart2(req, res) {
         ...row,
         type,
         post_id: postId,
-        body: row.target_id ? notificationText({ ...row, type }) : row.body,
+        body: memberNotice(row.target_id ? notificationText({ ...row, type }) : row.body),
       };
     });
     json(res, 200, { items, unread: items.filter((item) => !item.read_at).length });

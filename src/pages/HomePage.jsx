@@ -8,12 +8,8 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import useLivePoll from "../hooks/useLivePoll";
 import { PremiumHome } from "../components/Premium";
-
-function greetingFor(name) {
-  const hour = new Date().getHours();
-  const hello = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-  return name ? `${hello}, ${name}` : hello;
-}
+import { lagosGreeting, useBrand } from "../brandClient";
+import { BookOpen, CalendarHeart, Gamepad2, HandHeart, Music } from "lucide-react";
 
 function formatCountdown(ms) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -29,8 +25,11 @@ function naira(value) {
 
 export default function HomePage() {
   const { user, me, loading } = useAuth();
+  const brand = useBrand();
   const navigate = useNavigate();
   const [home, setHome] = useState(null);
+  const journey = home?.journey?.active ? home.journey : null;
+  const cupOpen = Boolean(home?.cup_open);
   const [news, setNews] = useState([]);
   const [newsTotal, setNewsTotal] = useState(0);
   const [churchBanner, setChurchBanner] = useState(null);
@@ -112,22 +111,47 @@ export default function HomePage() {
       )}
 
       <section className="card p-4">
-        <p className="text-sm font-medium text-[var(--blue-700)]">{greetingFor(me?.display_name || user?.displayName)}</p>
-        <p className="scripture mt-2 text-sm">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
-        <p className="text-xs text-[var(--blue-700)]">Psalm 122:1</p>
-        <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-sm">{Number(daily?.streak_current) >= 1 ? `${daily.streak_current}-day streak` : "Start your streak today"}</p>
-          <Link to="/daily" className="btn-primary">{daily?.can_commit === false ? formatCountdown(remaining) : "Daily Commit"}</Link>
-        </div>
+        <h1 className="text-xl font-semibold text-[var(--blue-900)]">{lagosGreeting(me?.first_name || me?.display_name || user?.displayName)}</h1>
+        <p className="tagline mt-1">{brand.tagline}</p>
+        <p className="scripture mt-2">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
+        <p className="text-sm text-[var(--blue-700)]">Psalm 122:1</p>
+      </section>
+
+      <section aria-labelledby="today-heading" className="space-y-2">
+          <h2 id="today-heading" className="font-semibold text-[var(--blue-900)]">Today</h2>
+          <div className="today-row">
+            {user && (
+              <Link to="/daily" className="card pressable flex min-h-24 flex-col justify-center gap-1 p-3">
+                <CalendarHeart size={20} aria-hidden="true" className="text-[var(--blue-700)]" />
+                <span className="font-semibold">Daily Commit</span>
+                <span className="text-sm text-[var(--muted)]">{Number(daily?.streak_current) >= 1 ? `${daily.streak_current}-day streak` : "Start your streak today"}</span>
+                {daily?.can_commit === false && <span className="text-sm">{formatCountdown(remaining)}</span>}
+              </Link>
+            )}
+            {home && (
+              <Link to={cupOpen ? "/game?tab=contests" : "/game?tab=practice"} className="card pressable flex min-h-24 flex-col justify-center gap-1 p-3">
+                <Gamepad2 size={20} aria-hidden="true" className="text-[var(--gold-ink)]" />
+                <span className="font-semibold">{cupOpen ? brand.cup_name : "Today's Practice"}</span>
+                <span className="text-sm text-[var(--muted)]">{cupOpen ? "A round is open. Come and play." : "A short Bible game for today."}</span>
+              </Link>
+            )}
+            {journey && (
+              <Link to={journey.kind === "fruit" ? "/devotion/fruit" : "/devotion/prayer"} className="card pressable flex min-h-24 flex-col justify-center gap-1 p-3">
+                <BookOpen size={20} aria-hidden="true" className="text-[var(--blue-700)]" />
+                <span className="font-semibold">{journey.name || "Your journey"}</span>
+                <span className="text-sm text-[var(--muted)]">Day {journey.day || 1}</span>
+              </Link>
+            )}
+          </div>
       </section>
 
       <PremiumHome />
 
       <div className="grid grid-cols-4 gap-2">
-        <Link to="/donate" className="card flex min-h-11 items-center justify-center text-sm text-[var(--blue-700)]">Give</Link>
-        <Link to="/community?tab=Hymns" className="card flex min-h-11 items-center justify-center text-sm text-[var(--blue-700)]">Hymns</Link>
-        <Link to="/game" className="card flex min-h-11 items-center justify-center text-sm text-[var(--blue-700)]">Game</Link>
-        <Link to="/community?tab=Prayer" className="card flex min-h-11 items-center justify-center text-sm text-[var(--blue-700)]">Prayer</Link>
+        <Link to="/donate" className="menu-row card flex-col justify-center p-2 text-center"><HandHeart size={18} aria-hidden="true" />Give</Link>
+        <Link to="/community?tab=Hymns" className="menu-row card flex-col justify-center p-2 text-center"><Music size={18} aria-hidden="true" />Hymns</Link>
+        <Link to="/game" className="menu-row card flex-col justify-center p-2 text-center"><Gamepad2 size={18} aria-hidden="true" />Game</Link>
+        <Link to="/community?tab=Prayer" className="menu-row card flex-col justify-center p-2 text-center"><BookOpen size={18} aria-hidden="true" />Prayer</Link>
       </div>
 
       <div className="flex snap-x gap-3 overflow-x-auto pb-1">

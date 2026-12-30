@@ -269,7 +269,13 @@ export default function AdminJourneys() {
                 <li key={item.key} className="card space-y-2 p-4">
                   <div>
                     <h3 className="font-medium">{item.name}</h3>
-                    <p className="text-sm text-[var(--muted)]">{item.live ? "Visible to members" : "Hidden from members"} · {counts(item)}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <span className="rounded-full bg-[var(--blue-50)] px-3 py-1 text-sm">{item.live ? "Visible to members" : "Hidden from members"}</span>
+                      <span className="rounded-full bg-[var(--blue-50)] px-3 py-1 text-sm">{item.imported} of {item.total_days} days imported</span>
+                      {item.hidden > 0 && <span className="rounded-full bg-[var(--blue-50)] px-3 py-1 text-sm">{item.hidden} hidden</span>}
+                      <span className="rounded-full bg-[var(--blue-50)] px-3 py-1 text-sm">{item.members_started} started</span>
+                      <span className="rounded-full bg-[var(--blue-50)] px-3 py-1 text-sm">{item.members_completed} completed</span>
+                    </div>
                   </div>
                   <button type="button" data-journey={item.key} className="btn-primary" aria-label={`Manage ${item.name}`} onClick={() => { last.current = item.key; setOpen(item.key); }}>Manage and import</button>
                   <button type="button" className="btn-secondary ml-2" aria-label={`Download Excel template for ${item.name}`} onClick={() => run(async () => {

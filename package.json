@@ -11,7 +11,7 @@
     "build": "vite build && node scripts/build-sw.mjs",
     "start": "node server.js",
     "preview": "vite preview",
-    "test": "node --experimental-sqlite --test test/api.test.js test/part2.test.js test/storage.test.js test/play.test.js test/files.test.js test/hymns.test.js test/prayer.test.js test/lesson-quiz.test.js test/continuation-e.test.js test/continuation-f.test.js test/continuation-g.test.js test/continuation-h.test.js test/discovery.test.js test/logo-about-queue.test.js test/manual-payments.test.js test/sponsor-layout.test.js test/part3.test.js test/part5.test.js test/final-offline-reading.test.js test/final-listen.test.js test/final-readings.test.js test/final-game.test.js test/part6.test.js test/part7.test.js test/bible-explain.test.js test/part9.test.js test/part9b.test.js test/part9c.test.js test/part9d.test.js test/part9e.test.js test/part9f.test.js test/part10.test.js"
+    "test": "node --experimental-sqlite --test test/api.test.js test/part2.test.js test/storage.test.js test/play.test.js test/files.test.js test/hymns.test.js test/prayer.test.js test/lesson-quiz.test.js test/continuation-e.test.js test/continuation-f.test.js test/continuation-g.test.js test/continuation-h.test.js test/discovery.test.js test/logo-about-queue.test.js test/manual-payments.test.js test/sponsor-layout.test.js test/part3.test.js test/part5.test.js test/final-offline-reading.test.js test/final-listen.test.js test/final-readings.test.js test/final-game.test.js test/part6.test.js test/part7.test.js test/bible-explain.test.js test/part9.test.js test/part9b.test.js test/part9c.test.js test/part9d.test.js test/part9e.test.js test/part9f.test.js test/part10.test.js test/part11.test.js"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

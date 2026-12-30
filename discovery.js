@@ -10,6 +10,8 @@ import { lessonAccess, syncConstitutionCourse } from "./courses.js";
 import { androidAppUrl } from "./android-link.js";
 import { buildKjvWorkbook, KJV_FILE } from "./kjv-export.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
+import { cleanBrandText, DEFAULT_CUP_NAME, DEFAULT_TAGLINE, DEFAULT_TOUR, publicBrand } from "./brand.js";
+import { appTextExport } from "./copy-export.js";
 import {
   isVideoId,
   sameYoutubeChannel,
@@ -364,6 +366,8 @@ function globalSearch(user, query) {
     }
   }
 
+  const cupName = publicBrand(discoverySettings()).cup_name;
+  const cupRank = searchRank(query, cupName, "Hallelujah Cup contest contests");
   const games = gameTypes().filter((type) => type.flags.practice && (!type.engine || isGameLive(type)))
     .map((type) => ({ id: `game-${type.key}`, title: type.name, excerpt: type.description, link: `/game?play=${type.key}`, rank: searchRank(query, type.name) }))
     .filter((game) => game.rank >= 0);
@@ -375,6 +379,7 @@ function globalSearch(user, query) {
       if (teamRank >= 0) games.push({ id: `team-${team.id}`, title: team.name, excerpt: team.description || "Team", link: `/game?tab=teams&team=${encodeURIComponent(team.id)}`, rank: teamRank });
     }
   }
+  if (cupRank >= 0) games.unshift({ id: "game-cup", title: cupName, excerpt: "Play live rounds and see the champions.", link: "/game?tab=contests", rank: cupRank });
   if (games.length) groups.games = games;
 
   let count = 0;
@@ -393,6 +398,7 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     path === "/api/search" ||
     path === "/api/most-loved" ||
     path === "/api/admin/church-information" ||
+    path === "/api/admin/app-text" ||
     path === "/api/admin/kjv.xlsx" ||
     path === "/api/admin/most-loved" ||
     path.startsWith("/api/members/") ||
@@ -468,18 +474,34 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     return true;
   }
 
+  if (path === "/api/admin/app-text") {
+    if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
+    if (method !== "GET") fail(405, "Use GET");
+    const text = appTextExport(publicBrand(discoverySettings()));
+    res.writeHead(200, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-disposition": 'attachment; filename="ccc-app-text.txt"',
+      "cache-control": "no-store",
+    });
+    res.end(text);
+    return true;
+  }
+
   if (path === "/api/admin/church-information") {
     if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
     if (method === "GET") {
-      const { youtube_channel_url, android_app_url } = discoverySettings();
-      json(res, 200, { youtube_channel_url, android_app_url });
+      const settings = discoverySettings();
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
       return true;
     }
     if (method === "POST") {
       const body = await readBody(req);
       const hasChannel = typeof body?.youtube_channel_url === "string";
       const hasAndroid = typeof body?.android_app_url === "string";
-      if (!hasChannel && !hasAndroid) fail(400, "Enter a YouTube channel or handle link");
+      const hasTagline = typeof body?.tagline === "string";
+      const hasCup = typeof body?.cup_name === "string";
+      const hasTour = Array.isArray(body?.tour);
+      if (!hasChannel && !hasAndroid && !hasTagline && !hasCup && !hasTour) fail(400, "Enter a YouTube channel or handle link");
       const saved = discoverySettings();
       const channel = hasChannel && body.youtube_channel_url.trim() ? youtubeChannelUrl(body.youtube_channel_url.trim()) : "";
       if (hasChannel && body.youtube_channel_url.trim() && !channel) fail(400, "Enter a valid youtube.com channel or handle link");
@@ -493,8 +515,20 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
         db.prepare("UPDATE discovery_settings SET android_app_url = ? WHERE id = 1").run(android);
         if (android !== saved.android_app_url || !hasChannel) audit(user, "edit_android_app_link", android);
       }
-      const { youtube_channel_url, android_app_url } = discoverySettings();
-      json(res, 200, { youtube_channel_url, android_app_url });
+      if (hasTagline || hasCup || hasTour) {
+        const brand = publicBrand({
+          app_tagline: hasTagline ? cleanBrandText(body.tagline, DEFAULT_TAGLINE) : saved.app_tagline,
+          cup_name: hasCup ? cleanBrandText(body.cup_name, DEFAULT_CUP_NAME, 40) : saved.cup_name,
+          tour_card_1: hasTour ? cleanBrandText(body.tour[0], DEFAULT_TOUR[0], 220) : saved.tour_card_1,
+          tour_card_2: hasTour ? cleanBrandText(body.tour[1], DEFAULT_TOUR[1], 220) : saved.tour_card_2,
+          tour_card_3: hasTour ? cleanBrandText(body.tour[2], DEFAULT_TOUR[2], 220) : saved.tour_card_3,
+        });
+        db.prepare("UPDATE discovery_settings SET app_tagline = ?, cup_name = ?, tour_card_1 = ?, tour_card_2 = ?, tour_card_3 = ? WHERE id = 1")
+          .run(brand.tagline, brand.cup_name, brand.tour[0], brand.tour[1], brand.tour[2]);
+        audit(user, "edit_church_brand", brand.cup_name);
+      }
+      const settings = discoverySettings();
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
       return true;
     }
   }

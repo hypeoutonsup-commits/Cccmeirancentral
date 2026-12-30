@@ -357,7 +357,7 @@ function baseRound(db, user, base) {
 function syncRun(db, user, run, now, nowIso, closeRound) {
   if (!run || typeof run !== "object" || Array.isArray(run)) invalid("Invalid offline run");
   if (typeof run.id !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(run.id)) invalid("Invalid offline run id");
-  if ((run.mode !== undefined && run.mode !== "practice") || run.contest_id) invalid("Contests need internet");
+  if ((run.mode !== undefined && run.mode !== "practice") || run.contest_id) invalid("The Hallelujah Cup needs internet");
   if (!Array.isArray(run.answers) || !run.answers.length) invalid("Offline run has no answers");
   if (run.answers.length > MAX_SYNC_LEVELS * 20) invalid("Too many answers in one offline run");
   const offset = run.offset ?? 0;

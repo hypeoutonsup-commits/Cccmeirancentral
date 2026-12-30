@@ -7,6 +7,9 @@ import { androidAppUrl } from "../../android-link.js";
 export function AdminChurchInformation() {
   const [link, setLink] = useState("");
   const [androidLink, setAndroidLink] = useState("");
+  const [tagline, setTagline] = useState("");
+  const [cupName, setCupName] = useState("");
+  const [tour, setTour] = useState(["", "", ""]);
   const [androidError, setAndroidError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -18,6 +21,9 @@ export function AdminChurchInformation() {
       .then((data) => {
         setLink(data.youtube_channel_url || "");
         setAndroidLink(data.android_app_url || "");
+        setTagline(data.tagline || "");
+        setCupName(data.cup_name || "");
+        setTour(Array.isArray(data.tour) ? data.tour : ["", "", ""]);
         setLoaded(true);
       })
       .catch((err) => setError(err.message));
@@ -38,15 +44,43 @@ export function AdminChurchInformation() {
     }
     setBusy(true);
     try {
-      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim() } });
+      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim(), tagline: tagline.trim(), cup_name: cupName.trim(), tour } });
       setLink(data.youtube_channel_url);
       setAndroidLink(data.android_app_url || "");
+      setTagline(data.tagline || "");
+      setCupName(data.cup_name || "");
+      setTour(Array.isArray(data.tour) ? data.tour : tour);
       setMessage("Church information saved");
       window.dispatchEvent(new Event("parish-church-information"));
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const downloadText = async () => {
+    setError("");
+    setMessage("");
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch("/api/admin/app-text", { headers: { authorization: `Bearer ${token}` } });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "The app text could not be downloaded");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const file = document.createElement("a");
+      file.href = url;
+      file.download = "ccc-app-text.txt";
+      document.body.appendChild(file);
+      file.click();
+      file.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage("Download started");
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -111,10 +145,21 @@ export function AdminChurchInformation() {
       </p>
       {androidError && <p role="alert" className="text-sm text-[var(--danger)]">{androidError}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
+      <label htmlFor="church-tagline" className="block text-sm font-medium">Tagline</label>
+      <input id="church-tagline" value={tagline} onChange={(event) => setTagline(event.target.value)} disabled={!loaded} className="min-h-11 w-full rounded-xl border px-3" />
+      <label htmlFor="church-cup-name" className="block text-sm font-medium">Hallelujah Cup name</label>
+      <input id="church-cup-name" value={cupName} onChange={(event) => setCupName(event.target.value)} disabled={!loaded} className="min-h-11 w-full rounded-xl border px-3" />
+      {tour.map((card, index) => (
+        <div key={index}>
+          <label htmlFor={`church-tour-${index}`} className="block text-sm font-medium">Welcome tour card {index + 1}</label>
+          <textarea id={`church-tour-${index}`} value={card} onChange={(event) => setTour((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))} disabled={!loaded} className="mt-1 w-full rounded-xl border p-3" />
+        </div>
+      ))}
       <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
     </form>
     <div className="card space-y-2 p-4">
       <button type="button" className="btn-secondary" onClick={downloadBible}>Download KJV as Excel</button>
+      <button type="button" className="btn-secondary" onClick={downloadText}>Download all app text</button>
     </div>
     </div>
   );

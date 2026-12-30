@@ -7,6 +7,8 @@ import MostLoved from "./MostLoved";
 import YouTubeLinkForm from "./YouTubeLinkForm";
 import { usePlaylist } from "./SharedPlayer";
 import { queueItems } from "../../play-queue.js";
+import EmptyState from "./EmptyState";
+import { MessageCircle } from "lucide-react";
 
 export default function MessagePage() {
   const { can } = useAuth();
@@ -91,7 +93,7 @@ export default function MessagePage() {
       {posts.map((post) => (
         <PostCard key={post.id} post={post} listId="message" onChange={() => load()} />
       ))}
-      {posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No messages yet.</p>}
+      {posts.length === 0 && <EmptyState icon={MessageCircle} line="No messages yet. New messages from the parish will appear here." />}
     </div>
   );
 }

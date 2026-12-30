@@ -13,6 +13,12 @@ export function connectionError() {
   return Object.assign(new Error("This did not go through. Please try again."), { connection: true });
 }
 
+function shownError(message, fallback) {
+  const text = String(message || "").trim();
+  if (!text || text === "Not found" || text === "Request failed") return fallback;
+  return text;
+}
+
 function later(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms)?.unref?.());
 }
@@ -72,7 +78,7 @@ async function send(path, { method, body, signal, timeout, requestId }) {
     recordServerTime(user.uid, response.headers?.get?.("X-Server-Time"), response.headers?.get?.("X-Daily-Anchor"));
   }
   if (!response.ok) {
-    const error = new Error(data.error || "Request failed");
+    const error = new Error(shownError(data.error, "This is not available right now. Please try again."));
     error.status = response.status;
     error.data = data;
     throw error;
@@ -170,7 +176,7 @@ export async function apiImport(path, text, onProgress) {
   }).catch(() => { throw connectionError(); });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    const error = new Error(data.error || "Request failed");
+    const error = new Error(shownError(data.error, "This is not available right now. Please try again."));
     error.status = response.status;
     throw error;
   }
@@ -213,7 +219,7 @@ export async function apiImportFile(path, file, onProgress) {
   const response = await fetch(path, { method: "POST", headers, body }).catch(() => { throw connectionError(); });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    const error = new Error(data.error || "Request failed");
+    const error = new Error(shownError(data.error, "This is not available right now. Please try again."));
     error.status = response.status;
     throw error;
   }

@@ -5,6 +5,7 @@ import { api, timeLabel } from "../apiClient";
 import Avatar from "../components/Avatar";
 import { JourneyBadges } from "../components/JourneyExtras";
 import { PremiumBadge, PremiumEntry, premiumDate } from "../components/Premium";
+import { useBrand } from "../brandClient";
 
 const banners = {
   "blue-900": "bg-[var(--blue-900)]",
@@ -15,6 +16,7 @@ const banners = {
 
 export default function ProfilePage() {
   const { user, logout, me, refreshMe } = useAuth();
+  const brand = useBrand();
   const [profile, setProfile] = useState(null);
   const [replies, setReplies] = useState([]);
   const [pinned, setPinned] = useState(null);
@@ -169,8 +171,8 @@ export default function ProfilePage() {
           <p className="text-sm text-[var(--muted)]">Longest streak: {profile?.constitution_longest ?? 0}</p>
         </div>
         <div className="card p-4">
-          <p className="font-medium">Contest wins</p>
-          <p className="mt-1 text-sm text-[var(--muted)]">{profile?.contest_wins?.length ? profile.contest_wins.map((win) => `${win.place === 1 ? "1st" : win.place === 2 ? "2nd" : "3rd"}`).join(", ") : "No contest wins yet"}</p>
+          <p className="font-medium">{brand.cup_name} wins</p>
+          <p className="mt-1 text-[var(--muted)]">{profile?.contest_wins?.length ? profile.contest_wins.map((win) => `${win.place === 1 ? "1st" : win.place === 2 ? "2nd" : "3rd"}`).join(", ") : `No ${brand.cup_name} wins yet`}</p>
         </div>
         {form && (
           <div className="card space-y-2 p-4">
@@ -201,7 +203,7 @@ export default function ProfilePage() {
             )}
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={form.email_contests !== false} onChange={(e) => setForm({ ...form, email_contests: e.target.checked })} />
-              Email me about contests
+              Email me about the {brand.cup_name}
             </label>
             <button type="button" className="btn-primary" onClick={save}>Save settings</button>
           </div>

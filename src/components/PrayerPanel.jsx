@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { api, timeLabel } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import AmenIcon from "./AmenIcon";
+import EmptyState from "./EmptyState";
+import { Heart } from "lucide-react";
 
 export default function PrayerPanel() {
   const { user, can } = useAuth();
@@ -70,7 +72,7 @@ export default function PrayerPanel() {
 
   return (
     <div className="space-y-3 px-4 pb-8">
-      <div role="tablist" aria-label="Prayer" className="flex gap-2" onKeyDown={onTabKey}>
+      <div role="tablist" aria-label="Prayer" className="tab-row px-0" onKeyDown={onTabKey}>
         {["Public", "Private"].map((name) => (
           <button
             key={name}
@@ -80,7 +82,7 @@ export default function PrayerPanel() {
             aria-selected={tab === name}
             aria-controls={`prayer-panel-${name}`}
             tabIndex={tab === name ? 0 : -1}
-            className={`min-h-11 rounded-full px-4 text-sm ${tab === name ? "bg-[var(--blue-700)] text-white" : "bg-white text-[var(--blue-900)]"}`}
+            className="tab-pill"
             onClick={() => setTab(name)}
           >
             {name}
@@ -140,7 +142,7 @@ export default function PrayerPanel() {
               )}
             </article>
           ))}
-          {prayers.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No prayer requests yet. Be the first to share.</p>}
+          {prayers.length === 0 && <EmptyState icon={Heart} line="No prayer requests yet. Be the first to share." />}
           {can("reports") && hidden.map((prayer) => (
             <article key={prayer.id} className="card space-y-2 p-4">
               <p className="text-sm font-medium">{prayer.author_name}</p>

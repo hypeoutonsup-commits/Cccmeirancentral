@@ -7,6 +7,8 @@ import MostLoved from "./MostLoved";
 import YouTubeLinkForm from "./YouTubeLinkForm";
 import { usePlaylist } from "./SharedPlayer";
 import { queueItems } from "../../play-queue.js";
+import EmptyState from "./EmptyState";
+import { Music } from "lucide-react";
 
 export default function HymnsPage() {
   const { can } = useAuth();
@@ -63,7 +65,7 @@ export default function HymnsPage() {
   };
 
   return (
-    <div className="space-y-3 px-4 pb-24">
+    <div className="reading-page space-y-3 px-4 pb-24">
       <h2 className="font-bold text-[var(--blue-700)]">Hymns</h2>
       <MostLoved place="hymns" />
       {isAdmin && (
@@ -99,7 +101,7 @@ export default function HymnsPage() {
       {posts.map((post) => (
         <PostCard key={post.id} post={post} listId="hymns" onChange={() => load()} />
       ))}
-      {posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No hymns yet.</p>}
+      {posts.length === 0 && <EmptyState icon={Music} line="No hymns yet. When a hymn is shared, you can listen here." />}
     </div>
   );
 }

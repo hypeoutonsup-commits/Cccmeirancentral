@@ -146,21 +146,21 @@ function startContest(user, body) {
   const db = getDb();
   hooks.tickContests();
   const contest = db.prepare("SELECT * FROM contests WHERE id = ?").get(str(body.contest_id));
-  if (!contest) fail(404, "Contest not found");
+  if (!contest) fail(404, "This Hallelujah Cup round is not available.");
   const type = engineGameType(contest.game_type);
-  if (!type?.flags.contest_eligible) fail(409, "This contest cannot be played here");
+  if (!type?.flags.contest_eligible) fail(409, "This Hallelujah Cup round cannot be played here");
   const view = hooks.publicContest(contest, user);
-  if (!view.play_open) fail(409, "This contest is not open for play");
+  if (!view.play_open) fail(409, "This Hallelujah Cup round is not open for play");
   return withTransaction(() => {
     let entry = db.prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
     if (entry?.status === "playing") {
       const opened = db.prepare("SELECT * FROM game_engine_sessions WHERE contest_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1").get(contest.id, user.id);
       if (opened?.status === "playing" && opened.item_token && !opened.last_token && elapsedOf(opened) < 60_000) return withItem(opened);
     }
-    if (entry && (entry.started_at || entry.status !== "entered")) fail(409, "You already played this contest");
+    if (entry && (entry.started_at || entry.status !== "entered")) fail(409, "You already played this Hallelujah Cup round");
     if (!liveCount(type.key, "server")) fail(409, "No questions are available right now. Please try again.");
     if (!entry) {
-      if (contest.max_participants && view.entered_count >= contest.max_participants) fail(409, "This contest is full");
+      if (contest.max_participants && view.entered_count >= contest.max_participants) fail(409, "This Hallelujah Cup round is full");
       const now = nowIso();
       db.prepare("INSERT INTO contest_entries (user_id, contest_id, score, created_at, entered_at, level, lives_used, status) VALUES (?, ?, 0, ?, ?, 1, 0, 'entered')").run(user.id, contest.id, now, now);
     }
@@ -312,7 +312,7 @@ const time = (value, label) => {
 function syncRun(db, user, run, now) {
   if (!run || typeof run !== "object" || Array.isArray(run)) invalid("Invalid offline run");
   if (typeof run.id !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(run.id)) invalid("Invalid offline run id");
-  if ((run.mode !== undefined && run.mode !== "practice") || run.contest_id) invalid("Contests can only be played online");
+  if ((run.mode !== undefined && run.mode !== "practice") || run.contest_id) invalid("The Hallelujah Cup can only be played online");
   const type = engineGameType(run.type);
   if (!type || !type.flags.practice || !type.flags.offline_eligible) invalid("This game is not available for offline practice");
   if (!Array.isArray(run.answers) || !run.answers.length) invalid("Offline run has no answers");

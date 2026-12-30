@@ -8,6 +8,7 @@ import { flags, notify } from "./part2.js";
 import { activatePermissions, requirePermission } from "./permissions.js";
 import { isPublicMediaUrl, putPublicObject, readObjectBytes, storageProvider } from "./storage.js";
 import { CELESTIAL_ABOUT_LINKS, CELESTIAL_ABOUT_URL, CELESTIAL_COURTESY } from "./celestial-about.js";
+import { polishLongText, titleCase } from "./brand.js";
 import { celestialSections, seedCelestialSections } from "./celestial-sections.js";
 import { SAFETY_MESSAGE, inspectUpload } from "./file-safety.js";
 import { answerQuiz, constitutionSummary as courseSummary, courseOverview, lessonDetail, readLesson, startQuiz, syncConstitutionCourse } from "./courses.js";
@@ -289,7 +290,7 @@ export async function seedWorldwide() {
       title: "Order of Service for Naming Ceremony",
       summary: "The naming ceremony order of service, as published by Celestial Church of Christ Worldwide.",
       source_url: "https://celestialchurch.com/document/order-of-service-for-naming-ceremony-in-celestial-church/",
-      body_text: pageText("naming.txt", "Order Of Service For Naming Ceremony In Celestial Church"),
+      body_text: pageText("naming.txt", "Order of Service for Naming Ceremony in Celestial Church"),
       kind: "page",
       sort_order: 3,
       fetch_status: "stored",
@@ -356,7 +357,7 @@ function publicDoc(row) {
     readable: Boolean(row.file_url || row.body_text),
     file_path: row.file_url || row.body_text ? `/api/worldwide/documents/${row.id}` : null,
     download_path: row.file_url ? `/api/worldwide/file/${row.id}` : null,
-    source_credit: "Source: Celestial Church of Christ Worldwide (celestialchurch.com)",
+    source_credit: "Courtesy: celestialchurch.com",
     source_home: SOURCE,
   };
 }
@@ -398,7 +399,7 @@ export async function handleWorldwide(req, res) {
       json(res, 404, { error: "Document not found" });
       return true;
     }
-    json(res, 200, { document: { ...publicDoc(row), body_text: row.body_text || "" } });
+    json(res, 200, { document: { ...publicDoc(row), title: titleCase(row.title), body_text: polishLongText(row.body_text || "") } });
     return true;
   }
 
@@ -486,7 +487,7 @@ export async function handleWorldwide(req, res) {
     json(res, 200, {
       body: facts?.body || "",
       source_url: facts?.source_url || FACTS_URL,
-      source_credit: "Source: Celestial Church of Christ Worldwide (celestialchurch.com)",
+      source_credit: "Courtesy: celestialchurch.com",
     });
     return true;
   }

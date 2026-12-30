@@ -18,6 +18,7 @@ import AdminExplanationJob from "../components/AdminExplanationJob";
 import AdminExplanations, { ExplanationLimitSettings } from "../components/AdminExplanations";
 import AdminDailyReadings from "../components/AdminDailyReadings";
 import { AdminSponsorshipPage } from "./BecomeSponsorPage";
+import { BookOpen, CalendarDays, Gamepad2, Settings, Users, Wallet } from "lucide-react";
 
 const PERMISSIONS = ["events", "announcements", "videos", "hymns", "needs", "contests", "reports", "home_content", "about", "sponsors", "birthdays", "suspend", "prayer", "payments"];
 
@@ -169,7 +170,7 @@ function AdminPanel() {
     can("videos") && ["videos", "Message"],
     can("hymns") && ["hymns", "Hymns"],
     can("needs") && ["needs", "Needs"],
-    can("contests") && ["contests", "Game"],
+    can("contests") && ["contests", "Hallelujah Cup (contests)"],
     can("contests") && ["devotion", "Devotion"],
     can("reports") && ["reports", "Reports"],
     can("suspend") && !isMaster && ["members", "Members"],
@@ -195,12 +196,32 @@ function AdminPanel() {
       {live && <p className="text-sm">{live}</p>}
       {!open && <h1 className="text-2xl font-semibold text-[var(--blue-900)]">Admin Panel</h1>}
       {!open && (
-        <div className="space-y-2">
-          {sections.map(([id, label]) => (
-            <button key={id} type="button" className="admin-section-btn card" aria-expanded={open === id} aria-controls={`section-${id}`} onClick={() => toggle(id)}>
-              {label}
-            </button>
-          ))}
+        <div className="space-y-4">
+          {[
+            ["Content", CalendarDays, ["events", "announcements", "videos", "hymns", "needs"]],
+            ["Members", Users, ["reports", "members", "prayer", "birthdays", "invites"]],
+            ["Money", Wallet, ["payments", "payment-settings", "sponsors"]],
+            ["Game", Gamepad2, ["contests"]],
+            ["Devotion", BookOpen, ["devotion", "home"]],
+            ["System", Settings, ["worldwide", "church-information", "settings", "admins", "audit"]],
+          ].map(([heading, Icon, ids]) => {
+            const items = sections.filter(([id]) => ids.includes(id));
+            if (!items.length) return null;
+            return (
+              <section key={heading} className="space-y-2" aria-labelledby={`admin-group-${heading}`}>
+                <h2 id={`admin-group-${heading}`} className="flex items-center gap-2 font-semibold text-[var(--blue-900)]">
+                  <Icon size={18} aria-hidden="true" />
+                  {heading}
+                </h2>
+                {items.map(([id, label]) => (
+                  <button key={id} type="button" className="admin-section-btn card flex items-center gap-3" aria-expanded={open === id} aria-controls={`section-${id}`} onClick={() => toggle(id)}>
+                    <Icon size={18} aria-hidden="true" className="text-[var(--blue-700)]" />
+                    {label}
+                  </button>
+                ))}
+              </section>
+            );
+          })}
         </div>
       )}
 

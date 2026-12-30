@@ -14,6 +14,8 @@ import SponsorOverlay from "../components/SponsorOverlay";
 import useLivePoll from "../hooks/useLivePoll";
 import { usePlaylist } from "../components/SharedPlayer";
 import { queueItems } from "../../play-queue.js";
+import EmptyState from "../components/EmptyState";
+import { CalendarDays, MessageCircle } from "lucide-react";
 
 export default function CommunityPage() {
   const { user } = useAuth();
@@ -129,19 +131,42 @@ export default function CommunityPage() {
 
   return (
     <div className="mx-auto w-full max-w-[960px]">
-      <div className="flex flex-wrap gap-2 px-4 py-3">
+      <div
+        className="tab-row"
+        role="tablist"
+        aria-label="Community"
+        onKeyDown={(event) => {
+          const tabs = ["Posts", "Events", "Prayer", "Hymns", "Message"];
+          const index = tabs.indexOf(activeTab);
+          let next = null;
+          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+          if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+          if (event.key === "Home") next = 0;
+          if (event.key === "End") next = tabs.length - 1;
+          if (next === null) return;
+          event.preventDefault();
+          setActiveTab(tabs[next]);
+          event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
+        }}
+      >
         {["Posts", "Events", "Prayer", "Hymns", "Message"].map((tab) => (
           <button
             key={tab}
+            id={`community-tab-${tab}`}
             type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            aria-controls={`community-panel-${tab}`}
+            tabIndex={activeTab === tab ? 0 : -1}
             onClick={() => setActiveTab(tab)}
-            className={`min-h-11 whitespace-nowrap rounded-full px-4 text-sm ${activeTab === tab ? "bg-[var(--blue-700)] text-white" : "bg-white text-[var(--blue-900)]"}`}
+            className="tab-pill"
           >
             {tab}
           </button>
         ))}
       </div>
 
+      <div role="tabpanel" id={`community-panel-${activeTab}`} aria-labelledby={`community-tab-${activeTab}`}>
       {activeTab === "Posts" && <MostLoved place="community" className="px-4 pb-3" />}
 
       {activeTab === "Posts" && pending.length > 0 && (
@@ -160,7 +185,7 @@ export default function CommunityPage() {
             {posts.map((post) => (
               <PostCard key={post.id} post={post} onChange={() => loadPosts()} />
             ))}
-            {!loading && posts.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No posts yet.</p>}
+            {!loading && posts.length === 0 && <EmptyState icon={MessageCircle} line="No posts yet. Be the first to share a kind word." />}
             {nextBefore && (
               <button type="button" onClick={() => loadPosts(nextBefore)} className="btn-secondary w-full">
                 Load more
@@ -193,7 +218,7 @@ export default function CommunityPage() {
               <p className="mt-2 text-xs text-[var(--muted)]">{event.starts_at || timeLabel(event.created_at)}</p>
             </Link>
           ))}
-          {events.length === 0 && <p className="card p-6 text-center text-sm text-[var(--muted)]">No events yet. Check back soon.</p>}
+          {events.length === 0 && <EmptyState icon={CalendarDays} line="No events yet. Check back soon for the next gathering." />}
         </div>
       )}
 
@@ -203,6 +228,7 @@ export default function CommunityPage() {
       {activeTab === "Message" && <MessagePage />}
       {user && activeTab === "Posts" && <SponsorOverlay placement="community" />}
       {user && activeTab === "Message" && <SponsorOverlay placement="videos" />}
+      </div>
 
       {showTop && (
         <button type="button" className="back-to-top" aria-label="Back to top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>

@@ -92,7 +92,7 @@ export default function CelestialAboutContent({
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">{title}</h1>
       <p className="text-sm text-[var(--muted)]">Celestial Church of Christ Worldwide</p>
       {share}
-      <article className="card space-y-3 p-4 text-base leading-7 break-words" style={{ overflowWrap: "anywhere" }}>
+      <article className="reading-page card space-y-3 p-4 text-base leading-7 break-words" style={{ overflowWrap: "anywhere" }}>
         {about ? (
           section ? <SectionBody body={about.body} title={title} /> : (
             aboutBlocks(about.body).map((block, index) => {

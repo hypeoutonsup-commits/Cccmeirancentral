@@ -81,7 +81,7 @@ export default function BiblePage() {
             <p role="alert">{error}</p>
             <button type="button" className="btn-secondary mt-3" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
           </div>
-        ) : <p role="status">Loading the Bible…</p>}
+        ) : <div className="skeleton h-40" role="status">Loading the Bible…</div>}
       </div>
     );
   }
@@ -291,7 +291,7 @@ function BibleReader({ bible }) {
     <div className="mx-auto w-full max-w-[720px] space-y-4 px-4 py-4 pb-8" lang="en">
       <div>
         <Link to="/daily" className="inline-flex min-h-11 items-center text-sm">← Daily Commit</Link>
-        <h1 className="text-2xl font-bold">Bible</h1>
+        <h1 className="text-lg font-semibold">Bible</h1>
         <p className="text-sm text-[var(--muted)]">King James Version</p>
       </div>
 
@@ -390,7 +390,7 @@ function BibleReader({ bible }) {
       </section>
 
       <div>
-        <p className="mb-2 text-sm text-[var(--muted)]">
+        <p id="bible-play-help" className="sr-only">
           {view.verse
             ? `Play reads only ${passageLabel}. Choose All Verses to read the whole chapter.`
             : firstVerse
@@ -405,6 +405,8 @@ function BibleReader({ bible }) {
           resumeAllowed={resumeAllowed}
           restartWhilePlaying={false}
           title="Listen to the Bible"
+          playDescribedBy="bible-play-help"
+          warmStatus
         />
         {downloadReady && (
           <button type="button" className="btn-secondary mt-3 min-h-11" onClick={() => downloadExplanations().catch(() => {})}>

@@ -34,7 +34,7 @@ export function useListen({ mode, bible = null, reading = null }) {
 }
 
 /** `resumeAllowed` lets a page limit Resume to the passage it is showing. */
-export default function ListenControls({ controller, state, onPlay, disabled = false, resumeAllowed = true, restartWhilePlaying = true, title = "Listen" }) {
+export default function ListenControls({ controller, state, onPlay, disabled = false, resumeAllowed = true, restartWhilePlaying = true, title = "Listen", playDescribedBy = "", warmStatus = false }) {
   const [voiceWarning, setVoiceWarning] = useState("");
   const id = useId();
 
@@ -76,8 +76,8 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
       <h2 id={`${id}-title`} className="font-semibold">{title}</h2>
       {((state.hasSaved && resumeAllowed) || playing) && (
         <p className="mt-1 text-sm text-[var(--muted)]">
-          {playing ? "Reading: " : "Stopped at: "}
-          {controller.label()}
+          {playing ? "Reading: " : warmStatus ? `You stopped at ${controller.label()}. Continue?` : "Stopped at: "}
+          {!warmStatus || playing ? controller.label() : ""}
         </p>
       )}
       {state.interrupted && (
@@ -93,11 +93,12 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
           {INTERRUPTED_MESSAGE}
         </button>
       )}
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`${title} controls`}>
+      <div className="listen-actions mt-3" role="group" aria-label={`${title} controls`}>
         <button
           type="button"
           className={`btn-primary ${unavailable}`}
           aria-label="Play reading"
+          aria-describedby={playDescribedBy || undefined}
           aria-disabled={playLocked}
           onClick={() => {
             if (playLocked) return;
@@ -117,6 +118,17 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
           Stop
         </button>
       </div>
+      {state.wakeSupported && (
+        <label className="mt-3 flex min-h-11 items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5"
+            checked={state.keepScreenOn}
+            onChange={(event) => controller.setKeepScreenOn(event.target.checked)}
+          />
+          Keep screen on while listening
+        </label>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <label htmlFor={`${id}-speed`} className="text-sm font-medium">Reading speed</label>
         <select
@@ -128,17 +140,6 @@ export default function ListenControls({ controller, state, onPlay, disabled = f
           {[MIN_RATE, 0.9, 1, 1.1, 1.25, MAX_RATE].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
         </select>
       </div>
-      {state.wakeSupported && (
-        <label className="mt-1 flex min-h-11 items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            className="h-5 w-5"
-            checked={state.keepScreenOn}
-            onChange={(event) => controller.setKeepScreenOn(event.target.checked)}
-          />
-          Keep screen on while listening
-        </label>
-      )}
       {warning && <p role="status" className="mt-2 text-sm text-[var(--danger)]">{warning}</p>}
       {state.wakeError && <p role="status" className="mt-2 text-sm text-[var(--muted)]">{state.wakeError}</p>}
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{state.announcement}</p>

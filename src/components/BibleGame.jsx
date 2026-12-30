@@ -12,6 +12,7 @@ import { readGamePack } from "../offline/game";
 import { isOffline } from "../offline/state";
 import { answerSavedGame, canFallBack, keepSavedGame, readEngineProgress, savedGame, startSavedGame } from "../offline/engine";
 import { correctPause, clueState, PRACTICE_SECONDS, scoreFor } from "../offline/engineRules";
+import { useBrand } from "../brandClient";
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -60,6 +61,7 @@ export function BoardList({ leaders, contest = false }) {
 
 export default function BibleGame({ game, contestId = null, autoStart = false, initialView = "practice" }) {
   const { user, me } = useAuth();
+  const cup = useBrand().cup_name;
   const uid = user?.uid || null;
   const installed = useInstalled();
   const type = game.key;
@@ -468,7 +470,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
 
   return (
     <div className="space-y-3 px-4 pb-8">
-      <h1 className="text-xl font-semibold text-[var(--blue-900)]">{contestId ? `${game.name} contest` : game.name}</h1>
+      <h1 className="text-xl font-semibold text-[var(--blue-900)]">{contestId ? `${game.name} ${cup}` : game.name}</h1>
       {!contestId && idle && (
         <div role="group" aria-label={`${game.name} sections`} className="flex flex-wrap gap-2">
           {[["practice", "Practice"], ["leaderboard", "Leaderboard"]].map(([key, label]) => (
@@ -486,16 +488,17 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
         </section>
       )}
       {idle && view === "practice" && (
-        <section className="space-y-3 py-2 text-center">
-          <p className="text-sm text-[var(--muted)]">{game.how_to_play}</p>
-          <p className="text-sm text-[var(--muted)]">
+        <section className="space-y-3 py-2">
+          <p>Take your time and enjoy the round.</p>
+          <p className="text-[var(--muted)]">{game.how_to_play}</p>
+          <p className="text-[var(--muted)]">
             {contestId ? "Each level has 10 items. You get less time as you move up levels." : `Each level has ${game.items_per_level} items, with ${game.timer.practice_seconds} seconds for each.`}
           </p>
           {(!contestId || user) && (
             <>
               {best?.level > 0 && !contestId && <p className="text-sm">Your best: Level {best.level}, score {best.score}</p>}
               {!user && <p className="text-sm">Login with Google to save your score</p>}
-              <button type="button" className="btn-primary" aria-disabled={starting ? "true" : undefined} onClick={start}>
+              <button type="button" className="btn-primary w-full" aria-disabled={starting ? "true" : undefined} onClick={start}>
                 {contestId ? "Play" : hasSaved ? "Resume saved round" : "Start practice"}
               </button>
             </>
@@ -566,8 +569,8 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
         </section>
       )}
       {ended && !(sponsor && adsAllowed) && (
-        <section className="celebrate card p-6 text-center">
-          <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold">{ended.mode === "contest" ? "Well done! You finished the contest" : "Round finished"}</h2>
+        <section className="celebrate card p-6 text-left">
+          <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold">{ended.mode === "contest" ? `Well done! You finished the ${cup}` : "Round finished"}</h2>
           {ended.out_of_items && <p className="mt-2 text-sm">You have played every question available in this game.{ended.reveal?.correct_order && ended.reveal.reference ? ` The last verse was ${ended.reveal.reference}.` : ""}</p>}
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
@@ -576,8 +579,8 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (
               <>
-                <button type="button" className="btn-primary" onClick={() => { setShowBoard(true); loadBoard(); }}>See contest leaderboard</button>
-                <Link to="/game?tab=contests" className="btn-secondary">Back to contests</Link>
+                <button type="button" className="btn-primary" onClick={() => { setShowBoard(true); loadBoard(); }}>See {cup} leaderboard</button>
+                <Link to="/game?tab=contests" className="btn-secondary">Back to {cup}</Link>
               </>
             ) : (
               <>
@@ -590,7 +593,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
       )}
       {showBoard && (
         <section className="space-y-2">
-          <h2 className="font-semibold">Contest leaderboard</h2>
+          <h2 className="font-semibold">{cup} leaderboard</h2>
           <BoardList leaders={leaders} contest />
         </section>
       )}
