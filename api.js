@@ -479,6 +479,7 @@ function newsFeedItems() {
 }
 
 function publicApi(method, path, url) {
+  if (method === "POST" && path === "/api/signup") return true;
   if (method === "GET" && (path === "/api/config" || path === "/api/ping")) return true;
   if (method === "GET" && path === "/.well-known/assetlinks.json") return true;
   if (method === "POST" && path === "/api/paystack/webhook") return true;
