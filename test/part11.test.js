@@ -114,6 +114,17 @@ test("welcome tour is stored once after onboarding", async () => {
   assert.equal(db.prepare("SELECT welcome_tour_seen_at FROM users WHERE id = 'member'").get().welcome_tour_seen_at != null, true);
 });
 
+test("saving the Hallelujah Cup email preference succeeds and the route exists", async () => {
+  const off = await request("POST", "/api/account/contest-email", { token: "member", body: { email_contests: false } });
+  assert.equal(off.status, 200, JSON.stringify(off.data));
+  assert.equal(getDb().prepare("SELECT email_contests FROM users WHERE id = 'member'").get().email_contests, 0);
+  assert.equal((await request("GET", "/api/profile", { token: "member" })).data.email_contests, false);
+
+  const on = await request("POST", "/api/account/contest-email", { token: "member", body: { email_contests: true } });
+  assert.equal(on.status, 200, JSON.stringify(on.data));
+  assert.equal((await request("GET", "/api/profile", { token: "member" })).data.email_contests, true);
+});
+
 test("member screens use Hallelujah Cup, grouped menus, and tidy Bible controls", async () => {
   const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
   for (const file of [

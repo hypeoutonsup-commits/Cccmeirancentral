@@ -24,6 +24,7 @@ export default function ProfilePage() {
   const [form, setForm] = useState(null);
   const [closePrayer, setClosePrayer] = useState(null);
   const [photoMessage, setPhotoMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [lateCode, setLateCode] = useState("");
 
   const load = () => {
@@ -55,13 +56,23 @@ export default function ProfilePage() {
   if (!user) return <div className="p-8 text-center">Please login to view profile</div>;
 
   const save = async () => {
+    setSaveError("");
     try {
       await api("/api/account/profile", { method: "POST", body: form });
-      await api("/api/account/contest-email", { method: "POST", body: { email_contests: form.email_contests !== false } });
-      load();
     } catch (error) {
-      alert(error.message);
+      setSaveError(error.message || "Your profile could not be saved. Please try again.");
+      return;
     }
+    const wanted = form.email_contests !== false;
+    const already = profile?.email_contests !== false;
+    if (wanted !== already) {
+      try {
+        await api("/api/account/contest-email", { method: "POST", body: { email_contests: wanted } });
+      } catch (error) {
+        setSaveError(error.message || "Your profile was saved. The Hallelujah Cup email choice could not be saved. Please try again.");
+      }
+    }
+    load();
   };
 
   const changePhoto = async (event) => {
@@ -205,6 +216,7 @@ export default function ProfilePage() {
               <input type="checkbox" checked={form.email_contests !== false} onChange={(e) => setForm({ ...form, email_contests: e.target.checked })} />
               Email me about the {brand.cup_name}
             </label>
+            {saveError && <p role="alert" className="text-sm text-[var(--danger)]">{saveError}</p>}
             <button type="button" className="btn-primary" onClick={save}>Save settings</button>
           </div>
         )}

@@ -1170,6 +1170,14 @@ export async function handlePart2(req, res) {
     return true;
   }
 
+  if (method === "POST" && path === "/api/account/contest-email") {
+    const user = await requireUser(req);
+    const body = await readJson(req);
+    getDb().prepare("UPDATE users SET email_contests = ? WHERE id = ?").run(body.email_contests ? 1 : 0, user.id);
+    json(res, 200, { ok: true, email_contests: Boolean(body.email_contests) });
+    return true;
+  }
+
   if (method === "POST" && path === "/api/account/welcome") {
     const user = await requireUser(req, { create: true });
     const body = await readJson(req);
