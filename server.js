@@ -4,6 +4,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FIREBASE_AUTH_DOMAIN } from "./src/firebase/domain.js";
+import { handleApi } from "./api.js";
+import { reviewInflatedStreaks } from "./db.js";
+import { seedPart2, startBirthdayScheduler } from "./part2.js";
+import { seedGame, startContestScheduler } from "./game.js";
+import { startJourneyScheduler } from "./journeys.js";
+import { seedWorldwide } from "./worldwide.js";
+import { startExplanationJobs } from "./explanation-jobs.js";
+import { startTeamScheduler } from "./teams.js";
+import { logDatabasePath } from "./db.js";
+import { startBackupScheduler } from "./backups.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, "dist");
@@ -14,6 +24,7 @@ const types = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json",
+  ".webmanifest": "application/manifest+json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -73,7 +84,7 @@ function serveFile(res, filePath) {
       return;
     }
     const ext = path.extname(filePath);
-    const cache = ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable";
+    const cache = ext === ".html" || ext === ".webmanifest" || filePath.endsWith(`${path.sep}sw.js`) ? "no-cache" : "public, max-age=31536000, immutable";
     res.writeHead(200, {
       "content-type": types[ext] || "application/octet-stream",
       "cache-control": cache,
@@ -95,6 +106,18 @@ const server = http.createServer((req, res) => {
   }
   if (pathname.startsWith("/__/auth/") || pathname.startsWith("/__/firebase/")) {
     proxyAuth(req, res);
+    return;
+  }
+  if (
+    pathname.startsWith("/api/") ||
+    pathname === "/daily-commit" ||
+    pathname === "/daily-commit/status" ||
+    pathname === "/daily-commit/offline" ||
+    pathname === "/daily-commit/sync" ||
+    pathname.startsWith("/media/") ||
+    pathname === "/.well-known/assetlinks.json"
+  ) {
+    handleApi(req, res);
     return;
   }
 
@@ -122,4 +145,24 @@ const server = http.createServer((req, res) => {
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`CCC Meiran Central listening on ${port}`);
+  logDatabasePath();
+  startBackupScheduler();
+  seedPart2();
+  seedGame();
+  seedWorldwide().catch((error) => console.error("Worldwide seed failed", error.message));
+  startBirthdayScheduler();
+  startContestScheduler();
+  startJourneyScheduler();
+  startTeamScheduler();
+  startExplanationJobs();
+  const flagged = reviewInflatedStreaks();
+  if (!flagged.length) {
+    console.log("Streak review: no users with streak_current > 1");
+  } else {
+    for (const row of flagged) {
+      console.log(
+        `Streak review: ${row.id} ${row.display_name || "Member"} streak_current=${row.streak_current} streak_longest=${row.streak_longest} total_commits=${row.total_commits}`
+      );
+    }
+  }
 });

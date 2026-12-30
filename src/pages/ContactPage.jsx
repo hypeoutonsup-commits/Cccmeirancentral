@@ -1,27 +1,42 @@
 import React, { useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { api } from "../apiClient";
 
 export default function ContactPage() {
   const { user } = useAuth();
+  const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState("");
+  const [error, setError] = useState("");
 
-  const handleSend = () => {
-    if (!message.trim()) return;
-    console.log("Message to admin:", message, "from", user?.email || "guest");
-    setSent(true);
-    setMessage("");
-    setTimeout(() => setSent(false), 3000);
+  const handleSend = async () => {
+    if (!user || sending || !subject.trim() || !message.trim()) return;
+    setSending(true);
+    setError("");
+    try {
+      const result = await api("/api/contact", { method: "POST", body: { subject: subject.trim(), message: message.trim() } });
+      setSent(result.message || "Message sent successfully!");
+      setSubject("");
+      setMessage("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <div className="max-w-2xl mx-auto p-4">
-      <h1 className="text-xl font-bold text-primary mb-4">Contact Us</h1>
-      <p className="text-sm text-gray-600 mb-4">Send a message to the church. Replies will appear in your Profile.</p>
-      <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write your message..." className="w-full border rounded-lg p-3 text-sm h-32 mb-3" />
-      <button onClick={handleSend} className="bg-primary text-white px-6 py-2 rounded-full text-sm">Send Message</button>
-      {sent && <p className="text-green-600 text-sm mt-2">Message sent successfully!</p>}
-      <p className="text-xs text-gray-400 mt-4">Messages are sent to istobasam23@gmail.com</p>
+    <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
+      <p className="mb-4 text-sm text-[var(--muted)]">Send a message to the church. Replies will appear in your Profile.</p>
+      {!user && <p className="mb-3 text-sm">Please login to send a message.</p>}
+      <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="mb-3 min-h-11 w-full rounded-2xl border px-4 text-sm" />
+      <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write your message..." className="mb-3 h-32 w-full rounded-2xl border p-3 text-sm" />
+      <button type="button" disabled={!user || sending} onClick={handleSend} className="btn-primary">
+        {sending ? "Sending…" : "Send Message"}
+      </button>
+      {sent && <p className="mt-2 text-sm text-[var(--blue-700)]">{sent}</p>}
+      {error && <p className="mt-2 text-sm text-[var(--danger)]">{error}</p>}
     </div>
   );
 }
