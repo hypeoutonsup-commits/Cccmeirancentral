@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
+import { peekReturnPath } from "../signInReturn.js";
 
 export default function RestorePage() {
   const { user, me, loading, logout, refreshMe } = useAuth();
@@ -10,7 +11,7 @@ export default function RestorePage() {
 
   if (loading) return <div className="skeleton mx-4 mt-8 h-40" />;
   if (!user) return <Navigate to="/login" replace />;
-  if (!me?.restore_available) return <Navigate to="/" replace />;
+  if (!me?.restore_available) return <Navigate to={peekReturnPath()} replace />;
 
   const restore = async () => {
     if (busy) return;

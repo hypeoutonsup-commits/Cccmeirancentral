@@ -29,7 +29,7 @@ export default function ContactPage() {
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       <p className="mb-4 text-sm text-[var(--muted)]">Send a message to the church. Replies will appear in your Profile.</p>
-      {!user && <p className="mb-3 text-sm">Please login to send a message.</p>}
+      {!user && <p className="mb-3 text-sm">Continue with Google to send a message.</p>}
       <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="mb-3 min-h-11 w-full rounded-2xl border px-4 text-sm" />
       <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Write your message..." className="mb-3 h-32 w-full rounded-2xl border p-3 text-sm" />
       <button type="button" disabled={!user || sending} onClick={handleSend} className="btn-primary">

@@ -232,7 +232,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
     }
   };
 
-  if (!user) return <p className="card p-4 text-sm">Please login to make a payment.</p>;
+  if (!user) return <p className="card p-4 text-sm">Continue with Google to make a payment.</p>;
 
   return (
     <div className="space-y-3 text-left">

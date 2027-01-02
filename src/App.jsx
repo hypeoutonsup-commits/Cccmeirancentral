@@ -29,6 +29,7 @@ import WelcomePage from "./pages/WelcomePage";
 import RestorePage from "./pages/RestorePage";
 import TimeText from "./components/TimeText";
 import { VerseSheetProvider } from "./components/VerseSheet";
+import { rememberReturnPath } from "./signInReturn.js";
 import { notificationsLabel, unreadBadge } from "./notificationCount.js";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
@@ -122,6 +123,10 @@ function Shell() {
   useEffect(() => {
     loadUnread();
   }, [user, me, location.pathname]);
+
+  useEffect(() => {
+    if (!user) rememberReturnPath(`${location.pathname}${location.search}`);
+  }, [user, location.pathname, location.search]);
 
   useEffect(() => {
     const code = new URLSearchParams(location.search).get("invite");

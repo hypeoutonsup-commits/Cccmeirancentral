@@ -284,9 +284,9 @@ export default function GlobalSearch() {
             </div>
           ) : (
             <div className="space-y-3">
-              <p>Please login to search the parish app.</p>
+              <p>Continue with Google to search the parish app.</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-primary" onClick={() => { close(false); navigate("/login"); }}>Login</button>
+                <button type="button" className="btn-primary" onClick={() => { close(false); navigate("/login"); }}>Continue with Google</button>
                 <button type="button" className="btn-secondary" onClick={() => close(true)}>Close</button>
               </div>
             </div>

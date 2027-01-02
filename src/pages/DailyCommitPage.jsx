@@ -196,7 +196,7 @@ export default function DailyCommitPage() {
             <p className="mt-1 text-xs text-[var(--muted)]">Longest {status?.streak_longest || 0} · Total {status?.total_commits || 0}</p>
           </div>
 
-          {!user && <p className="mb-3 text-center text-sm text-[var(--muted)]">Please login to complete Daily Commit.</p>}
+          {!user && <p className="mb-3 text-center text-sm text-[var(--muted)]">Continue with Google to complete Daily Commit.</p>}
           <button type="button" onClick={markRead} disabled={!user || busy || locked} className="btn-primary mb-3 w-full">
             {locked ? "Completed ✓" : busy ? "Saving…" : "Mark as Read Today"}
           </button>

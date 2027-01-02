@@ -49,7 +49,7 @@ export default function PostPage() {
   };
 
   const reactReply = async (reply, kind) => {
-    if (!user) return alert("Please login");
+    if (!user) return alert("Continue with Google to do that.");
     setReplies((current) =>
       current.map((item) =>
         item.id === reply.id
@@ -128,7 +128,7 @@ export default function PostPage() {
       <Link to="/community" className="block text-center text-sm text-[var(--blue-700)]">Back to Community</Link>
       <div className="reply-dock">
         <div className="card p-3">
-          <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Login to reply"} className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
+          <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Continue with Google to reply"} className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
           <button type="button" disabled={!user || sending} onClick={async () => {
             if (!user) return;
             try {

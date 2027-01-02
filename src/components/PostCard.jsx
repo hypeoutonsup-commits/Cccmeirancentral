@@ -36,7 +36,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   };
 
   const react = async (kind) => {
-    if (!user) return alert("Please login");
+    if (!user) return alert("Continue with Google to do that.");
     const optimistic = {
       ...local,
       loves: Number(local.loves || 0) + (kind === "love" ? (local.loved ? -1 : 1) : 0),
@@ -66,7 +66,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   };
 
   const report = async () => {
-    if (!user) return alert("Please login");
+    if (!user) return alert("Continue with Google to do that.");
     const reason = window.prompt("Why are you reporting this post?");
     if (!reason) return;
     try {

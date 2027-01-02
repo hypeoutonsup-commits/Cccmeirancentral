@@ -578,7 +578,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice</h1>
           <p>Take a short round. Anyone can play, and each question has 20 seconds.</p>
-          {!user && <p>Login with Google to save your score</p>}
+          {!user && <p>Continue with Google to save your score</p>}
           {notice && <p role="alert" className="text-[var(--danger)]">{notice}</p>}
           <button type="button" className="btn-primary mt-2 w-full" aria-disabled={starting ? "true" : undefined} onClick={startPractice}>Start practice</button>
           {savedRun && (
@@ -642,7 +642,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
           {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">The correct answer was: {ended.reveal.correct_text}</p>}
-          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
+          {!user && <p className="mt-2 text-sm">Continue with Google to save your score</p>}
           {notice && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{notice}</p>}
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (

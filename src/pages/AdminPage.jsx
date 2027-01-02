@@ -162,7 +162,7 @@ function AdminPanel() {
   useEffect(() => { load().catch(() => {}); }, [isAdmin, isMaster]);
   useEffect(() => { if (open) headingRef.current?.focus(); }, [open]);
 
-  if (!user) return <div className="p-8 text-center"><h1>Admin Panel</h1><p>Please login to access Admin</p></div>;
+  if (!user) return <div className="p-8 text-center"><h1>Admin Panel</h1><p>Log in or sign up with your Google account to view this page</p></div>;
   if (!isAdmin) return <div className="p-8 text-center"><h1>Admin Panel</h1><p>Admin access only</p></div>;
 
   const sections = [

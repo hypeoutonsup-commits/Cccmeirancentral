@@ -108,7 +108,7 @@ function Explanation({ reference, uid, alwaysShown }) {
 
   const explain = async () => {
     if (!uid) {
-      setMessage("Please login to read explanations.");
+      setMessage("Continue with Google to read explanations.");
       return;
     }
     setBusy(true);
@@ -171,7 +171,7 @@ function Explanation({ reference, uid, alwaysShown }) {
           </div>
         )}
         {message && <p className="mt-2">{message}</p>}
-        {!uid && message && <Link to="/login" className="underline">Login</Link>}
+        {!uid && message && <Link to="/login" className="underline">Continue with Google</Link>}
       </div>
       {result && !reported && (
         reporting ? (

@@ -54,7 +54,7 @@ export default function ProfilePage() {
     load();
   }, [user]);
 
-  if (!user) return <div className="p-8 text-center">Please login to view profile</div>;
+  if (!user) return <div className="p-8 text-center">Log in or sign up with your Google account to view this page</div>;
 
   const save = async () => {
     setSaveError("");

@@ -3,6 +3,7 @@ import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { handleGoogleLogin } from "../firebase/auth";
 import { useBrand } from "../brandClient";
+import { peekReturnPath, rememberReturnPath } from "../signInReturn.js";
 
 export default function LoginPage() {
   const { user, loading, config, authMessage, me } = useAuth();
@@ -12,7 +13,7 @@ export default function LoginPage() {
   if (loading) return <div className="skeleton mx-4 mt-8 h-40" />;
   if (!config?.auth_signup_flow_enabled) return <Navigate to="/" replace />;
   if (user && me?.restore_available) return <Navigate to="/restore" replace />;
-  if (user && me?.onboarding_completed) return <Navigate to="/" replace />;
+  if (user && me?.onboarding_completed) return <Navigate to={peekReturnPath()} replace />;
   if (user && me && !me.needs_signup && !me.onboarding_completed) return <Navigate to="/welcome" replace />;
   if (user && me?.needs_signup) return <Navigate to="/welcome" replace />;
 
@@ -20,6 +21,7 @@ export default function LoginPage() {
     if (busy) return;
     setBusy(true);
     sessionStorage.setItem("ccc-auth-intent", "google");
+    rememberReturnPath();
     try {
       await handleGoogleLogin();
     } finally {

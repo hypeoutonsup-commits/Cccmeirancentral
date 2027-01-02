@@ -4,6 +4,7 @@ import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
 import { squarePhoto, uploadAvatar } from "../avatarPhoto";
+import { takeReturnPath } from "../signInReturn.js";
 
 export default function WelcomePage() {
   const { user, me, config, refreshMe, logout } = useAuth();
@@ -59,7 +60,7 @@ export default function WelcomePage() {
       if (saved.invite_error) setError(saved.invite_error);
       localStorage.removeItem("ccc-invite");
       await refreshMe();
-      navigate("/");
+      navigate(takeReturnPath());
     } catch (err) {
       setError(err.message);
     } finally {
