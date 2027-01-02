@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "./TimeText";
 import { publicShareUrl } from "../publicUrl";
 import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
@@ -100,7 +101,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
             {local.winner_badge && <span className="ml-2 rounded-full px-2 py-0.5 text-xs" style={{ background: local.winner_badge.place === 1 ? "var(--gold)" : local.winner_badge.place === 2 ? "var(--silver)" : "#E7C7A1", color: "var(--blue-900)" }}>{local.winner_badge.label} medal</span>}
             {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
           </p>
-          <p className="text-xs text-[var(--muted)]">{timeLabel(local.created_at)}</p>
+          <TimeText value={local.created_at} />
         </div>
       </button>
       {local.title && <p className="mt-3 font-medium">{local.title}</p>}
@@ -177,7 +178,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
                 <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
               </div>
-              <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
+              <TimeText value={reply.created_at} prefix="Replied" />
               <p className="mt-1 text-sm">{reply.body}</p>
             </article>
           ))}

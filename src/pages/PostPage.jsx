@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "../components/TimeText";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
 import { PremiumBadge } from "../components/Premium";
@@ -90,7 +91,7 @@ export default function PostPage() {
               <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
               <div>
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
-                <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
+                <TimeText value={reply.created_at} prefix="Replied" />
               </div>
             </div>
             <p className="mt-2 text-sm">{reply.body}</p>

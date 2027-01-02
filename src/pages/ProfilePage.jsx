@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "../components/TimeText";
 import Avatar from "../components/Avatar";
 import { JourneyBadges } from "../components/JourneyExtras";
 import { PremiumBadge, PremiumEntry, premiumDate } from "../components/Premium";
@@ -145,9 +146,9 @@ export default function ProfilePage() {
             <article key={request.id} className="space-y-1 border-t border-[var(--blue-100)] pt-2 first:border-0">
               {request.title && <p className="font-medium">{request.title}</p>}
               <p className="text-sm">{request.body}</p>
-              <p className="text-xs text-[var(--muted)]">{request.status} · {timeLabel(request.created_at)}</p>
+              <p className="text-xs text-[var(--muted)]">{request.status} · <TimeText value={request.created_at} /></p>
               {(request.replies || []).map((reply) => (
-                <p key={reply.id} className="text-sm">Reply: {reply.body} · {timeLabel(reply.created_at)}</p>
+                <p key={reply.id} className="text-sm">Reply: {reply.body} · <TimeText value={reply.created_at} prefix="Replied" /></p>
               ))}
               {request.status !== "closed" && (
                 <button type="button" className="btn-secondary" onClick={() => setClosePrayer(request.id)}>Close</button>
@@ -225,7 +226,7 @@ export default function ProfilePage() {
           {replies.length === 0 && <p className="mt-1 text-sm text-[var(--muted)]">No replies yet</p>}
           {replies.map((reply) => (
             <div key={reply.id} className="mt-2 border-t border-[var(--blue-100)] pt-2">
-              <p className="text-xs text-[var(--muted)]">{reply.subject} · {timeLabel(reply.created_at)}</p>
+              <p className="text-xs text-[var(--muted)]">{reply.subject} · <TimeText value={reply.created_at} prefix="Replied" /></p>
               <p className="text-sm">{reply.body}</p>
             </div>
           ))}

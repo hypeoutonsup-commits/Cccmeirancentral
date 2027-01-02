@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUp } from "lucide-react";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText, { DayText } from "../components/TimeText";
 import { useAuth } from "../context/AuthContext";
 import Composer from "../components/Composer";
 import Featured from "../components/Featured";
@@ -215,7 +216,7 @@ export default function CommunityPage() {
             <Link key={event.id} to={`/event/${event.id}`} className="card block p-4">
               <h2 className="font-medium">{event.title}</h2>
               <p className="mt-1 text-sm text-[var(--muted)]">{event.body}</p>
-              <p className="mt-2 text-xs text-[var(--muted)]">{event.starts_at || timeLabel(event.created_at)}</p>
+              <p className="mt-2 text-xs text-[var(--muted)]">{event.starts_at ? <DayText value={event.starts_at} /> : <TimeText value={event.created_at} />}</p>
             </Link>
           ))}
           {events.length === 0 && <EmptyState icon={CalendarDays} line="No events yet. Check back soon for the next gathering." />}

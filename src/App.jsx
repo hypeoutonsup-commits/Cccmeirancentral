@@ -27,6 +27,7 @@ import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
 import RestorePage from "./pages/RestorePage";
+import TimeText from "./components/TimeText";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
@@ -202,6 +203,7 @@ function Shell() {
               <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)}>
                 {item.body}
                 {!item.read_at && <span className="ml-2 text-xs text-[var(--blue-700)]">Unread</span>}
+                <TimeText className="mt-1 block text-xs text-[var(--muted)]" value={item.created_at} />
               </button>
             ))}
           </div>

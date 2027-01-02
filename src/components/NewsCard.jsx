@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { timeLabel } from "../apiClient";
+import TimeText, { DayText } from "./TimeText";
 import AuthMedia from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
 
@@ -43,7 +43,7 @@ export default function NewsCard({ item, listId = "news" }) {
         <img src={`https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`} alt="" className="mt-3 aspect-video w-full rounded-xl object-cover" />
       )}
       <p className="mt-2 text-xs text-[var(--muted)]">
-        {item.kind === "event" && item.event_date ? item.event_date : timeLabel(item.date || item.created_at)}
+        {item.kind === "event" && item.event_date ? <DayText value={item.event_date} /> : <TimeText value={item.date || item.created_at} />}
       </p>
     </article>
   );

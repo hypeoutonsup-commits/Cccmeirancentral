@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "./TimeText";
 import { useAuth } from "../context/AuthContext";
 import { openAuthFile } from "./AuthMedia";
 
@@ -422,7 +423,7 @@ export default function ManualPayment({ type, needs = [], selectedNeed = "", onN
                 <p className="font-medium">{payment.remark} · {formatMoney(payment.amount, payment.currency)} · <span className="capitalize">{payment.status}</span></p>
                 {payment.need_title && <p>{payment.need_title}</p>}
                 <p className="break-words">Paid into: {accountLabel(payment.account)}</p>
-                <p className="text-xs text-[var(--muted)]">{timeLabel(payment.submitted_at)}</p>
+                <TimeText value={payment.submitted_at} prefix="Paid" />
                 {payment.status === "rejected" && <p>Reason: {payment.rejection_reason}</p>}
                 {payment.status === "confirmed" && type === "Premium" && <p>Thank you for supporting our growth.</p>}
                 {payment.receipt && <ReceiptButton payment={payment} />}

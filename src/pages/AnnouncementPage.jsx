@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "../components/TimeText";
 import AuthMedia from "../components/AuthMedia";
 import { MediaBlock } from "../components/SharedPlayer";
 
@@ -23,7 +24,7 @@ export default function AnnouncementPage() {
       <Link to="/" className="inline-flex min-h-11 items-center text-sm">Back to Home</Link>
       <div className="card p-4">
         <h1 className="text-lg font-semibold text-[var(--blue-700)]">{item.title}</h1>
-        <p className="mt-1 text-xs text-[var(--muted)]">{timeLabel(item.created_at)}</p>
+        <TimeText className="mt-1 text-xs text-[var(--muted)]" value={item.created_at} />
         {item.body && <p className="mt-3 whitespace-pre-wrap text-sm">{item.body}</p>}
         {item.media_type === "photo" && item.media_url && <AuthMedia src={item.media_url} alt="" className="mt-3 w-full rounded-xl" />}
         {(item.media_type === "video" || item.media_type === "audio") && item.media_url && (

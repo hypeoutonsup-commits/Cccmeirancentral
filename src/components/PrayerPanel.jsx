@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "./TimeText";
 import { useAuth } from "../context/AuthContext";
 import AmenIcon from "./AmenIcon";
 import EmptyState from "./EmptyState";
@@ -103,7 +104,7 @@ export default function PrayerPanel() {
             <article key={prayer.id} className="card space-y-2 p-4">
               <p className="text-sm font-medium">{prayer.author_name}</p>
               <p className="scripture mt-1 text-sm">{prayer.body}</p>
-              <p className="text-xs text-[var(--muted)]">{timeLabel(prayer.created_at)}</p>
+              <TimeText value={prayer.created_at} />
               <button
                 type="button"
                 className="inline-flex min-h-11 items-center gap-1 px-2"
