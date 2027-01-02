@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
+import { Download, Eye, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
+import { activityLabel, compactCount } from "../compactCount.js";
 import { api } from "../apiClient";
 import TimeText from "./TimeText";
 import { LinkedText } from "./VerseSheet";
@@ -15,7 +16,8 @@ import { MediaBlock } from "./SharedPlayer";
 import YouTubePlayer from "./YouTubePlayer";
 
 export default function PostCard({ post, onChange, listId = "posts", autoPlay = false }) {
-  const { user, isMaster } = useAuth();
+  const { user, isMaster, config } = useAuth();
+  const showCounts = config?.show_activity_counts !== false;
   const isAdmin = isMaster;
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -24,10 +26,33 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   const [replies, setReplies] = useState([]);
   const [replyBody, setReplyBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [amenPeople, setAmenPeople] = useState(null);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const cardRef = useRef(null);
 
   useEffect(() => {
     setLocal(post);
   }, [post]);
+
+  useEffect(() => {
+    if (!user || typeof IntersectionObserver !== "function" || !cardRef.current) return undefined;
+    let timer = 0;
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries.some((entry) => entry.isIntersecting);
+      window.clearTimeout(timer);
+      if (!visible) return;
+      timer = window.setTimeout(() => {
+        api(`/api/posts/${post.id}/view`, { method: "POST", body: {}, retry: false })
+          .then((data) => setLocal((current) => ({ ...current, views: data.views })))
+          .catch(() => {});
+      }, 1000);
+    }, { threshold: 0.5 });
+    observer.observe(cardRef.current);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [post.id, user]);
 
   const loadReplies = async () => {
     const data = await api(`/api/posts/${local.id}`, { action: true });
@@ -92,7 +117,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   };
 
   return (
-    <article className="card p-4">
+    <article ref={cardRef} className="card p-4">
       <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)}>
         <Avatar name={local.author_name} photo={local.author_photo} premium={local.premium} birthday={local.birthday_today} />
         <div>
@@ -123,9 +148,8 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
         <button type="button" aria-label="Love" aria-pressed={Boolean(local.loved)} onClick={() => react("love")} className="inline-flex min-h-11 items-center gap-1 px-2">
           <Heart size={18} className={local.loved ? "fill-[var(--blue-600)]" : ""} /> {local.loves}
         </button>
-        <button type="button" aria-label="Amen" aria-pressed={Boolean(local.liked)} onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
-          <AmenIcon size={18} filled={Boolean(local.liked)} /> Amen {local.likes}
-        </button>
+      </div>
+      <div role="group" className="mt-2 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]" aria-label={activityLabel({ amens: local.likes || 0, comments: local.replies || 0, views: local.views || 0 })}>
         <button
           type="button"
           className="inline-flex min-h-11 items-center gap-1 px-2"
@@ -136,11 +160,47 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
             if (next) await loadReplies().catch((error) => alert(error.message));
           }}
         >
-          <MessageCircle size={18} /> Reply {local.replies}
+          <span className="sr-only">Reply</span>
+          <MessageCircle size={18} aria-hidden="true" /> Comments{showCounts ? ` ${compactCount(local.replies)}` : ""}
         </button>
+        <button type="button" aria-label="Amen" aria-pressed={Boolean(local.liked)} onClick={() => react("like")} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <AmenIcon size={18} filled={Boolean(local.liked)} />
+        </button>
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center px-2"
+          aria-label={`${local.likes || 0} people said Amen`}
+          onClick={async () => {
+            const data = await api(`/api/posts/${local.id}/amens`).catch(() => ({ people: [] }));
+            setAmenPeople(data.people || []);
+          }}
+        >
+          {showCounts ? compactCount(local.likes) : "Amen"}
+        </button>
+        <span className="inline-flex min-h-11 items-center gap-1 px-2">
+          <Eye size={18} aria-hidden="true" />
+          {showCounts ? compactCount(local.views) : "Views"}
+        </span>
         <button type="button" onClick={share} className="inline-flex min-h-11 items-center gap-1 px-2">
-          <Share2 size={18} /> Share
+          <Share2 size={18} aria-hidden="true" /> Share
         </button>
+        {user?.uid === local.author_id && (
+          <button type="button" className="inline-flex min-h-11 items-center px-2" onClick={() => setActivityOpen((open) => !open)}>
+            Post activity
+          </button>
+        )}
+      </div>
+      {amenPeople && (
+        <div className="mt-2 rounded-xl bg-[var(--blue-50)] p-3" role="dialog" aria-label="People who said Amen">
+          {amenPeople.length === 0 && <p className="text-sm">No Amens yet.</p>}
+          <ul className="space-y-1 text-sm">{amenPeople.map((name) => <li key={name}>{name}</li>)}</ul>
+          <button type="button" className="btn-secondary mt-2" onClick={() => setAmenPeople(null)}>Close</button>
+        </div>
+      )}
+      {activityOpen && (
+        <p className="mt-2 text-sm">{activityLabel({ amens: local.likes || 0, comments: local.replies || 0, views: local.views || 0 })}</p>
+      )}
+      <div className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
         {local.can_download && user && (
           <button type="button" aria-label="Download" onClick={() => downloadMedia(local.id).catch((error) => alert(error.message))} className="inline-flex min-h-11 items-center gap-1 px-2">
             <Download size={18} />

@@ -22,7 +22,8 @@ export default function CommunityPage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "Videos" ? "Message" : searchParams.get("tab");
-  const [activeTab, setActiveTab] = useState(["Posts", "Events", "Prayer", "Hymns", "Message"].includes(requestedTab) ? requestedTab : "Posts");
+  const tabs = ["Posts", "Popular", "Events", "Prayer", "Hymns", "Message"];
+  const [activeTab, setActiveTab] = useState(tabs.includes(requestedTab) ? requestedTab : "Posts");
   const [posts, setPosts] = useState([]);
   const [nextBefore, setNextBefore] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -40,7 +41,7 @@ export default function CommunityPage() {
   usePlaylist("posts", queueItems(posts, "posts"));
 
   useEffect(() => {
-    if (["Posts", "Events", "Prayer", "Hymns", "Message"].includes(requestedTab)) setActiveTab(requestedTab);
+    if (tabs.includes(requestedTab)) setActiveTab(requestedTab);
   }, [requestedTab]);
 
   const atTop = () => window.scrollY < 80;
@@ -48,7 +49,9 @@ export default function CommunityPage() {
   const loadPosts = async (before) => {
     setLoading(true);
     try {
-      const data = await api(`/api/posts?limit=10${before ? `&before=${encodeURIComponent(before)}` : ""}`, { action: Boolean(before) });
+      const data = activeTab === "Popular"
+        ? await api("/api/posts/popular")
+        : await api(`/api/posts?limit=10${before ? `&before=${encodeURIComponent(before)}` : ""}`, { action: Boolean(before) });
       setPosts((current) => (before ? [...current, ...data.posts] : data.posts));
       setNextBefore(data.next_before);
       if (!before) sinceRef.current = data.server_now || new Date().toISOString();
@@ -69,7 +72,7 @@ export default function CommunityPage() {
     loadPosts();
     loadEvents().catch(() => setEvents([]));
     api("/api/prayers").then((data) => setPrayers(data.prayers)).catch(() => setPrayers([]));
-  }, [user]);
+  }, [user, activeTab]);
 
   useEffect(() => {
     const onScroll = () => setShowTop(window.scrollY > 240);
@@ -137,7 +140,7 @@ export default function CommunityPage() {
         role="tablist"
         aria-label="Community"
         onKeyDown={(event) => {
-          const tabs = ["Posts", "Events", "Prayer", "Hymns", "Message"];
+          const tabs = ["Posts", "Popular", "Events", "Prayer", "Hymns", "Message"];
           const index = tabs.indexOf(activeTab);
           let next = null;
           if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
@@ -150,7 +153,7 @@ export default function CommunityPage() {
           event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
         }}
       >
-        {["Posts", "Events", "Prayer", "Hymns", "Message"].map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab}
             id={`community-tab-${tab}`}
@@ -168,7 +171,7 @@ export default function CommunityPage() {
       </div>
 
       <div role="tabpanel" id={`community-panel-${activeTab}`} aria-labelledby={`community-tab-${activeTab}`}>
-      {activeTab === "Posts" && <MostLoved place="community" className="px-4 pb-3" />}
+      {(activeTab === "Posts" || activeTab === "Popular") && activeTab === "Posts" && <MostLoved place="community" className="px-4 pb-3" />}
 
       {activeTab === "Posts" && pending.length > 0 && (
         <div className="px-4">
@@ -176,7 +179,7 @@ export default function CommunityPage() {
         </div>
       )}
 
-      {activeTab === "Posts" && (
+      {(activeTab === "Posts" || activeTab === "Popular") && (
         <div className="community-feed grid gap-4 px-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="space-y-3">
             <div className="lg:hidden">
@@ -187,7 +190,7 @@ export default function CommunityPage() {
               <PostCard key={post.id} post={post} onChange={() => loadPosts()} />
             ))}
             {!loading && posts.length === 0 && <EmptyState icon={MessageCircle} line="No posts yet. Be the first to share a kind word." />}
-            {nextBefore && (
+            {activeTab === "Posts" && nextBefore && (
               <button type="button" onClick={() => loadPosts(nextBefore)} className="btn-secondary w-full">
                 Load more
               </button>

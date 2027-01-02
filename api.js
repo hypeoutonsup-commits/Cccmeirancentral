@@ -38,6 +38,7 @@ import { attachTimeHeaders, handleOfflineDaily, recordOnlineCommit, trackAuthent
 import { handleSponsorship } from "./sponsorship.js";
 import { handleReadings } from "./readings-api.js";
 import { handleBibleCross } from "./bible-cross.js";
+import { handlePostActivity, showActivityCounts, viewCount } from "./post-activity.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
@@ -278,6 +279,7 @@ function serializePost(row, viewer) {
     loves: counts.love,
     likes: counts.like,
     replies,
+    views: viewCount(row.id),
     loved: mine.love,
     liked: mine.like,
     can_report: !isAdminRole(authorRole(row.author_id)),
@@ -554,6 +556,7 @@ export async function handleApi(req, res) {
         public_app_url: publicAppUrl(req),
         android_app_url: discoverySettings().android_app_url || "",
         ...publicBrand(discoverySettings()),
+        show_activity_counts: showActivityCounts(),
       });
     }
 
@@ -731,6 +734,15 @@ export async function handleApi(req, res) {
       getDb().prepare("UPDATE users SET email_contests = ? WHERE id = ?").run(body.email_contests ? 1 : 0, user.id);
       return json(res, 200, { ok: true });
     }
+
+    if (await handlePostActivity(req, res, {
+      requireUser,
+      optionalUser,
+      authorHidden: authorHiddenFromMembers,
+      authorRow,
+      serializePost,
+      blockedIds,
+    })) return;
 
     if (method === "GET" && path === "/api/posts") {
       const viewer = await optionalUser(req);

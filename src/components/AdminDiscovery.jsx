@@ -10,6 +10,7 @@ export function AdminChurchInformation() {
   const [tagline, setTagline] = useState("");
   const [cupName, setCupName] = useState("");
   const [tour, setTour] = useState(["", "", ""]);
+  const [showCounts, setShowCounts] = useState(true);
   const [androidError, setAndroidError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,6 +25,7 @@ export function AdminChurchInformation() {
         setTagline(data.tagline || "");
         setCupName(data.cup_name || "");
         setTour(Array.isArray(data.tour) ? data.tour : ["", "", ""]);
+        setShowCounts(data.show_activity_counts !== false);
         setLoaded(true);
       })
       .catch((err) => setError(err.message));
@@ -44,12 +46,13 @@ export function AdminChurchInformation() {
     }
     setBusy(true);
     try {
-      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim(), tagline: tagline.trim(), cup_name: cupName.trim(), tour } });
+      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim(), tagline: tagline.trim(), cup_name: cupName.trim(), tour, show_activity_counts: showCounts } });
       setLink(data.youtube_channel_url);
       setAndroidLink(data.android_app_url || "");
       setTagline(data.tagline || "");
       setCupName(data.cup_name || "");
       setTour(Array.isArray(data.tour) ? data.tour : tour);
+      setShowCounts(data.show_activity_counts !== false);
       setMessage("Church information saved");
       window.dispatchEvent(new Event("parish-church-information"));
     } catch (err) {
@@ -155,6 +158,10 @@ export function AdminChurchInformation() {
           <textarea id={`church-tour-${index}`} value={card} onChange={(event) => setTour((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))} disabled={!loaded} className="mt-1 w-full rounded-xl border p-3" />
         </div>
       ))}
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={showCounts} onChange={(event) => setShowCounts(event.target.checked)} />
+        Show activity counts
+      </label>
       <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
     </form>
     <div className="card space-y-2 p-4">

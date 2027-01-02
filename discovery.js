@@ -493,7 +493,7 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
     if (method === "GET") {
       const settings = discoverySettings();
-      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, show_activity_counts: settings.show_activity_counts !== 0, ...publicBrand(settings) });
       return true;
     }
     if (method === "POST") {
@@ -503,7 +503,8 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
       const hasTagline = typeof body?.tagline === "string";
       const hasCup = typeof body?.cup_name === "string";
       const hasTour = Array.isArray(body?.tour);
-      if (!hasChannel && !hasAndroid && !hasTagline && !hasCup && !hasTour) fail(400, "Enter a YouTube channel or handle link");
+      const hasActivity = typeof body?.show_activity_counts === "boolean";
+      if (!hasChannel && !hasAndroid && !hasTagline && !hasCup && !hasTour && !hasActivity) fail(400, "Enter a YouTube channel or handle link");
       const saved = discoverySettings();
       const channel = hasChannel && body.youtube_channel_url.trim() ? youtubeChannelUrl(body.youtube_channel_url.trim()) : "";
       if (hasChannel && body.youtube_channel_url.trim() && !channel) fail(400, "Enter a valid youtube.com channel or handle link");
@@ -529,8 +530,12 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
           .run(brand.tagline, brand.cup_name, brand.tour[0], brand.tour[1], brand.tour[2]);
         audit(user, "edit_church_brand", brand.cup_name);
       }
+      if (hasActivity) {
+        db.prepare("UPDATE discovery_settings SET show_activity_counts = ? WHERE id = 1").run(body.show_activity_counts ? 1 : 0);
+        audit(user, "edit_show_activity_counts", body.show_activity_counts ? "on" : "off");
+      }
       const settings = discoverySettings();
-      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, show_activity_counts: settings.show_activity_counts !== 0, ...publicBrand(settings) });
       return true;
     }
   }
