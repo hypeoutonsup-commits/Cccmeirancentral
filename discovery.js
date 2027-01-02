@@ -12,6 +12,7 @@ import { buildKjvWorkbook, KJV_FILE } from "./kjv-export.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
 import { cleanBrandText, DEFAULT_CUP_NAME, DEFAULT_TAGLINE, DEFAULT_TOUR, publicBrand } from "./brand.js";
 import { appTextExport } from "./copy-export.js";
+import { learnMoreSections, saveLearnMore } from "./learn-more.js";
 import {
   isVideoId,
   sameYoutubeChannel,
@@ -300,6 +301,8 @@ function globalSearch(user, query) {
      FROM posts p LEFT JOIN users u ON u.id = p.author_id
      WHERE p.status = 'visible' AND p.category IN ('general', 'hymn', 'video')
        AND (u.suspended_at IS NULL OR u.suspended_at = '')
+       AND (u.deleted_at IS NULL OR u.deleted_at = '')
+       AND (u.purged_at IS NULL OR p.created_at > u.purged_at)
      ORDER BY p.created_at DESC`
   ).all();
   for (const post of posts) {
@@ -397,6 +400,8 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
   const owned =
     path === "/api/search" ||
     path === "/api/most-loved" ||
+    path === "/api/learn-more" ||
+    path === "/api/admin/learn-more" ||
     path === "/api/admin/church-information" ||
     path === "/api/admin/app-text" ||
     path === "/api/admin/kjv.xlsx" ||
@@ -487,11 +492,32 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     return true;
   }
 
+  if (path === "/api/learn-more") {
+    if (method !== "GET") fail(405, "Use GET");
+    json(res, 200, { sections: learnMoreSections() });
+    return true;
+  }
+
+  if (path === "/api/admin/learn-more") {
+    if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
+    if (method === "GET") {
+      json(res, 200, { sections: learnMoreSections() });
+      return true;
+    }
+    if (method === "POST") {
+      const body = await readBody(req);
+      if (!Array.isArray(body?.sections)) fail(400, "Enter the Learn More sections");
+      json(res, 200, { sections: saveLearnMore(body.sections) });
+      return true;
+    }
+    fail(405, "Method not allowed");
+  }
+
   if (path === "/api/admin/church-information") {
     if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
     if (method === "GET") {
       const settings = discoverySettings();
-      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, show_activity_counts: settings.show_activity_counts !== 0, ...publicBrand(settings) });
       return true;
     }
     if (method === "POST") {
@@ -501,7 +527,8 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
       const hasTagline = typeof body?.tagline === "string";
       const hasCup = typeof body?.cup_name === "string";
       const hasTour = Array.isArray(body?.tour);
-      if (!hasChannel && !hasAndroid && !hasTagline && !hasCup && !hasTour) fail(400, "Enter a YouTube channel or handle link");
+      const hasActivity = typeof body?.show_activity_counts === "boolean";
+      if (!hasChannel && !hasAndroid && !hasTagline && !hasCup && !hasTour && !hasActivity) fail(400, "Enter a YouTube channel or handle link");
       const saved = discoverySettings();
       const channel = hasChannel && body.youtube_channel_url.trim() ? youtubeChannelUrl(body.youtube_channel_url.trim()) : "";
       if (hasChannel && body.youtube_channel_url.trim() && !channel) fail(400, "Enter a valid youtube.com channel or handle link");
@@ -517,7 +544,7 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
       }
       if (hasTagline || hasCup || hasTour) {
         const brand = publicBrand({
-          app_tagline: hasTagline ? cleanBrandText(body.tagline, DEFAULT_TAGLINE) : saved.app_tagline,
+          app_tagline: hasTagline ? String(body.tagline || "").replace(/\s+/g, " ").trim().slice(0, 180) : saved.app_tagline,
           cup_name: hasCup ? cleanBrandText(body.cup_name, DEFAULT_CUP_NAME, 40) : saved.cup_name,
           tour_card_1: hasTour ? cleanBrandText(body.tour[0], DEFAULT_TOUR[0], 220) : saved.tour_card_1,
           tour_card_2: hasTour ? cleanBrandText(body.tour[1], DEFAULT_TOUR[1], 220) : saved.tour_card_2,
@@ -527,8 +554,12 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
           .run(brand.tagline, brand.cup_name, brand.tour[0], brand.tour[1], brand.tour[2]);
         audit(user, "edit_church_brand", brand.cup_name);
       }
+      if (hasActivity) {
+        db.prepare("UPDATE discovery_settings SET show_activity_counts = ? WHERE id = 1").run(body.show_activity_counts ? 1 : 0);
+        audit(user, "edit_show_activity_counts", body.show_activity_counts ? "on" : "off");
+      }
       const settings = discoverySettings();
-      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, ...publicBrand(settings) });
+      json(res, 200, { youtube_channel_url: settings.youtube_channel_url, android_app_url: settings.android_app_url, show_activity_counts: settings.show_activity_counts !== 0, ...publicBrand(settings) });
       return true;
     }
   }

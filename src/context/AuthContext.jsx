@@ -89,8 +89,14 @@ export function AuthProvider({ children }) {
         const start = (async () => {
           const currentConfig = await api("/api/config").catch(() => config);
           if (currentConfig.auth_signup_flow_enabled) {
-            const intent = sessionStorage.getItem("ccc-auth-intent") || "login";
-            if (intent === "signup") {
+            const profile = await api("/api/me");
+            if (profile.restore_available) {
+              if (auth.currentUser?.uid !== currentUser.uid) return;
+              setMe(profile);
+              setAuthMessage("");
+              return;
+            }
+            if (profile.needs_signup) {
               await api("/api/signup", { method: "POST", body: {}, retry: true });
             }
           }
@@ -108,7 +114,7 @@ export function AuthProvider({ children }) {
           console.error("Could not load account role:", error);
           setRole("member");
           setMe(null);
-          setAuthMessage(error.message || "");
+          setAuthMessage(error.data?.needs_signup || error.data?.restore_available ? "" : (error.message || ""));
         });
         // A slow server must not keep the app on its loading screen. The account arrives when it can.
         const wait = navigator.onLine === false ? 0 : START_WAIT;

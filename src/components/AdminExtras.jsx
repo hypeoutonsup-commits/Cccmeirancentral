@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
+import { showAppNotice } from "../appNotice.js";
 
 export default function AdminExtras() {
   const { can, isMaster } = useAuth();
@@ -44,7 +45,7 @@ export default function AdminExtras() {
       await fn();
       await load();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     }
   };
 

@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import ManualPayment, { PLANS, formatMoney } from "../components/ManualPayment";
 import { premiumDate } from "../components/Premium";
+import TimeText from "../components/TimeText";
 
 const BENEFITS = [
   "A Premium badge beside your name on posts, replies and your profile",
@@ -123,7 +124,7 @@ function PremiumStatus() {
             {history.map((payment) => (
               <li key={payment.id} className="border-t border-[var(--blue-100)] pt-3 text-sm first:border-0 first:pt-0">
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <div><dt className="text-xs text-[var(--muted)]">Date</dt><dd>{premiumDate(payment.submitted_at || payment.created_at)}</dd></div>
+                  <div><dt className="text-xs text-[var(--muted)]">Date</dt><dd><TimeText value={payment.submitted_at || payment.created_at} prefix="Paid" /></dd></div>
                   <div><dt className="text-xs text-[var(--muted)]">Plan</dt><dd>{PLANS.find((item) => item.months === Number(payment.plan_months))?.label || "Premium"}</dd></div>
                   <div><dt className="text-xs text-[var(--muted)]">Amount</dt><dd>{formatMoney(payment.amount, payment.currency)}</dd></div>
                   <div><dt className="text-xs text-[var(--muted)]">Status</dt><dd>{payment.status}</dd></div>

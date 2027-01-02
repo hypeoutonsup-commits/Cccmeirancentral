@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText, { DayText } from "../components/TimeText";
+import { LinkedText } from "../components/VerseSheet";
 
 export default function EventPage() {
   const { id } = useParams();
@@ -22,8 +24,8 @@ export default function EventPage() {
       <div className="card p-4">
         <p className="text-xs font-semibold text-[var(--blue-600)]">Event</p>
         <h1 className="mt-1 text-lg font-semibold text-[var(--blue-700)]">{event.title}</h1>
-        <p className="mt-1 text-xs text-[var(--muted)]">{event.starts_at || timeLabel(event.created_at)}</p>
-        {event.body && <p className="mt-3 whitespace-pre-wrap text-sm">{event.body}</p>}
+        <p className="mt-1 text-xs text-[var(--muted)]">{event.starts_at ? <DayText value={event.starts_at} /> : <TimeText value={event.created_at} />}</p>
+        {event.body && <p className="mt-3 whitespace-pre-wrap text-sm"><LinkedText text={event.body} /></p>}
       </div>
     </article>
   );

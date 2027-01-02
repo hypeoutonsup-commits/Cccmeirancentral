@@ -112,7 +112,7 @@ export default function HomePage() {
 
       <section className="card p-4">
         <h1 className="text-xl font-semibold text-[var(--blue-900)]">{lagosGreeting(me?.first_name || me?.display_name || user?.displayName)}</h1>
-        <p className="tagline mt-1">{brand.tagline}</p>
+        {brand.tagline ? <p className="tagline mt-1">{brand.tagline}</p> : null}
         <p className="scripture mt-2">“I was glad when they said unto me, Let us go into the house of the Lord.”</p>
         <p className="text-sm text-[var(--blue-700)]">Psalm 122:1</p>
       </section>

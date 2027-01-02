@@ -9,6 +9,7 @@ import { describeGameType, engineGameType, engineGameTypes } from "./game-regist
 import { importItems, isGameEnabled, isGameLive, itemShare, itemTemplate, liveCount, parseItemFile, personalProgress, previewItems, recentHistory, recordResult, setGameEnabled, updateItem } from "./game-items.js";
 import { backupBeforeImport } from "./backups.js";
 import { isTapList, orderIsRight, orderResult, orderText, shuffleOrder, tapsToOrder, validOrder, chooseItem, clueState, contestSecondsFor, OPTION_KEYS } from "./src/offline/engineRules.js";
+import { attemptsLeft, chooseCupItem, cupAttemptLimit, cupPayload, cupQuestionCount, cupSecondsFor, memberCanJoin, organiserContest, recordCupBest } from "./cup-runtime.js";
 
 export const ENGINE_PUBLIC_GET = ["/api/engine/games"];
 export const ENGINE_PUBLIC_POST = ["/api/engine/start", "/api/engine/clue", "/api/engine/answer", "/api/engine/leave"];
@@ -31,6 +32,8 @@ const orderFor = (payload) => (payload.ordered ? shuffleOrder(payload, shuffle) 
 const load = (id) => getDb().prepare("SELECT * FROM game_engine_sessions WHERE id = ?").get(str(id));
 const secondsFor = (s) => {
   const { timer } = engineGameType(s.type);
+  const cupSeconds = cupSecondsFor(s);
+  if (cupSeconds) return cupSeconds;
   return s.mode === "contest" ? contestSecondsFor(s.level, timer.contest_timers) : timer.practice_seconds;
 };
 
@@ -42,14 +45,17 @@ function nextItem(s, used, pool) {
 
 function serve(s) {
   const used = JSON.parse(s.used_ids);
+  const cup = s.contest_id ? organiserContest(s.contest_id) : null;
   let item = null;
-  if (s.mode === "contest") {
+  if (cup) item = chooseCupItem(cup.id, used);
+  else if (s.mode === "contest") {
     // At most one item in every ten may come from the offline share.
     if (used.length % 10 === 9) item = nextItem(s, used, "offline");
     item ||= nextItem(s, used, "server");
   } else item = nextItem(s, used, null);
   if (!item) return null;
-  const { payload } = getDb().prepare("SELECT payload FROM game_items WHERE id = ?").get(item.id);
+  const payload = cup ? cupPayload(cup.id, item.id) : getDb().prepare("SELECT payload FROM game_items WHERE id = ?").get(item.id)?.payload;
+  if (!payload) return null;
   const now = Date.now();
   getDb().prepare(
     `UPDATE game_engine_sessions SET used_ids = ?, current_item_id = ?, current_payload = ?, option_order = ?, item_token = ?,
@@ -108,6 +114,7 @@ function finish(s, { withSponsor = true } = {}) {
       `UPDATE contest_entries SET status = 'finished', finished_at = ?, level = ?, score = ?, lives_used = ?, reached_at = COALESCE(reached_at, ?)
        WHERE contest_id = ? AND user_id = ? AND status = 'playing'`
     ).run(now, s.level, s.score, s.lives_total - s.lives_left, now, s.contest_id, s.user_id);
+    recordCupBest(s.contest_id, s.user_id);
     hooks.maybeEndContest(s.contest_id);
     return {};
   }
@@ -150,6 +157,7 @@ function startContest(user, body) {
   const type = engineGameType(contest.game_type);
   if (!type?.flags.contest_eligible) fail(409, "This Hallelujah Cup round cannot be played here");
   const view = hooks.publicContest(contest, user);
+  if (contest.organiser_id && !memberCanJoin(contest, user)) fail(403, "You cannot join this cup");
   if (!view.play_open) fail(409, "This Hallelujah Cup round is not open for play");
   return withTransaction(() => {
     let entry = db.prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id);
@@ -157,13 +165,15 @@ function startContest(user, body) {
       const opened = db.prepare("SELECT * FROM game_engine_sessions WHERE contest_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1").get(contest.id, user.id);
       if (opened?.status === "playing" && opened.item_token && !opened.last_token && elapsedOf(opened) < 60_000) return withItem(opened);
     }
-    if (entry && (entry.started_at || entry.status !== "entered")) fail(409, "You already played this Hallelujah Cup round");
-    if (!liveCount(type.key, "server")) fail(409, "No questions are available right now. Please try again.");
+    const again = contest.organiser_id && entry?.status === "finished" && attemptsLeft(contest, entry) > 0;
+    if (!again && entry && (entry.started_at || entry.status !== "entered")) fail(409, "You already played this Hallelujah Cup round");
+    if (contest.organiser_id ? !cupQuestionCount(contest.id) : !liveCount(type.key, "server")) fail(409, "No questions are available right now. Please try again.");
     if (!entry) {
       if (contest.max_participants && view.entered_count >= contest.max_participants) fail(409, "This Hallelujah Cup round is full");
       const now = nowIso();
       db.prepare("INSERT INTO contest_entries (user_id, contest_id, score, created_at, entered_at, level, lives_used, status) VALUES (?, ?, 0, ?, ?, 1, 0, 'entered')").run(user.id, contest.id, now, now);
     }
+    if (contest.organiser_id) db.prepare("UPDATE contest_entries SET attempts_used = COALESCE(attempts_used, 0) + 1 WHERE contest_id = ? AND user_id = ?").run(contest.id, user.id);
     return createSession(type, user, null, contest);
   });
 }
@@ -248,7 +258,9 @@ function judge(s, option, holdNext) {
       timed_out: !chosen,
     };
   }
-  if (lives <= 0) {
+  const limit = cupAttemptLimit(next);
+  const asked = JSON.parse(next.used_ids || "[]").length;
+  if (lives <= 0 || (limit && asked >= limit)) {
     const extra = finish(next);
     return { ...result, finished: true, ...state(load(s.id)), question: null, ...extra };
   }

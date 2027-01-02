@@ -305,6 +305,69 @@ export async function readObjectBytes(publicUrl, maxBytes = 50 * 1024 * 1024) {
   return bytes;
 }
 
+function signedR2Url({ method, key = "", query = {}, contentType, expires = 120 }) {
+  const config = r2Config();
+  if (!config) {
+    const error = new Error("Storage is not configured");
+    error.status = 503;
+    throw error;
+  }
+  const host = `${config.account}.r2.cloudflarestorage.com`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const credential = `${config.accessKey}/${dateStamp}/auto/s3/aws4_request`;
+  const canonicalUri = key ? `/${encodePath(config.bucket)}/${encodePath(key)}` : `/${encodePath(config.bucket)}`;
+  const signedHeaders = contentType ? "content-type;host" : "host";
+  const signedQuery = {
+    ...query,
+    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+    "X-Amz-Content-Sha256": "UNSIGNED-PAYLOAD",
+    "X-Amz-Credential": credential,
+    "X-Amz-Date": amzDate,
+    "X-Amz-Expires": String(expires),
+    "X-Amz-SignedHeaders": signedHeaders,
+  };
+  const canonicalQuery = Object.keys(signedQuery)
+    .sort()
+    .map((name) => `${awsEncode(name)}=${awsEncode(signedQuery[name])}`)
+    .join("&");
+  const canonicalHeaders = contentType ? `content-type:${contentType}\nhost:${host}\n` : `host:${host}\n`;
+  const canonicalRequest = [method, canonicalUri, canonicalQuery, canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, `${dateStamp}/auto/s3/aws4_request`, sha256Hex(canonicalRequest)].join("\n");
+  const signingKey = hmac(hmac(hmac(hmac(`AWS4${config.secret}`, dateStamp), "auto"), "s3"), "aws4_request");
+  const signature = crypto.createHmac("sha256", signingKey).update(stringToSign, "utf8").digest("hex");
+  return `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}
+
+export async function putBackupObject(key, body) {
+  if (!r2Config()) return false;
+  const url = signedR2Url({ method: "PUT", key, contentType: "application/vnd.sqlite3", expires: 180 });
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/vnd.sqlite3" },
+    body,
+    signal: AbortSignal.timeout(120000),
+  });
+  if (!response.ok) throw new Error("Off-site backup upload failed");
+  return true;
+}
+
+export async function listBackupObjects() {
+  if (!r2Config()) return [];
+  const url = signedR2Url({ method: "GET", query: { "list-type": "2", prefix: "backups/", "max-keys": "100" } });
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error("Off-site backup list failed");
+  const text = await response.text();
+  return [...text.matchAll(/<Key>([^<]+)<\/Key>/g)].map((match) => match[1]).filter((key) => key.startsWith("backups/"));
+}
+
+export async function deleteBackupObject(key) {
+  if (!key.startsWith("backups/") || key.includes("..")) return;
+  const url = signedR2Url({ method: "DELETE", key, expires: 60 });
+  await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(30000) });
+}
+
 export async function putPublicObject(key, body, contentType) {
   if (storageProvider() !== "r2") return null;
   const signed = presignR2({ method: "PUT", key, contentType, expires: 120 });

@@ -6,7 +6,7 @@ export default function InvitePage() {
   const brand = useBrand();
   const [data, setData] = useState(null);
   const shareText = data?.share_text
-    ? data.share_text.replace("Join CCC Meiran Central Parish on our app.", `Join CCC Meiran Central Parish on our app. ${brand.tagline}`)
+    ? data.share_text.replace("Join CCC Meiran Central Parish on our app.", brand.tagline ? `Join CCC Meiran Central Parish on our app. ${brand.tagline}` : "Join CCC Meiran Central Parish on our app.")
     : "";
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");

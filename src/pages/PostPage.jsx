@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, timeLabel } from "../apiClient";
+import { api } from "../apiClient";
+import TimeText from "../components/TimeText";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
 import { PremiumBadge } from "../components/Premium";
 import PostCard from "../components/PostCard";
+import { LinkedText } from "../components/VerseSheet";
+import { askAppConfirm, showAppNotice } from "../appNotice.js";
 
 export default function PostPage() {
   const { id } = useParams();
@@ -40,14 +43,14 @@ export default function PostPage() {
       setBody("");
       await load();
     } catch (err) {
-      alert(err.message);
+      showAppNotice(err.message);
     } finally {
       setSending(false);
     }
   };
 
   const reactReply = async (reply, kind) => {
-    if (!user) return alert("Please login");
+    if (!user) return showAppNotice("Continue with Google to do that.");
     setReplies((current) =>
       current.map((item) =>
         item.id === reply.id
@@ -65,13 +68,13 @@ export default function PostPage() {
       const confirmed = await api("/api/reactions", { method: "POST", body: { target_type: "reply", target_id: reply.id, kind } });
       setReplies((current) => current.map((item) => (item.id === reply.id ? { ...item, ...confirmed } : item)));
     } catch (err) {
-      alert(err.message);
+      showAppNotice(err.message);
       load();
     }
   };
 
   const deleteReply = async (reply) => {
-    if (!window.confirm("Delete this reply?")) return;
+    if (!(await askAppConfirm("Delete this reply?"))) return;
     await api(`/api/replies/${reply.id}`, { method: "DELETE" });
     load();
   };
@@ -82,18 +85,18 @@ export default function PostPage() {
   return (
     <div className="post-page mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <button type="button" onClick={() => navigate(-1)} className="min-h-11 text-sm text-[var(--blue-700)]">Back</button>
-      <PostCard post={post} onChange={load} listId="post-detail" />
+      {post.unavailable ? <p className="card p-4" role="status">This post is unavailable</p> : <PostCard post={post} onChange={load} listId="post-detail" />}
       <div className="space-y-3">
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">
             <div className="flex items-center gap-3">
-              <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
+              <Avatar name={reply.author_name} photo={reply.author_photo} largePhoto={reply.author_photo_large || reply.author_photo} size={32} premium={reply.premium} />
               <div>
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
-                <p className="text-xs text-[var(--muted)]">{timeLabel(reply.created_at)}</p>
+                <TimeText value={reply.created_at} prefix="Replied" />
               </div>
             </div>
-            <p className="mt-2 text-sm">{reply.body}</p>
+            <p className="mt-2 text-sm"><LinkedText text={reply.body} /></p>
             <div className="mt-2 flex gap-2 text-sm text-[var(--blue-700)]">
               <button type="button" className="min-h-11 px-2" aria-label="Love" aria-pressed={Boolean(reply.loved)} onClick={() => reactReply(reply, "love")}>Love {reply.loves}</button>
               <button type="button" className="min-h-11 px-2" aria-label="Amen" aria-pressed={Boolean(reply.liked)} onClick={() => reactReply(reply, "like")}>Amen {reply.likes}</button>
@@ -102,7 +105,7 @@ export default function PostPage() {
               )}
               {user && reply.author_id !== user.uid && (
                 <button type="button" className="min-h-11 px-2" onClick={async () => {
-                  if (!window.confirm("Block this member?")) return;
+                  if (!(await askAppConfirm("Block this member?"))) return;
                   await api("/api/blocks", { method: "POST", body: { user_id: reply.author_id } });
                   load();
                 }}>Block</button>
@@ -114,7 +117,7 @@ export default function PostPage() {
                   try {
                     await api("/api/reports", { method: "POST", body: { target_type: "reply", target_id: reply.id, reason } });
                   } catch (err) {
-                    alert(err.message);
+                    showAppNotice(err.message);
                   }
                 }}>Report</button>
               )}
@@ -126,18 +129,18 @@ export default function PostPage() {
       <Link to="/community" className="block text-center text-sm text-[var(--blue-700)]">Back to Community</Link>
       <div className="reply-dock">
         <div className="card p-3">
-          <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Login to reply"} className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
+          <textarea value={body} onChange={(event) => setBody(event.target.value)} placeholder={user ? "Write a reply" : "Continue with Google to reply"} className="min-h-12 w-full rounded-2xl border border-[var(--blue-100)] p-3 text-sm" />
           <button type="button" disabled={!user || sending} onClick={async () => {
             if (!user) return;
             try {
               const me = await api("/api/me", { action: true });
               if (!me.terms_accepted) {
-                if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                if (!(await askAppConfirm("Please accept the Terms of Use before replying."))) return;
                 await api("/api/terms", { method: "POST", body: {} });
               }
               await sendReply();
             } catch (err) {
-              alert(err.message);
+              showAppNotice(err.message);
             }
           }} className="btn-primary mt-2 w-full">
             {sending ? "Sending…" : "Reply"}

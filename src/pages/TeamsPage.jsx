@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import LoginGate from "../components/LoginGate";
 import Avatar from "../components/Avatar";
 import { useBrand } from "../brandClient";
+import { friendlyDay } from "../relativeTime.js";
 
 const TABS = [["this", "This week"], ["last", "Last week"], ["month", "This month"], ["history", "Past weeks"]];
 
@@ -60,7 +61,7 @@ export default function TeamsPage() {
       <section aria-labelledby="team-challenge" className="card space-y-1 p-4">
         <h2 id="team-challenge" className="font-semibold">This week's challenge</h2>
         <p>{home.challenge.game_name}</p>
-        <p className="text-sm text-[var(--muted)]">{home.challenge.chosen ? "Chosen by an admin." : "Chosen automatically for this week."} Week of {home.challenge.week_start}.</p>
+        <p className="text-sm text-[var(--muted)]">{home.challenge.chosen ? "Chosen by an admin." : "Chosen automatically for this week."} Week of {friendlyDay(home.challenge.week_start)}.</p>
       </section>
 
       {home.me && (
@@ -124,7 +125,7 @@ export default function TeamsPage() {
           <div className="space-y-3">
             {(board?.weeks || []).map((week) => (
               <article key={week.week_start} className="card space-y-2 p-4">
-                <h3 className="font-medium">Week of {week.week_start} · {week.game_name}</h3>
+                <h3 className="font-medium">Week of {friendlyDay(week.week_start)} · {week.game_name}</h3>
                 <Standings rows={week.standings} />
               </article>
             ))}

@@ -27,7 +27,7 @@ export default function SettingsPage() {
     }).catch(() => {});
   }, [user]);
 
-  if (!user) return <p className="p-8 text-center">Please login to change notification settings</p>;
+  if (!user) return <p className="p-8 text-center">Log in or sign up with your Google account to view this page</p>;
 
   const save = async (next) => {
     setSettings(next);

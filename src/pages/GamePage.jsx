@@ -529,20 +529,27 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
       {tab === "Contests" && user && !session && !ended && (
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">{cup}</h1>
+          {me?.cup_organiser && <Link to="/game/organise" className="btn-primary inline-flex min-h-11 items-center">Organise a cup</Link>}
           {notice && <p role="alert" className="text-sm text-[var(--danger)]">{notice}</p>}
           {contests.map((contest) => {
             const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
             return (
               <article key={contest.id} className="card space-y-2 p-4">
                 <h2 className="font-semibold">{contest.title}</h2>
+                {contest.organised_by && <p className="text-sm">Organised by {contest.organised_by}</p>}
+                {contest.status_label && <p className="text-sm">{contest.status_label}</p>}
                 {contest.game_type && contest.game_type !== "trivia" && <p className="text-sm font-medium">Game: {contest.game_name}</p>}
                 <p className="text-sm">{contest.description}</p>
                 <p className="text-sm">Starts {contest.starts_at_lagos} Africa/Lagos</p>
+                {contest.ends_at_lagos && <p className="text-sm">Ends {contest.ends_at_lagos} Africa/Lagos</p>}
+                {contest.prize_text && <p className="text-sm">Prize: {contest.prize_text}</p>}
                 <p className="text-sm">{contest.entered_count} entered</p>
                 {start > now && <p className="text-sm">Starts in {formatLeft(start - now)}</p>}
+                {!contest.organised_by && <>
                 <p className="text-sm">1st: {contest.prize_first || "Prize to be announced"}</p>
                 <p className="text-sm">2nd: {contest.prize_second || "Prize to be announced"}</p>
                 <p className="text-sm">3rd: {contest.prize_third || "Prize to be announced"}</p>
+                </>}
                 {contest.entry_open && contest.my_status !== "playing" && contest.my_status !== "finished" && (
                   <button type="button" className="btn-primary" onClick={async () => {
                     try {
@@ -554,7 +561,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
                     }
                   }}>Enter {cup}</button>
                 )}
-                {contest.play_open && contest.my_status !== "finished" && contest.my_status !== "playing" && (
+                {contest.play_open && (contest.play_again || (contest.my_status !== "finished" && contest.my_status !== "playing")) && (
                   <button type="button" className="btn-secondary" onClick={() => playContest(contest)}>Play</button>
                 )}
                 <button type="button" className="btn-secondary" onClick={() => showBoard(contest.id)}>Show leaderboard</button>
@@ -578,7 +585,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">Practice</h1>
           <p>Take a short round. Anyone can play, and each question has 20 seconds.</p>
-          {!user && <p>Login with Google to save your score</p>}
+          {!user && <p>Continue with Google to save your score</p>}
           {notice && <p role="alert" className="text-[var(--danger)]">{notice}</p>}
           <button type="button" className="btn-primary mt-2 w-full" aria-disabled={starting ? "true" : undefined} onClick={startPractice}>Start practice</button>
           {savedRun && (
@@ -642,7 +649,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
           {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">The correct answer was: {ended.reveal.correct_text}</p>}
-          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
+          {!user && <p className="mt-2 text-sm">Continue with Google to save your score</p>}
           {notice && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{notice}</p>}
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (

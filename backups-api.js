@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { getDb } from "./db.js";
+import { databaseInsideData, databasePath, getDb } from "./db.js";
 import { isMasterUser } from "./permissions.js";
-import { backupFile, backupWarning, createBackup, listBackups } from "./backups.js";
+import { backupFile, backupWarning, createBackup, listBackups, offsiteStatus } from "./backups.js";
 
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
@@ -26,13 +26,38 @@ export async function handleBackups(req, res, { requireUser }) {
   if (!isMasterUser(user)) fail(403, "Master admin only");
 
   if (req.method === "GET" && pathName === "/api/admin/backups") {
-    json(res, 200, { backups: listBackups(), warning: backupWarning() });
+    const backups = listBackups();
+    let fileSize = 0;
+    try { fileSize = fs.statSync(databasePath()).size; } catch { fileSize = 0; }
+    json(res, 200, {
+      backups,
+      warning: backupWarning(),
+      storage_persistent: databaseInsideData(),
+      storage_label: databaseInsideData() ? "Storage: persistent" : "Storage: NOT persistent",
+      file_size: fileSize,
+      last_backup_at: backups[0]?.created_at || null,
+      offsite: offsiteStatus(),
+      offsite_label: `Off-site copy: ${offsiteStatus()}`,
+    });
     return true;
   }
   if (req.method === "POST" && pathName === "/api/admin/backups") {
     const result = createBackup("manual");
     if (!result.skipped) audit(user, "create_backup", result.name);
-    json(res, 200, { ...result, backups: listBackups(), warning: backupWarning() });
+    const backups = listBackups();
+    let fileSize = 0;
+    try { fileSize = fs.statSync(databasePath()).size; } catch { fileSize = 0; }
+    json(res, 200, {
+      ...result,
+      backups,
+      warning: backupWarning(),
+      storage_persistent: databaseInsideData(),
+      storage_label: databaseInsideData() ? "Storage: persistent" : "Storage: NOT persistent",
+      file_size: fileSize,
+      last_backup_at: backups[0]?.created_at || null,
+      offsite: offsiteStatus(),
+      offsite_label: `Off-site copy: ${offsiteStatus()}`,
+    });
     return true;
   }
   const match = pathName.match(/^\/api\/admin\/backups\/([^/]+)\/download$/);

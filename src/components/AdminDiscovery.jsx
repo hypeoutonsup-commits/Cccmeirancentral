@@ -3,6 +3,7 @@ import { api } from "../apiClient";
 import { auth } from "../firebase/config";
 import { youtubeChannelUrl } from "../../youtube-links.js";
 import { androidAppUrl } from "../../android-link.js";
+import { askAppConfirm } from "../appNotice.js";
 
 export function AdminChurchInformation() {
   const [link, setLink] = useState("");
@@ -10,6 +11,7 @@ export function AdminChurchInformation() {
   const [tagline, setTagline] = useState("");
   const [cupName, setCupName] = useState("");
   const [tour, setTour] = useState(["", "", ""]);
+  const [showCounts, setShowCounts] = useState(true);
   const [androidError, setAndroidError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,6 +26,7 @@ export function AdminChurchInformation() {
         setTagline(data.tagline || "");
         setCupName(data.cup_name || "");
         setTour(Array.isArray(data.tour) ? data.tour : ["", "", ""]);
+        setShowCounts(data.show_activity_counts !== false);
         setLoaded(true);
       })
       .catch((err) => setError(err.message));
@@ -44,12 +47,13 @@ export function AdminChurchInformation() {
     }
     setBusy(true);
     try {
-      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim(), tagline: tagline.trim(), cup_name: cupName.trim(), tour } });
+      const data = await api("/api/admin/church-information", { method: "POST", body: { youtube_channel_url: link.trim(), android_app_url: androidLink.trim(), tagline: tagline.trim(), cup_name: cupName.trim(), tour, show_activity_counts: showCounts } });
       setLink(data.youtube_channel_url);
       setAndroidLink(data.android_app_url || "");
       setTagline(data.tagline || "");
       setCupName(data.cup_name || "");
       setTour(Array.isArray(data.tour) ? data.tour : tour);
+      setShowCounts(data.show_activity_counts !== false);
       setMessage("Church information saved");
       window.dispatchEvent(new Event("parish-church-information"));
     } catch (err) {
@@ -155,19 +159,69 @@ export function AdminChurchInformation() {
           <textarea id={`church-tour-${index}`} value={card} onChange={(event) => setTour((current) => current.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)))} disabled={!loaded} className="mt-1 w-full rounded-xl border p-3" />
         </div>
       ))}
-      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={showCounts} onChange={(event) => setShowCounts(event.target.checked)} />
+        Show activity counts
+      </label>
+      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving..." : "Save church information"}</button>
     </form>
     <div className="card space-y-2 p-4">
       <button type="button" className="btn-secondary" onClick={downloadBible}>Download KJV as Excel</button>
       <button type="button" className="btn-secondary" onClick={downloadText}>Download all app text</button>
     </div>
+    <AdminLearnMore />
     </div>
+  );
+}
+
+function AdminLearnMore() {
+  const [sections, setSections] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/admin/learn-more").then((data) => setSections(data.sections || [])).catch((err) => setError(err.message));
+  }, []);
+
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api("/api/admin/learn-more", { method: "POST", body: { sections } });
+      setSections(data.sections || sections);
+      setMessage("Learn More saved");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card space-y-3 p-4" onSubmit={save}>
+      <h2 className="font-medium">Learn More</h2>
+      {sections.map((section, index) => (
+        <div key={section.key} className="space-y-1">
+          <label className="block text-sm font-medium" htmlFor={`learn-title-${section.key}`}>{section.title} title</label>
+          <input id={`learn-title-${section.key}`} value={section.title} onChange={(event) => setSections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} className="min-h-11 w-full rounded-xl border px-3" />
+          <label className="block text-sm font-medium" htmlFor={`learn-body-${section.key}`}>{section.title} text</label>
+          <textarea id={`learn-body-${section.key}`} value={section.body} onChange={(event) => setSections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, body: event.target.value } : item))} className="min-h-24 w-full rounded-xl border p-3" />
+        </div>
+      ))}
+      {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+      <p role="status" aria-live="polite" className="text-sm">{message}</p>
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving..." : "Save Learn More"}</button>
+    </form>
   );
 }
 
 export function AdminBackups() {
   const [backups, setBackups] = useState([]);
   const [warning, setWarning] = useState("");
+  const [storage, setStorage] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -175,6 +229,7 @@ export function AdminBackups() {
   const load = () => api("/api/admin/backups").then((data) => {
     setBackups(data.backups || []);
     setWarning(data.warning || "");
+    setStorage(data);
   }).catch((err) => setError(err.message));
 
   useEffect(() => { load(); }, []);
@@ -187,6 +242,7 @@ export function AdminBackups() {
       const data = await api("/api/admin/backups", { method: "POST", body: {} });
       setBackups(data.backups || []);
       setWarning(data.warning || "");
+      setStorage(data);
       setMessage(data.skipped ? data.warning : "Backup created");
     } catch (err) {
       setError(err.message);
@@ -196,7 +252,7 @@ export function AdminBackups() {
   };
 
   const download = async (name) => {
-    if (!window.confirm("This file contains private member data. Keep it safe.")) return;
+    if (!(await askAppConfirm("This file contains private member data. Keep it safe."))) return;
     setError("");
     setMessage("");
     try {
@@ -225,6 +281,13 @@ export function AdminBackups() {
     <section className="card space-y-3 p-4" aria-labelledby="admin-backups-heading">
       <h2 id="admin-backups-heading" className="text-lg font-semibold">Backups</h2>
       <p className="text-sm text-[var(--muted)]">Database snapshots only. Media files stay in storage.</p>
+      {storage && (
+        <p className={`text-sm font-medium ${storage.storage_persistent ? "text-green-700" : "text-[var(--danger)]"}`} role="status">
+          {storage.storage_label}
+          {storage.storage_persistent ? ` · ${storage.file_size} bytes · last backup ${storage.last_backup_at ? new Date(storage.last_backup_at).toLocaleString() : "none yet"}` : ""}
+        </p>
+      )}
+      {storage && <p className="text-sm" role="status">{storage.offsite_label}</p>}
       {warning && <p role="alert" className="text-sm text-[var(--danger)]">{warning}</p>}
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
@@ -286,7 +349,7 @@ export function AdminMostLovedSettings() {
       <input id="most-loved-days" type="number" inputMode="numeric" min="1" max="3650" step="1" required value={days} disabled={!loaded} onChange={(event) => setDays(event.target.value)} className="min-h-11 w-full rounded-xl border px-3" />
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
-      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save settings"}</button>
+      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving..." : "Save settings"}</button>
     </form>
   );
 }

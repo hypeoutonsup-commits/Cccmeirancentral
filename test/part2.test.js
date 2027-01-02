@@ -210,9 +210,10 @@ test("terms, block, and account deletion", async () => {
   assert.equal(feed.data.posts.some((post) => post.id === created.data.post.id), false);
   const deleted = await request("POST", "/api/account/delete", { token: "fresh" });
   assert.equal(deleted.status, 200);
-  const after = getDb().prepare("SELECT display_name, email, birth_month FROM users WHERE id = 'fresh-1'").get();
-  assert.equal(after.display_name, "Deleted member");
-  assert.equal(after.email, "");
+  const after = getDb().prepare("SELECT display_name, email, birth_month, deleted_at FROM users WHERE id = 'fresh-1'").get();
+  assert.equal(after.display_name, "Fresh Member");
+  assert.equal(after.email, "fresh@example.com");
+  assert.ok(after.deleted_at);
   assert.equal(after.birth_month, null);
 });
 

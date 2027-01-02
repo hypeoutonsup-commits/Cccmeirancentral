@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_CUP_NAME, DEFAULT_TAGLINE, DEFAULT_TOUR, polishLongText } from "./brand.js";
+import { learnMoreSections } from "./learn-more.js";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -50,7 +51,7 @@ function seedLines(file, heading) {
 }
 
 export function appTextExport(brand = {}) {
-  const tagline = brand.tagline || DEFAULT_TAGLINE;
+  const tagline = brand.tagline || "";
   const cup = brand.cup_name || DEFAULT_CUP_NAME;
   const tour = brand.tour || DEFAULT_TOUR;
   const blocks = [
@@ -69,6 +70,11 @@ export function appTextExport(brand = {}) {
     blocks.push(...(lines.length ? lines : ["(No lines collected)"]));
     blocks.push("");
   }
+  blocks.push("Learn More");
+  for (const section of learnMoreSections()) {
+    blocks.push(`${section.title}: ${section.body}`);
+  }
+  blocks.push("");
   blocks.push("Order of Service and Celestial pages");
   blocks.push(...seedLines("naming.txt", "Naming ceremony"));
   blocks.push(...seedLines("tenets.txt", "Tenets"));

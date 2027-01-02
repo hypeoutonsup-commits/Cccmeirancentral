@@ -7,6 +7,7 @@ import { publicShareUrl } from "../publicUrl";
 import { openAuthFile, useAuthUrl } from "../components/AuthMedia";
 import CourtesyLine from "../components/CourtesyLine";
 import { polishLongText, titleCase } from "../../brand.js";
+import { showAppNotice } from "../appNotice.js";
 
 function ShareRow({ path, title }) {
   const [url, setUrl] = useState(`${window.location.origin}${path}`);
@@ -67,7 +68,7 @@ export function DocumentsPage() {
               <Link to={`/worldwide/documents/${doc.id}`} className="btn-primary">Read</Link>
             </div>
           ) : doc.readable && doc.download_path ? (
-            <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>
+            <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => showAppNotice(error.message))}>Download</button>
           ) : (
             <a className="btn-primary" href={doc.source_url}>Open on celestialchurch.com</a>
           )}
@@ -91,7 +92,7 @@ export function DocumentReader() {
       <Link to="/worldwide/documents" className="btn-secondary">Back</Link>
       <h1 className="text-xl font-semibold">{titleCase(doc.title)}</h1>
       {doc.kind === "pdf" && doc.download_path && (
-        <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => alert(error.message))}>Download</button>
+        <button type="button" className="btn-primary" onClick={() => openAuthFile(doc.download_path, `${doc.title}.pdf`).catch((error) => showAppNotice(error.message))}>Download</button>
       )}
       {doc.body_text && <div className="card whitespace-pre-wrap p-4 text-base leading-7">{polishLongText(doc.body_text).replace(/^Courtesy: .+$/m, "").trim()}</div>}
       <CourtesyLine credit={doc.source_credit} href={doc.source_url} />

@@ -6,7 +6,7 @@ const fallback = { tagline: DEFAULT_TAGLINE, cup_name: DEFAULT_CUP_NAME, tour: D
 
 function fromConfig(data) {
   return {
-    tagline: data?.tagline || DEFAULT_TAGLINE,
+    tagline: typeof data?.tagline === "string" ? data.tagline : DEFAULT_TAGLINE,
     cup_name: data?.cup_name || DEFAULT_CUP_NAME,
     tour: Array.isArray(data?.tour) && data.tour.length === 3 ? data.tour : DEFAULT_TOUR,
   };
@@ -16,7 +16,7 @@ export function useBrand() {
   const { config } = useAuth();
   const [brand, setBrand] = useState(() => fromConfig(config));
   useEffect(() => {
-    if (config?.tagline) setBrand(fromConfig(config));
+    if (config && Object.prototype.hasOwnProperty.call(config, "tagline")) setBrand(fromConfig(config));
   }, [config]);
   useEffect(() => {
     let cancelled = false;

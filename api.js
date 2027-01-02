@@ -37,15 +37,28 @@ import { handleManualPayments } from "./manual-payments.js";
 import { attachTimeHeaders, handleOfflineDaily, recordOnlineCommit, trackAuthenticated } from "./offline-daily.js";
 import { handleSponsorship } from "./sponsorship.js";
 import { handleReadings } from "./readings-api.js";
+import { handleBibleCross } from "./bible-cross.js";
+import { handlePostActivity, showActivityCounts, viewCount } from "./post-activity.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
 import { discoverySettings } from "./most-loved.js";
 import { publicBrand } from "./brand.js";
+import {
+  accountStateError,
+  authorHiddenFromMembers,
+  lookupAccount,
+  needsRestore,
+  needsSignup,
+  reopenExpiredAccount,
+  withinRestoreWindow,
+} from "./account-state.js";
 import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { handleBackups } from "./backups-api.js";
 import { handleGifts, noteMemberRequest, photoOf } from "./gifts-api.js";
+import { handleCupOrganiser, isCupOrganiser, listCupOrganisers } from "./cup-organiser.js";
+import { largePhoto } from "./gifts.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
 
@@ -130,7 +143,9 @@ function ensureUser(identity) {
   const db = getDb();
   const existing = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
   if (existing) {
+    if (needsRestore(existing)) throw accountStateError("restore");
     if (existing.deleted_at) {
+      if (flags().auth_signup_flow_enabled) throw accountStateError("signup");
       const error = new Error("Please login");
       error.status = 401;
       throw error;
@@ -152,11 +167,7 @@ function ensureUser(identity) {
     activatePermissions(user);
     return db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
   }
-  if (flags().auth_signup_flow_enabled) {
-    const error = new Error("No account found. Please sign up.");
-    error.status = 404;
-    throw error;
-  }
+  if (flags().auth_signup_flow_enabled) throw accountStateError("signup");
   db.prepare(
     `INSERT INTO users (id, email, display_name, photo_url, role, created_at)
      VALUES (?, ?, ?, ?, 'member', ?)`
@@ -240,6 +251,10 @@ function protectedMedia(row, field) {
   return `/media/${row.id}/view`;
 }
 
+function authorRow(authorId) {
+  return getDb().prepare("SELECT id, deleted_at, purged_at, suspended_at, premium_until, avatar_url, photo_url, birth_month, birth_day, birthday_share_consent, birthday_decor_off FROM users WHERE id = ?").get(authorId) || null;
+}
+
 function serializePost(row, viewer) {
   const counts = reactionCounts("post", row.id);
   const mine = viewerReactions(viewer?.id, "post", row.id);
@@ -250,7 +265,8 @@ function serializePost(row, viewer) {
     id: row.id,
     author_id: row.author_id,
     author_name: row.author_name || "Member",
-    author_photo: photoOf(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
+    author_photo: photoOf(getDb().prepare("SELECT avatar_thumb_url, avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
+    author_photo_large: largePhoto(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
     author_role: authorRole(row.author_id),
     category: row.category,
     title: row.title || "",
@@ -266,10 +282,11 @@ function serializePost(row, viewer) {
     loves: counts.love,
     likes: counts.like,
     replies,
+    views: viewCount(row.id),
     loved: mine.love,
     liked: mine.like,
     can_report: !isAdminRole(authorRole(row.author_id)),
-    premium: isPremium(getDb().prepare("SELECT premium_until FROM users WHERE id = ?").get(row.author_id) || {}),
+    premium: isPremium(getDb().prepare("SELECT premium_until, deleted_at FROM users WHERE id = ?").get(row.author_id) || {}),
     birthday_today: (() => {
       const author = getDb().prepare("SELECT birth_month, birth_day, birthday_share_consent, birthday_decor_off, deleted_at FROM users WHERE id = ?").get(row.author_id);
       return Boolean(author && author.birthday_share_consent && !author.birthday_decor_off && !author.deleted_at && birthdayMatches(author));
@@ -456,9 +473,18 @@ function newsFeedItems() {
       event_date: row.starts_at || "",
       sort_at: row.created_at,
     }));
+  const master = String(process.env.MASTER_ADMIN_EMAIL || "").trim().toLowerCase();
   const posts = getDb()
-    .prepare("SELECT * FROM posts WHERE status = 'visible'")
-    .all()
+    .prepare(
+      `SELECT posts.* FROM posts
+       JOIN users ON users.id = posts.author_id
+       WHERE posts.status = 'visible'
+         AND (users.deleted_at IS NULL OR users.deleted_at = '')
+         AND (users.suspended_at IS NULL OR users.suspended_at = '')
+         AND (users.purged_at IS NULL OR posts.created_at > users.purged_at)
+         AND (users.role = 'admin' OR lower(COALESCE(users.email, '')) = ?)`
+    )
+    .all(master)
     .map((row) => ({
       kind: row.category === "video" ? "message" : row.category === "hymn" ? "hymn" : "post",
       id: row.id,
@@ -481,6 +507,7 @@ function newsFeedItems() {
 function publicApi(method, path, url) {
   if (method === "POST" && path === "/api/signup") return true;
   if (method === "GET" && (path === "/api/config" || path === "/api/ping")) return true;
+  if (method === "GET" && (path === "/api/bible/passage" || path === "/api/bible/related")) return true;
   if (method === "GET" && path === "/.well-known/assetlinks.json") return true;
   if (method === "POST" && path === "/api/paystack/webhook") return true;
   if (method === "GET" && path === "/api/contests/unsubscribe") return true;
@@ -532,14 +559,41 @@ export async function handleApi(req, res) {
         public_app_url: publicAppUrl(req),
         android_app_url: discoverySettings().android_app_url || "",
         ...publicBrand(discoverySettings()),
+        show_activity_counts: showActivityCounts(),
       });
     }
 
+    if (method === "GET" && path === "/api/me") {
+      const header = req.headers.authorization || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (!token) return json(res, 401, { error: "Please login" });
+      const identity = await verifyIdToken(token);
+      const existing = lookupAccount(identity.uid);
+      if (flags().auth_signup_flow_enabled && needsRestore(existing)) {
+        return json(res, 200, { restore_available: true, deleted_at: existing.deleted_at });
+      }
+      if (flags().auth_signup_flow_enabled && needsSignup(existing)) {
+        return json(res, 200, { needs_signup: true });
+      }
+    }
+    if (method === "POST" && path === "/api/account/restore") {
+      const header = req.headers.authorization || "";
+      const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+      if (!token) return json(res, 401, { error: "Please login" });
+      const identity = await verifyIdToken(token);
+      const existing = lookupAccount(identity.uid);
+      if (!existing || !needsRestore(existing)) return json(res, 409, { error: "This account cannot be restored." });
+      getDb().prepare("UPDATE users SET deleted_at = NULL WHERE id = ?").run(existing.id);
+      getDb().prepare("INSERT INTO audit_log (id, actor_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)")
+        .run(crypto.randomUUID(), existing.id, "restore_account", existing.id, new Date().toISOString());
+      return json(res, 200, { ok: true, restored: true });
+    }
     if (!publicApi(method, path, url)) await requireUser(req);
     if (await replayRequest(req, res, path)) return;
 
     if (await handleOfflineDaily(req, res, { requireUser, readBody, dailyStatus })) return;
     if (await handleReadings(req, res, { requireUser, readBody })) return;
+    if (await handleBibleCross(req, res, { requireUser, isMaster: (user) => roleOf(user) === "master_admin" })) return;
     if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;
@@ -553,6 +607,7 @@ export async function handleApi(req, res) {
     }
     if (await handleJourneys(req, res, { requireUser })) return;
     if (await handleTeams(req, res, { requireUser, optionalUser })) return;
+    if (await handleCupOrganiser(req, res, { requireUser, readBody, json })) return;
     if (await handleEngine(req, res)) return;
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;
@@ -566,8 +621,10 @@ export async function handleApi(req, res) {
         id: user.id,
         display_name: user.display_name || "Member",
         photo_url: photoOf(user),
+        photo_large: largePhoto(user) || user.photo_url || "",
         role: roleOf(user),
         permissions: permissionsFor(user),
+        cup_organiser: isCupOrganiser(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
         gift_until: user.gift_until || null,
@@ -640,6 +697,7 @@ export async function handleApi(req, res) {
       return json(res, 200, {
         display_name: user.display_name || "Member",
         photo_url: photoOf(user),
+        photo_large: largePhoto(user) || user.photo_url || "",
         role: roleOf(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
@@ -666,6 +724,7 @@ export async function handleApi(req, res) {
         personal_longest_streak: personal.streak_longest,
         offline_practice_runs: personal.offline_runs,
         email_contests: user.email_contests !== 0,
+        premium_wall_opt_in: Boolean(user.premium_wall_opt_in),
         winner_badge: winnerBadge(user.id),
         contest_wins: contestWins(user.id),
         ...constitutionSummary(user.id),
@@ -683,6 +742,15 @@ export async function handleApi(req, res) {
       getDb().prepare("UPDATE users SET email_contests = ? WHERE id = ?").run(body.email_contests ? 1 : 0, user.id);
       return json(res, 200, { ok: true });
     }
+
+    if (await handlePostActivity(req, res, {
+      requireUser,
+      optionalUser,
+      authorHidden: authorHiddenFromMembers,
+      authorRow,
+      serializePost,
+      blockedIds,
+    })) return;
 
     if (method === "GET" && path === "/api/posts") {
       const viewer = await optionalUser(req);
@@ -715,12 +783,12 @@ export async function handleApi(req, res) {
       const rows = getDb()
         .prepare(`SELECT * FROM posts WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT ?`)
         .all(...params, since ? Math.min(limit, 20) : limit)
-        .filter((row) => !blocked.has(row.author_id));
+        .filter((row) => !blocked.has(row.author_id) && !authorHiddenFromMembers(authorRow(row.author_id), row.created_at));
       const updates = ids.length
         ? getDb()
             .prepare(`SELECT * FROM posts WHERE id IN (${ids.map(() => "?").join(",")}) AND status != 'deleted'`)
             .all(...ids)
-            .filter((row) => !blocked.has(row.author_id))
+            .filter((row) => !blocked.has(row.author_id) && !authorHiddenFromMembers(authorRow(row.author_id), row.created_at))
             .map((row) => serializePost(row, viewer))
         : [];
       return json(res, 200, {
@@ -739,12 +807,13 @@ export async function handleApi(req, res) {
         return json(res, 404, { error: "Post not found" });
       }
       if (blockedIds(viewer?.id).has(row.author_id)) return json(res, 404, { error: "Post not found" });
+      const hiddenAuthor = authorHiddenFromMembers(authorRow(row.author_id), row.created_at);
       const replies = getDb()
         .prepare(
           `SELECT * FROM replies WHERE post_id = ? AND ${canSeeHidden(viewer) ? "status != 'deleted'" : "status = 'visible'"} ORDER BY created_at ASC`
         )
         .all(id)
-        .filter((reply) => !blockedIds(viewer?.id).has(reply.author_id))
+        .filter((reply) => !blockedIds(viewer?.id).has(reply.author_id) && !authorHiddenFromMembers(authorRow(reply.author_id), reply.created_at))
         .map((reply) => {
           const counts = reactionCounts("reply", reply.id);
           const mine = viewerReactions(viewer?.id, "reply", reply.id);
@@ -753,7 +822,8 @@ export async function handleApi(req, res) {
             post_id: reply.post_id,
             author_id: reply.author_id,
             author_name: reply.author_name || "Member",
-            author_photo: photoOf(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
+            author_photo: photoOf(getDb().prepare("SELECT avatar_thumb_url, avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
+            author_photo_large: largePhoto(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
             body: reply.body || "",
             photo_url: reply.photo_url || "",
             status: reply.status,
@@ -762,10 +832,27 @@ export async function handleApi(req, res) {
             likes: counts.like,
             loved: mine.love,
             liked: mine.like,
-            premium: isPremium(getDb().prepare("SELECT premium_until FROM users WHERE id = ?").get(reply.author_id) || {}),
+            premium: isPremium(getDb().prepare("SELECT premium_until, deleted_at FROM users WHERE id = ?").get(reply.author_id) || {}),
             can_report: !isAdminRole(authorRole(reply.author_id)),
           };
         });
+      if (hiddenAuthor) {
+        return json(res, 200, {
+          post: {
+            id: row.id,
+            unavailable: true,
+            body: "This post is unavailable",
+            title: "",
+            author_name: "",
+            author_photo: "",
+            created_at: row.created_at,
+            media_type: "none",
+            media_url: "",
+            status: row.status,
+          },
+          replies,
+        });
+      }
       return json(res, 200, { post: serializePost(row, viewer), replies });
     }
 
@@ -1404,7 +1491,7 @@ export async function handleApi(req, res) {
       res.end();
       return;
     }
-    if (status === 409 && error.body) return json(res, 409, error.body);
+    if (error.body) return json(res, status, error.body);
     return json(res, status, { error: status === 500 ? "Server error" : error.message });
   }
 }

@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { timeLabel } from "../apiClient";
+import TimeText, { DayText } from "./TimeText";
+import { LinkedText } from "./VerseSheet";
 import AuthMedia from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
 
@@ -32,7 +33,7 @@ export default function NewsCard({ item, listId = "news" }) {
         {item.pinned && <span className="text-xs font-semibold text-[var(--blue-600)]">Pinned</span>}
       </div>
       <Link to={hrefFor(item)} className="mt-1 block font-medium">{item.title}</Link>
-      {item.excerpt && !sameLine(item.title, item.excerpt) && <p className="mt-1 line-clamp-2 text-[var(--muted)]">{item.excerpt}</p>}
+      {item.excerpt && !sameLine(item.title, item.excerpt) && <p className="mt-1 line-clamp-2 text-[var(--muted)]"><LinkedText text={item.excerpt} /></p>}
       {item.media_type === "photo" && item.media_url && (
         <AuthMedia src={item.media_url} alt="" className="mt-3 max-h-40 w-full rounded-xl object-cover" />
       )}
@@ -43,7 +44,7 @@ export default function NewsCard({ item, listId = "news" }) {
         <img src={`https://i.ytimg.com/vi/${item.youtube_id}/hqdefault.jpg`} alt="" className="mt-3 aspect-video w-full rounded-xl object-cover" />
       )}
       <p className="mt-2 text-xs text-[var(--muted)]">
-        {item.kind === "event" && item.event_date ? item.event_date : timeLabel(item.date || item.created_at)}
+        {item.kind === "event" && item.event_date ? <DayText value={item.event_date} /> : <TimeText value={item.date || item.created_at} />}
       </p>
     </article>
   );

@@ -1,4 +1,6 @@
 import { auth } from "./firebase/config";
+import { friendlyError } from "./friendlyError.js";
+import { noteSaveResult } from "./saveNotice.js";
 import { showConnecting, tappedButton, waitToRetry } from "./connecting";
 import { isInstalled } from "./offline/installed";
 import { connectionFailed, connectionWorked, deviceId, hasPending, isOffline, offlineHeaders, recordServerTime, uniqueId } from "./offline/state";
@@ -14,9 +16,7 @@ export function connectionError() {
 }
 
 function shownError(message, fallback) {
-  const text = String(message || "").trim();
-  if (!text || text === "Not found" || text === "Request failed") return fallback;
-  return text;
+  return friendlyError(message, fallback);
 }
 
 function later(ms) {
@@ -148,18 +148,25 @@ export function api(path, { method = "GET", body, signal, retry, action = false,
   const keep = retry ?? (read || Boolean(button));
   const requestId = keep && !read ? uniqueId() : null;
   const attempt = () => send(path, { method, body, signal, timeout, requestId });
-  if (!keep) return attempt();
+  const watched = (promise) => promise.then((data) => {
+    noteSaveResult(true, method);
+    return data;
+  }, (error) => {
+    noteSaveResult(false, method);
+    throw error;
+  });
+  if (!keep) return watched(attempt());
 
   const key = `${auth.currentUser?.uid || ""}|${method}|${path}|${body === undefined ? "" : JSON.stringify(body)}`;
   const entry = (!signal && waiting.get(key)) || keepTrying(key, attempt, { button, signal, giveUpAfter: read ? 0 : ACTION_WINDOW });
   const uid = auth.currentUser?.uid;
-  if (!read || !uid || !READING_PATH.test(path) || !isInstalled()) return entry.promise;
+  if (!read || !uid || !READING_PATH.test(path) || !isInstalled()) return watched(entry.promise);
   const saved = Promise.race([entry.failed, later(SLOW)])
     .then(() => import("./offline/content.js"))
     .then(({ savedResponse }) => savedResponse(uid, path))
     .catch(() => null)
     .then((value) => value ?? entry.promise);
-  return Promise.race([entry.promise, saved]);
+  return watched(Promise.race([entry.promise, saved]));
 }
 
 export async function apiImport(path, text, onProgress) {
@@ -199,7 +206,7 @@ export async function apiImport(path, text, onProgress) {
   }
   if (!donePayload) throw new Error("The import did not finish");
   if (donePayload.status >= 400) {
-    const error = new Error((donePayload.errors || [])[0]?.error || donePayload.summary || "Import failed");
+    const error = new Error(friendlyError((donePayload.errors || [])[0]?.error || donePayload.summary, "This is not available right now. Please try again."));
     error.status = donePayload.status;
     error.data = donePayload;
     throw error;
@@ -242,7 +249,7 @@ export async function apiImportFile(path, file, onProgress) {
   }
   if (!donePayload) throw new Error("The import did not finish");
   if (donePayload.status >= 400) {
-    const error = new Error((donePayload.errors || [])[0]?.error || donePayload.summary || "Import failed");
+    const error = new Error(friendlyError((donePayload.errors || [])[0]?.error || donePayload.summary, "This is not available right now. Please try again."));
     error.status = donePayload.status;
     error.data = donePayload;
     throw error;

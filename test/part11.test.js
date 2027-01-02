@@ -54,7 +54,7 @@ after(async () => {
 
 test("tagline and Hallelujah Cup name are public, editable, and old contest links stay", async () => {
   const config = await request("GET", "/api/config", { token: null });
-  assert.equal(config.data.tagline, "The No. 1 social, gamified app by CCC Meiran Central Parish.");
+  assert.equal(config.data.tagline, "");
   assert.equal(config.data.cup_name, "Hallelujah Cup");
   assert.equal(config.data.tour.length, 3);
 

@@ -10,6 +10,8 @@ import JourneyPage from "./pages/JourneyPage";
 import JournalPage from "./pages/JournalPage";
 import DonatePage from "./pages/DonatePage";
 import MorePage from "./pages/MorePage";
+import LearnMorePage from "./pages/LearnMorePage";
+import OrganiseCupPage from "./pages/OrganiseCupPage";
 import ContactPage from "./pages/ContactPage";
 import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
@@ -26,10 +28,17 @@ import HeaderLogo from "./components/HeaderLogo";
 import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
+import RestorePage from "./pages/RestorePage";
+import TimeText from "./components/TimeText";
+import { VerseSheetProvider } from "./components/VerseSheet";
+import { rememberReturnPath } from "./signInReturn.js";
+import { notificationsLabel, unreadBadge } from "./notificationCount.js";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
 import LoginGate from "./components/LoginGate";
+import SaveNotice from "./components/SaveNotice";
+import AppNotice from "./components/AppNotice";
 import { PlayerProvider } from "./components/SharedPlayer";
 import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout, CelestialAboutSection } from "./pages/WorldwidePage";
 import ConstitutionPage from "./pages/ConstitutionPage";
@@ -84,27 +93,44 @@ function Wordmark({ compact = false }) {
 function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, me, loading } = useAuth();
+  const { user, me, loading, config } = useAuth();
   const sponsors = useSponsors();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
 
+  const readyForNotes = Boolean(user && me && !me.needs_signup && !me.restore_available);
+
+  const loadUnread = () => {
+    if (!readyForNotes) {
+      setUnread(0);
+      return;
+    }
+    api("/api/notifications/unread", { retry: false }).then((data) => {
+      setUnread(Number(data.unread) || 0);
+    }).catch(() => {});
+  };
+
   const loadNotes = (poll = false) => {
-    if (!user) {
+    if (!readyForNotes) {
       setNotes([]);
       setUnread(0);
       return;
     }
     api("/api/notifications", { retry: poll ? false : undefined }).then((data) => {
       setNotes(data.items || []);
-      setUnread(data.unread || 0);
+      if (data.unread != null) setUnread(Number(data.unread) || 0);
     }).catch(() => {});
+    loadUnread();
   };
 
   useEffect(() => {
-    loadNotes();
-  }, [user, location.pathname]);
+    loadUnread();
+  }, [user, me, location.pathname]);
+
+  useEffect(() => {
+    if (!user) rememberReturnPath(`${location.pathname}${location.search}`);
+  }, [user, location.pathname, location.search]);
 
   useEffect(() => {
     const code = new URLSearchParams(location.search).get("invite");
@@ -128,17 +154,42 @@ function Shell() {
   }, []);
 
   useEffect(() => {
+    if (!openNotes) return;
+    loadNotes();
+  }, [openNotes]);
+
+  useEffect(() => {
     if (!user) return undefined;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) loadNotes(true);
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [user]);
+    let timer = 0;
+    const stop = () => {
+      if (timer) window.clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      stop();
+      if (document.hidden) return;
+      timer = window.setInterval(loadUnread, 60_000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else {
+        loadUnread();
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [user, me]);
 
   const openNote = async (item) => {
     setOpenNotes(false);
     await api("/api/notifications/read", { method: "POST", body: { id: item.id }, retry: false }).catch(() => {});
-    loadNotes();
+    loadUnread();
+    if (openNotes) loadNotes(true);
     if (item.post_id) navigate(`/post/${item.post_id}`);
     else if (item.type === "contest") navigate("/game?tab=contests");
     else if (item.type === "constitution") navigate("/worldwide/constitution");
@@ -183,26 +234,38 @@ function Shell() {
           <HeaderLogo />
           <GlobalSearch />
           {user && (
-            <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label="Notifications" onClick={() => setOpenNotes((open) => !open)}>
-              <Bell size={20} />
-              {unread > 0 && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]">{unread > 99 ? "99+" : unread}</span>}
+            <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label={notificationsLabel(unread)} aria-expanded={openNotes} onClick={() => setOpenNotes((open) => !open)}>
+              <Bell size={20} aria-hidden="true" />
+              {unreadBadge(unread) && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]" aria-hidden="true">{unreadBadge(unread)}</span>}
             </button>
           )}
-          {user && (
+          {user && me && !me.needs_signup && !me.restore_available && (
             <Link to="/profile" aria-label="Profile" className="shrink-0">
-              <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
+              <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} largePhoto={me?.photo_large || me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
             </Link>
           )}
         </header>
         {openNotes && (
-          <div className="app-notifications card mx-4 mt-2 p-3">
+          <div className="app-notifications card mx-4 mt-2 p-3" role="region" aria-label="Notifications">
+            {unread > 0 && (
+              <button type="button" className="btn-secondary mb-2 w-full" onClick={async () => {
+                await api("/api/notifications/read", { method: "POST", body: {}, retry: false }).catch(() => {});
+                loadNotes(true);
+              }}>Mark all as read</button>
+            )}
             {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No notifications yet.</p>}
-            {notes.map((item) => (
-              <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)}>
-                {item.body}
-                {!item.read_at && <span className="ml-2 text-xs text-[var(--blue-700)]">Unread</span>}
-              </button>
-            ))}
+            {notes.map((item) => {
+              const unreadItem = !item.read_at;
+              return (
+                <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)} aria-label={unreadItem ? `New: ${item.body}` : item.body}>
+                  <span className="flex items-start gap-2">
+                    {unreadItem && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--blue-700)]" aria-hidden="true" />}
+                    <span className={unreadItem ? "font-semibold" : ""}>{item.body}</span>
+                  </span>
+                  <TimeText className="mt-1 block text-xs text-[var(--muted)]" value={item.created_at} />
+                </button>
+              );
+            })}
           </div>
         )}
         <OfflineStatus />
@@ -210,8 +273,12 @@ function Shell() {
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
-          ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
+          ) : !user && !["/login", "/signup", "/signin", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
+          ) : user && me?.restore_available ? (
+            <RestorePage />
+          ) : user && config?.auth_signup_flow_enabled && me && (me.needs_signup || !me.onboarding_completed) && !["/terms", "/privacy", "/guidelines"].includes(location.pathname) ? (
+            <WelcomePage />
           ) : (
           <Routes>
             <Route path="/" element={<HomePage />} />
@@ -221,12 +288,14 @@ function Shell() {
             <Route path="/event/:id" element={<EventPage />} />
             <Route path="/news" element={<NewsPage />} />
             <Route path="/game" element={<GameHubPage />} />
+            <Route path="/game/organise" element={<OrganiseCupPage />} />
             <Route path="/devotion" element={<DevotionPage />} />
             <Route path="/devotion/prayer" element={<JourneyPage kind="prayer" />} />
             <Route path="/devotion/fruit" element={<JourneyPage kind="fruit" />} />
             <Route path="/devotion/journal" element={<JournalPage />} />
             <Route path="/donate" element={<DonatePage />} />
             <Route path="/more" element={<MorePage />} />
+            <Route path="/learn-more" element={<LearnMorePage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/daily" element={<DailyCommitPage />} />
@@ -256,7 +325,10 @@ function Shell() {
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/delete-account" element={<DeleteAccountPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<Navigate to="/login" replace />} />
+            <Route path="/signin" element={<Navigate to="/login" replace />} />
             <Route path="/welcome" element={<WelcomePage />} />
+            <Route path="/restore" element={<RestorePage />} />
           </Routes>
           )}
         </main>
@@ -265,6 +337,8 @@ function Shell() {
 
       {location.pathname.replace(/\/+$/, "") !== "/admin" && <SponsorStrip />}
       <WelcomeTour />
+      <SaveNotice />
+      <AppNotice />
       <nav className="bottom-nav" aria-label="Main menu">
         {links.map((link) => (
           <NavLink key={link.to} to={link.to} end={link.to === "/"} className={({ isActive }) => `flex min-h-11 min-w-11 flex-col items-center justify-center px-2 text-xs ${isActive ? "font-medium text-[var(--blue-700)]" : "text-[var(--muted)]"}`}>
@@ -289,7 +363,9 @@ export default function App() {
     <AuthProvider>
       <PlayerProvider>
         <Router>
-          <SponsoredShell />
+          <VerseSheetProvider>
+            <SponsoredShell />
+          </VerseSheetProvider>
         </Router>
       </PlayerProvider>
     </AuthProvider>

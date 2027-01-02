@@ -9,6 +9,7 @@ import { usePlaylist } from "./SharedPlayer";
 import { queueItems } from "../../play-queue.js";
 import EmptyState from "./EmptyState";
 import { MessageCircle } from "lucide-react";
+import { showAppNotice } from "../appNotice.js";
 
 export default function MessagePage() {
   const { can } = useAuth();
@@ -32,11 +33,11 @@ export default function MessagePage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || busy) return;
-    if (!title.trim()) return alert("Title is required");
+    if (!title.trim()) return showAppNotice("Title is required");
     const kind = kindFromFile(file);
-    if (kind !== "audio" && kind !== "video") return alert("A Message can be audio or video only");
+    if (kind !== "audio" && kind !== "video") return showAppNotice("A Message can be audio or video only");
     const problem = fileProblem(file, kind);
-    if (problem) return alert(problem);
+    if (problem) return showAppNotice(problem);
     setBusy(true);
     try {
       const mediaUrl = await uploadFile(file, kind);
@@ -56,7 +57,7 @@ export default function MessagePage() {
       setDescription("");
       await load();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setBusy(false);
     }

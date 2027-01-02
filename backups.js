@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { APP_TIMEZONE, calendarDate } from "./calendar.js";
 import { databaseFolder, databasePath, getDb, setBackupModule } from "./db.js";
+import { deleteBackupObject, listBackupObjects, putBackupObject, r2Config } from "./storage.js";
 
 const KEEP = 14;
 const LOW_DISK = 500 * 1024 * 1024;
@@ -11,6 +12,7 @@ const NAME = /^parish-backup-\d{4}-\d{2}-\d{2}T\d{9}Z\.sqlite$/;
 let freeBytes = defaultFreeBytes;
 let warning = "";
 let lastDaily = "";
+let offsite = r2Config() ? "OK" : "not configured";
 
 function defaultFreeBytes(folder) {
   const stats = fs.statfsSync(folder);
@@ -27,6 +29,36 @@ export function backupsFolder() {
 
 export function backupWarning() {
   return warning;
+}
+
+export function offsiteStatus() {
+  if (!r2Config()) return "not configured";
+  return offsite;
+}
+
+export async function copyBackupOffsite(name) {
+  if (!r2Config()) {
+    offsite = "not configured";
+    console.warn("Warning: off-site backup copy is not configured.");
+    return { ok: false, status: offsite };
+  }
+  const file = backupFile(name);
+  if (!file) {
+    offsite = "failed";
+    console.warn("Warning: the off-site backup copy failed.");
+    return { ok: false, status: offsite };
+  }
+  try {
+    await putBackupObject(`backups/${name}`, fs.readFileSync(file));
+    const keys = (await listBackupObjects()).sort().reverse();
+    for (const key of keys.slice(14)) await deleteBackupObject(key);
+    offsite = "OK";
+    return { ok: true, status: offsite };
+  } catch {
+    offsite = "failed";
+    console.warn("Warning: the off-site backup copy failed.");
+    return { ok: false, status: offsite };
+  }
 }
 
 function stamp(at = new Date()) {
@@ -120,7 +152,9 @@ export function maybeDailyBackup(at = new Date()) {
   if (lastDaily === clock.date) return null;
   lastDaily = clock.date;
   try {
-    return createBackup("daily");
+    const result = createBackup("daily");
+    if (result && !result.skipped) copyBackupOffsite(result.name).catch(() => {});
+    return result;
   } catch (error) {
     console.warn("Warning: the daily backup was skipped.", error.message);
     return null;

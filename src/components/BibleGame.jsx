@@ -497,7 +497,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
           {(!contestId || user) && (
             <>
               {best?.level > 0 && !contestId && <p className="text-sm">Your best: Level {best.level}, score {best.score}</p>}
-              {!user && <p className="text-sm">Login with Google to save your score</p>}
+              {!user && <p className="text-sm">Continue with Google to save your score</p>}
               <button type="button" className="btn-primary w-full" aria-disabled={starting ? "true" : undefined} onClick={start}>
                 {contestId ? "Play" : hasSaved ? "Resume saved round" : "Start practice"}
               </button>
@@ -575,7 +575,7 @@ export default function BibleGame({ game, contestId = null, autoStart = false, i
           <p className="mt-2 text-lg font-semibold">Score {ended.score}</p>
           <p className="text-sm">Level {ended.level}</p>
           {ended.mode === "contest" && ended.reveal?.correct_text && <p className="mt-2 text-sm">{ended.reveal.correct_order && ended.reveal.reference ? `${ended.reveal.reference}: ` : ""}The correct {ended.reveal.correct_order ? "order" : "answer"} was: {ended.reveal.correct_text}</p>}
-          {!user && <p className="mt-2 text-sm">Login with Google to save your score</p>}
+          {!user && <p className="mt-2 text-sm">Continue with Google to save your score</p>}
           <div className="mt-4 flex flex-col gap-2">
             {ended.mode === "contest" ? (
               <>
