@@ -85,7 +85,7 @@ function Editor({ journal, entry, onSave, onCancel }) {
       )}
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn-primary" aria-disabled={busy}>Save entry</button>
+        <button type="submit" className="btn-primary" aria-disabled={busy}>{busy ? "Saving..." : "Save entry"}</button>
         <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
       </div>
     </form>

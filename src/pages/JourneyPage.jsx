@@ -101,7 +101,7 @@ function DayJournal({ uid, journey, content }) {
       <TextBox id="day-journal" label="Private journal entry" rows={5} value={text} onChange={(value) => { setText(value); setMessage(""); }} />
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-secondary" aria-disabled={busy}>Save to My Journal</button>
+        <button type="submit" className="btn-secondary" aria-disabled={busy}>{busy ? "Saving..." : "Save to My Journal"}</button>
         <Link to="/devotion/journal" className="inline-flex min-h-11 items-center text-sm">Open My Journal</Link>
       </div>
       <p role="status" className="text-sm">{message}</p>

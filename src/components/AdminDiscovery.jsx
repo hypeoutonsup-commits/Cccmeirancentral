@@ -162,7 +162,7 @@ export function AdminChurchInformation() {
         <input type="checkbox" checked={showCounts} onChange={(event) => setShowCounts(event.target.checked)} />
         Show activity counts
       </label>
-      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save church information"}</button>
+      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving..." : "Save church information"}</button>
     </form>
     <div className="card space-y-2 p-4">
       <button type="button" className="btn-secondary" onClick={downloadBible}>Download KJV as Excel</button>
@@ -303,7 +303,7 @@ export function AdminMostLovedSettings() {
       <input id="most-loved-days" type="number" inputMode="numeric" min="1" max="3650" step="1" required value={days} disabled={!loaded} onChange={(event) => setDays(event.target.value)} className="min-h-11 w-full rounded-xl border px-3" />
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>
-      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving…" : "Save settings"}</button>
+      <button type="submit" className="btn-primary" disabled={!loaded || busy}>{busy ? "Saving..." : "Save settings"}</button>
     </form>
   );
 }

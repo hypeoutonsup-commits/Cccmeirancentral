@@ -135,39 +135,54 @@ export default function CommunityPage() {
 
   return (
     <div className="mx-auto w-full max-w-[960px]">
-      <div
-        className="tab-row"
-        role="tablist"
-        aria-label="Community"
-        onKeyDown={(event) => {
-          const tabs = ["Posts", "Popular", "Events", "Prayer", "Hymns", "Message"];
-          const index = tabs.indexOf(activeTab);
-          let next = null;
-          if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
-          if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
-          if (event.key === "Home") next = 0;
-          if (event.key === "End") next = tabs.length - 1;
-          if (next === null) return;
-          event.preventDefault();
-          setActiveTab(tabs[next]);
-          event.currentTarget.querySelectorAll('[role="tab"]')[next]?.focus();
-        }}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            id={`community-tab-${tab}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab}
-            aria-controls={`community-panel-${tab}`}
-            tabIndex={activeTab === tab ? 0 : -1}
-            onClick={() => setActiveTab(tab)}
-            className="tab-pill"
-          >
-            {tab}
-          </button>
-        ))}
+      <div className="flex items-center gap-2 overflow-x-auto px-4 pt-3">
+        <div
+          className="tab-row !px-0 !pt-0"
+          role="tablist"
+          aria-label="Community"
+          onKeyDown={(event) => {
+            const order = ["Posts", "Popular", "Events", "Prayer", "Hymns", "Message"];
+            const index = order.indexOf(activeTab);
+            let next = null;
+            if (event.key === "ArrowRight") next = (index + 1) % order.length;
+            if (event.key === "ArrowLeft") next = (index - 1 + order.length) % order.length;
+            if (event.key === "Home") next = 0;
+            if (event.key === "End") next = order.length - 1;
+            if (next === null) return;
+            event.preventDefault();
+            setActiveTab(order[next]);
+            document.getElementById(`community-tab-${order[next]}`)?.focus();
+          }}
+        >
+          {["Posts", "Events", "Prayer", "Hymns", "Message"].map((tab) => (
+            <button
+              key={tab}
+              id={`community-tab-${tab}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab}
+              aria-controls={`community-panel-${tab}`}
+              tabIndex={activeTab === tab ? 0 : -1}
+              onClick={() => setActiveTab(tab)}
+              className="tab-pill"
+              style={{ order: tab === "Posts" ? 1 : 3 }}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+        <button
+          id="community-tab-Popular"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "Popular"}
+          aria-controls="community-panel-Popular"
+          tabIndex={activeTab === "Popular" ? 0 : -1}
+          onClick={() => setActiveTab("Popular")}
+          className="tab-pill shrink-0"
+        >
+          Popular
+        </button>
       </div>
 
       <div role="tabpanel" id={`community-panel-${activeTab}`} aria-labelledby={`community-tab-${activeTab}`}>

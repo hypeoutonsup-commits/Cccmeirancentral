@@ -139,7 +139,7 @@ export default function Composer({ onPosted, docked = false }) {
           <button type="button" className="btn-secondary" onClick={() => setExpanded(false)}>Close</button>
         )}
         <button type="button" disabled={sending} onClick={submit} className="btn-primary flex-1">
-          {sending ? "Posting…" : "Post"}
+          {sending ? "Saving..." : "Post"}
         </button>
       </div>
     </div>

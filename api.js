@@ -717,6 +717,7 @@ export async function handleApi(req, res) {
         personal_longest_streak: personal.streak_longest,
         offline_practice_runs: personal.offline_runs,
         email_contests: user.email_contests !== 0,
+        premium_wall_opt_in: Boolean(user.premium_wall_opt_in),
         winner_badge: winnerBadge(user.id),
         contest_wins: contestWins(user.id),
         ...constitutionSummary(user.id),
