@@ -28,6 +28,7 @@ import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
 import RestorePage from "./pages/RestorePage";
 import TimeText from "./components/TimeText";
+import { notificationsLabel, unreadBadge } from "./notificationCount.js";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
@@ -92,20 +93,33 @@ function Shell() {
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
 
+  const readyForNotes = Boolean(user && me && !me.needs_signup && !me.restore_available);
+
+  const loadUnread = () => {
+    if (!readyForNotes) {
+      setUnread(0);
+      return;
+    }
+    api("/api/notifications/unread", { retry: false }).then((data) => {
+      setUnread(Number(data.unread) || 0);
+    }).catch(() => {});
+  };
+
   const loadNotes = (poll = false) => {
-    if (!user || !me || me.needs_signup || me.restore_available) {
+    if (!readyForNotes) {
       setNotes([]);
       setUnread(0);
       return;
     }
     api("/api/notifications", { retry: poll ? false : undefined }).then((data) => {
       setNotes(data.items || []);
-      setUnread(data.unread || 0);
+      if (data.unread != null) setUnread(Number(data.unread) || 0);
     }).catch(() => {});
+    loadUnread();
   };
 
   useEffect(() => {
-    loadNotes();
+    loadUnread();
   }, [user, me, location.pathname]);
 
   useEffect(() => {
@@ -130,17 +144,42 @@ function Shell() {
   }, []);
 
   useEffect(() => {
+    if (!openNotes) return;
+    loadNotes();
+  }, [openNotes]);
+
+  useEffect(() => {
     if (!user) return undefined;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) loadNotes(true);
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [user]);
+    let timer = 0;
+    const stop = () => {
+      if (timer) window.clearInterval(timer);
+      timer = 0;
+    };
+    const start = () => {
+      stop();
+      if (document.hidden) return;
+      timer = window.setInterval(loadUnread, 60_000);
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else {
+        loadUnread();
+        start();
+      }
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [user, me]);
 
   const openNote = async (item) => {
     setOpenNotes(false);
     await api("/api/notifications/read", { method: "POST", body: { id: item.id }, retry: false }).catch(() => {});
-    loadNotes();
+    loadUnread();
+    if (openNotes) loadNotes(true);
     if (item.post_id) navigate(`/post/${item.post_id}`);
     else if (item.type === "contest") navigate("/game?tab=contests");
     else if (item.type === "constitution") navigate("/worldwide/constitution");
@@ -185,9 +224,9 @@ function Shell() {
           <HeaderLogo />
           <GlobalSearch />
           {user && (
-            <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label="Notifications" onClick={() => setOpenNotes((open) => !open)}>
-              <Bell size={20} />
-              {unread > 0 && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]">{unread > 99 ? "99+" : unread}</span>}
+            <button type="button" className="relative flex h-11 w-11 shrink-0 items-center justify-center text-white" aria-label={notificationsLabel(unread)} aria-expanded={openNotes} onClick={() => setOpenNotes((open) => !open)}>
+              <Bell size={20} aria-hidden="true" />
+              {unreadBadge(unread) && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]" aria-hidden="true">{unreadBadge(unread)}</span>}
             </button>
           )}
           {user && me && !me.needs_signup && !me.restore_available && (
@@ -197,15 +236,26 @@ function Shell() {
           )}
         </header>
         {openNotes && (
-          <div className="app-notifications card mx-4 mt-2 p-3">
+          <div className="app-notifications card mx-4 mt-2 p-3" role="region" aria-label="Notifications">
+            {unread > 0 && (
+              <button type="button" className="btn-secondary mb-2 w-full" onClick={async () => {
+                await api("/api/notifications/read", { method: "POST", body: {}, retry: false }).catch(() => {});
+                loadNotes(true);
+              }}>Mark all as read</button>
+            )}
             {notes.length === 0 && <p className="text-sm text-[var(--muted)]">No notifications yet.</p>}
-            {notes.map((item) => (
-              <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)}>
-                {item.body}
-                {!item.read_at && <span className="ml-2 text-xs text-[var(--blue-700)]">Unread</span>}
-                <TimeText className="mt-1 block text-xs text-[var(--muted)]" value={item.created_at} />
-              </button>
-            ))}
+            {notes.map((item) => {
+              const unreadItem = !item.read_at;
+              return (
+                <button key={item.id} type="button" className="block w-full border-t border-[var(--blue-100)] py-2 text-left text-sm first:border-0" onClick={() => openNote(item)} aria-label={unreadItem ? `New: ${item.body}` : item.body}>
+                  <span className="flex items-start gap-2">
+                    {unreadItem && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[var(--blue-700)]" aria-hidden="true" />}
+                    <span className={unreadItem ? "font-semibold" : ""}>{item.body}</span>
+                  </span>
+                  <TimeText className="mt-1 block text-xs text-[var(--muted)]" value={item.created_at} />
+                </button>
+              );
+            })}
           </div>
         )}
         <OfflineStatus />

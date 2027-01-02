@@ -1262,6 +1262,19 @@ export async function handlePart2(req, res) {
     return true;
   }
 
+  if (method === "GET" && path === "/api/notifications/unread") {
+    const user = await requireUser(req);
+    const unread = getDb()
+      .prepare(
+        `SELECT COUNT(*) AS n FROM notifications
+         WHERE user_id = ? AND read_at IS NULL
+           AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment', 'journey', 'team')`
+      )
+      .get(user.id).n;
+    json(res, 200, { unread });
+    return true;
+  }
+
   if (method === "POST" && path === "/api/notifications/read") {
     const user = await requireUser(req);
     const body = await readJson(req);
@@ -1280,7 +1293,7 @@ export async function handlePart2(req, res) {
       .prepare(
         `SELECT id, type, body, actor_id, target_type, target_id, count, latest_actor_names, read_at, created_at
          FROM notifications
-         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment', 'journey')
+         WHERE user_id = ? AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment', 'journey', 'team')
          ORDER BY created_at DESC LIMIT 50`
       )
       .all(user.id);
@@ -1297,7 +1310,14 @@ export async function handlePart2(req, res) {
         body: memberNotice(row.target_id ? notificationText({ ...row, type }) : row.body),
       };
     });
-    json(res, 200, { items, unread: items.filter((item) => !item.read_at).length });
+    const unread = getDb()
+      .prepare(
+        `SELECT COUNT(*) AS n FROM notifications
+         WHERE user_id = ? AND read_at IS NULL
+           AND type IN ('love', 'amen', 'reply', 'loved', 'liked', 'replied', 'contest', 'constitution', 'prayer', 'payment', 'journey', 'team')`
+      )
+      .get(user.id).n;
+    json(res, 200, { items, unread });
     return true;
   }
 
