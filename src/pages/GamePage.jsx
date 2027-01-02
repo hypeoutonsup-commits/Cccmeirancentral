@@ -529,6 +529,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
       {tab === "Contests" && user && !session && !ended && (
         <section className="space-y-3 px-4">
           <h1 className="text-xl font-semibold text-[var(--blue-900)]">{cup}</h1>
+          {me?.cup_organiser && <Link to="/game/organise" className="btn-primary inline-flex min-h-11 items-center">Organise a cup</Link>}
           {notice && <p role="alert" className="text-sm text-[var(--danger)]">{notice}</p>}
           {contests.map((contest) => {
             const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;

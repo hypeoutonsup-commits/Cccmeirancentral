@@ -57,6 +57,7 @@ import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { handleBackups } from "./backups-api.js";
 import { handleGifts, noteMemberRequest, photoOf } from "./gifts-api.js";
+import { handleCupOrganiser, isCupOrganiser, listCupOrganisers } from "./cup-organiser.js";
 import { largePhoto } from "./gifts.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
@@ -606,6 +607,7 @@ export async function handleApi(req, res) {
     }
     if (await handleJourneys(req, res, { requireUser })) return;
     if (await handleTeams(req, res, { requireUser, optionalUser })) return;
+    if (await handleCupOrganiser(req, res, { requireUser, readBody, json })) return;
     if (await handleEngine(req, res)) return;
     if (await handleGame(req, res)) return;
     if (await handleWorldwide(req, res)) return;
@@ -622,6 +624,7 @@ export async function handleApi(req, res) {
         photo_large: largePhoto(user) || user.photo_url || "",
         role: roleOf(user),
         permissions: permissionsFor(user),
+        cup_organiser: isCupOrganiser(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
         gift_until: user.gift_until || null,

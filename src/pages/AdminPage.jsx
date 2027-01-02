@@ -174,7 +174,7 @@ function AdminPanel() {
     can("contests") && ["contests", "Hallelujah Cup (contests)"],
     can("contests") && ["devotion", "Devotion"],
     can("reports") && ["reports", "Reports"],
-    can("suspend") && !isMaster && ["members", "Members"],
+    (isMaster || can("suspend")) && ["members", "Members"],
     can("home_content") && ["home", "Home content"],
     can("about") && ["worldwide", "Celestial"],
     can("sponsors") && ["sponsors", "Sponsors"],
@@ -272,10 +272,26 @@ function AdminPanel() {
             </div>
           )}
 
+          {open === "members" && isMaster && (
+            <section className="card space-y-1 p-4" aria-labelledby="cup-organisers-heading">
+              <h2 id="cup-organisers-heading" className="font-semibold">Cup organisers</h2>
+              {members.filter((member) => member.cup_organiser && !member.deleted).length === 0 && <p className="text-sm text-[var(--muted)]">No cup organisers yet.</p>}
+              {members.filter((member) => member.cup_organiser && !member.deleted).map((member) => (
+                <p key={`list-${member.id}`} className="text-sm">{member.display_name}</p>
+              ))}
+            </section>
+          )}
           {open === "members" && members.filter((member) => !member.deleted).map((member) => (
-            <article key={member.id} className="card flex items-center justify-between gap-2 p-4">
-              <p>{member.display_name}{member.suspended ? " · suspended" : ""}</p>
-              <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+            <article key={member.id} className="card flex flex-wrap items-center justify-between gap-2 p-4">
+              <p>{member.display_name}{member.suspended ? " · suspended" : ""}{member.cup_organiser ? " · Cup organiser" : ""}</p>
+              <span className="flex flex-wrap gap-2">
+                {isMaster && (
+                  <button type="button" className="btn-secondary" aria-pressed={Boolean(member.cup_organiser)} onClick={() => run(() => api("/api/admin/cup-organisers", { method: "POST", body: { user_id: member.id, enabled: !member.cup_organiser } }))}>
+                    {member.cup_organiser ? "Remove Cup organiser" : "Make Cup organiser"}
+                  </button>
+                )}
+                <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+              </span>
             </article>
           ))}
           {open === "members" && members.some((member) => member.deleted) && (
@@ -736,10 +752,31 @@ function AdminPanel() {
               {(isMaster || can("suspend")) && <AdminDailyCommits />}
               <div className="card space-y-2 p-4">
                 <h2 className="font-medium">Members</h2>
+                {isMaster && (
+                  <div className="space-y-1 border-b pb-2">
+                    <h3 className="font-medium">Cup organisers</h3>
+                    {members.filter((member) => member.cup_organiser && !member.deleted).length === 0 && <p className="text-sm text-[var(--muted)]">No cup organisers yet.</p>}
+                    {members.filter((member) => member.cup_organiser && !member.deleted).map((member) => (
+                      <p key={`organiser-${member.id}`} className="text-sm">{member.display_name}</p>
+                    ))}
+                  </div>
+                )}
                 {members.filter((member) => !member.deleted).map((member) => (
-                  <div key={member.id} className="flex items-center justify-between gap-2">
-                    <span>{member.display_name}{member.suspended ? " · suspended" : ""}</span>
-                    <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+                  <div key={member.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{member.display_name}{member.suspended ? " · suspended" : ""}{member.cup_organiser ? " · Cup organiser" : ""}</span>
+                    <span className="flex flex-wrap gap-2">
+                      {isMaster && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          aria-pressed={Boolean(member.cup_organiser)}
+                          onClick={() => run(() => api("/api/admin/cup-organisers", { method: "POST", body: { user_id: member.id, enabled: !member.cup_organiser } }))}
+                        >
+                          {member.cup_organiser ? "Remove Cup organiser" : "Make Cup organiser"}
+                        </button>
+                      )}
+                      <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
+                    </span>
                   </div>
                 ))}
                 {members.some((member) => member.deleted) && (

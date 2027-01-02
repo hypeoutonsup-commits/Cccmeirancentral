@@ -12,6 +12,7 @@ import { publicAppUrl } from "./public-url.js";
 import { createYoutubePost } from "./discovery.js";
 import { refreshAllMostLoved } from "./most-loved.js";
 import { accountStateError, needsRestore, reopenExpiredAccount } from "./account-state.js";
+import { listCupOrganisers } from "./cup-organiser.js";
 
 function memberNotice(body) {
   return String(body || "")
@@ -1092,8 +1093,9 @@ export async function handlePart2(req, res) {
         suspended: Boolean(row.suspended_at),
         deleted: Boolean(row.deleted_at),
         deleted_at: row.deleted_at || null,
+        cup_organiser: Boolean(getDb().prepare("SELECT 1 FROM cup_organisers WHERE user_id = ?").get(row.id)),
       }));
-    json(res, 200, { members });
+    json(res, 200, { members, cup_organisers: isMasterUser(user) ? listCupOrganisers() : [] });
     return true;
   }
 

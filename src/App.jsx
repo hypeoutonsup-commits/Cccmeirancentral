@@ -11,6 +11,7 @@ import JournalPage from "./pages/JournalPage";
 import DonatePage from "./pages/DonatePage";
 import MorePage from "./pages/MorePage";
 import LearnMorePage from "./pages/LearnMorePage";
+import OrganiseCupPage from "./pages/OrganiseCupPage";
 import ContactPage from "./pages/ContactPage";
 import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
@@ -287,6 +288,7 @@ function Shell() {
             <Route path="/event/:id" element={<EventPage />} />
             <Route path="/news" element={<NewsPage />} />
             <Route path="/game" element={<GameHubPage />} />
+            <Route path="/game/organise" element={<OrganiseCupPage />} />
             <Route path="/devotion" element={<DevotionPage />} />
             <Route path="/devotion/prayer" element={<JourneyPage kind="prayer" />} />
             <Route path="/devotion/fruit" element={<JourneyPage kind="fruit" />} />
