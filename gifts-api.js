@@ -53,7 +53,7 @@ export async function handleGifts(req, res, { requireUser, readBody }) {
   const url = new URL(req.url, "http://127.0.0.1");
   const path = url.pathname;
   const method = req.method || "GET";
-  const owned = path === "/api/account/avatar" || path === "/api/invites" || path === "/api/invites/code" || path === "/api/invites/apply"
+  const owned = path === "/api/account/avatar" || path === "/api/account/avatar-thumb" || path === "/api/invites" || path === "/api/invites/code" || path === "/api/invites/apply"
     || path === "/api/admin/welcome-gift" || path === "/api/admin/invites" || path === "/api/admin/invites/void";
   if (!owned) return false;
   const user = await requireUser(req);
@@ -78,6 +78,28 @@ export async function handleGifts(req, res, { requireUser, readBody }) {
     getDb().prepare("UPDATE users SET avatar_url = ? WHERE id = ?").run(saved, user.id);
     if (previous && previous !== saved && previous.includes(`/avatars/${user.id}/`)) await deleteMedia(previous);
     json(res, 200, { avatar_url: saved, photo_url: saved });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/account/avatar-thumb") {
+    let bytes;
+    try {
+      bytes = await readRaw(req, 512 * 1024);
+    } catch (error) {
+      if (error.status === 413) fail(400, "The profile picture must be 2 MB or smaller");
+      throw error;
+    }
+    const type = sniffAllowed(bytes);
+    if (type !== "image/jpeg" && type !== "image/webp") fail(400, "Choose a JPEG or WebP photo");
+    if (storageProvider() !== "r2") fail(503, "Photo storage is not available yet. Your Google photo will be used.");
+    const ext = type === "image/webp" ? "webp" : "jpg";
+    const key = `avatars/${user.id}/thumb-${crypto.randomUUID()}.${ext}`;
+    const saved = await putPublicObject(key, bytes, type);
+    if (!saved) fail(503, "Photo storage is not available yet. Your Google photo will be used.");
+    const previous = getDb().prepare("SELECT avatar_thumb_url FROM users WHERE id = ?").get(user.id)?.avatar_thumb_url || "";
+    getDb().prepare("UPDATE users SET avatar_thumb_url = ? WHERE id = ?").run(saved, user.id);
+    if (previous && previous !== saved && previous.includes(`/avatars/${user.id}/`)) await deleteMedia(previous);
+    json(res, 200, { avatar_thumb_url: saved });
     return true;
   }
 

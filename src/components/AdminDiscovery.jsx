@@ -3,6 +3,7 @@ import { api } from "../apiClient";
 import { auth } from "../firebase/config";
 import { youtubeChannelUrl } from "../../youtube-links.js";
 import { androidAppUrl } from "../../android-link.js";
+import { askAppConfirm } from "../appNotice.js";
 
 export function AdminChurchInformation() {
   const [link, setLink] = useState("");
@@ -206,7 +207,7 @@ export function AdminBackups() {
   };
 
   const download = async (name) => {
-    if (!window.confirm("This file contains private member data. Keep it safe.")) return;
+    if (!(await askAppConfirm("This file contains private member data. Keep it safe."))) return;
     setError("");
     setMessage("");
     try {

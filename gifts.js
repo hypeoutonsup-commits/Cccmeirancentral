@@ -9,6 +9,10 @@ function fail(status, message) {
 }
 
 export function displayPhoto(user) {
+  return user?.avatar_thumb_url || user?.avatar_url || user?.photo_url || "";
+}
+
+export function largePhoto(user) {
   return user?.avatar_url || user?.photo_url || "";
 }
 

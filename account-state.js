@@ -50,7 +50,7 @@ export function needsRestore(user, now = Date.now()) {
 export function purgePersonalDetails(userId) {
   const db = getDb();
   db.prepare(
-    `UPDATE users SET email = '', display_name = 'Deleted member', photo_url = '', avatar_url = '', phone = '',
+    `UPDATE users SET email = '', display_name = 'Deleted member', photo_url = '', avatar_url = '', avatar_thumb_url = '', phone = '',
      birth_month = NULL, birth_day = NULL, birthday_share_consent = 0, premium_wall_opt_in = 0
      WHERE id = ?`
   ).run(userId);

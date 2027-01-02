@@ -16,7 +16,7 @@ export function connectionError() {
 
 function shownError(message, fallback) {
   const text = String(message || "").trim();
-  if (!text || text === "Not found" || text === "Request failed") return fallback;
+  if (!text || text === "Not found" || text === "Request failed" || /not found/i.test(text)) return fallback;
   return text;
 }
 

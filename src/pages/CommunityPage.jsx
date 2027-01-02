@@ -17,6 +17,7 @@ import { usePlaylist } from "../components/SharedPlayer";
 import { queueItems } from "../../play-queue.js";
 import EmptyState from "../components/EmptyState";
 import { CalendarDays, MessageCircle } from "lucide-react";
+import { showAppNotice } from "../appNotice.js";
 
 export default function CommunityPage() {
   const { user } = useAuth();
@@ -127,7 +128,7 @@ export default function CommunityPage() {
       const data = await api("/api/prayers");
       setPrayers(data.prayers);
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setSendingPrayer(false);
     }

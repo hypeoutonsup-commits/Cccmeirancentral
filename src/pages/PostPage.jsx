@@ -7,6 +7,7 @@ import Avatar from "../components/Avatar";
 import { PremiumBadge } from "../components/Premium";
 import PostCard from "../components/PostCard";
 import { LinkedText } from "../components/VerseSheet";
+import { askAppConfirm, showAppNotice } from "../appNotice.js";
 
 export default function PostPage() {
   const { id } = useParams();
@@ -42,14 +43,14 @@ export default function PostPage() {
       setBody("");
       await load();
     } catch (err) {
-      alert(err.message);
+      showAppNotice(err.message);
     } finally {
       setSending(false);
     }
   };
 
   const reactReply = async (reply, kind) => {
-    if (!user) return alert("Continue with Google to do that.");
+    if (!user) return showAppNotice("Continue with Google to do that.");
     setReplies((current) =>
       current.map((item) =>
         item.id === reply.id
@@ -67,13 +68,13 @@ export default function PostPage() {
       const confirmed = await api("/api/reactions", { method: "POST", body: { target_type: "reply", target_id: reply.id, kind } });
       setReplies((current) => current.map((item) => (item.id === reply.id ? { ...item, ...confirmed } : item)));
     } catch (err) {
-      alert(err.message);
+      showAppNotice(err.message);
       load();
     }
   };
 
   const deleteReply = async (reply) => {
-    if (!window.confirm("Delete this reply?")) return;
+    if (!(await askAppConfirm("Delete this reply?"))) return;
     await api(`/api/replies/${reply.id}`, { method: "DELETE" });
     load();
   };
@@ -104,7 +105,7 @@ export default function PostPage() {
               )}
               {user && reply.author_id !== user.uid && (
                 <button type="button" className="min-h-11 px-2" onClick={async () => {
-                  if (!window.confirm("Block this member?")) return;
+                  if (!(await askAppConfirm("Block this member?"))) return;
                   await api("/api/blocks", { method: "POST", body: { user_id: reply.author_id } });
                   load();
                 }}>Block</button>
@@ -116,7 +117,7 @@ export default function PostPage() {
                   try {
                     await api("/api/reports", { method: "POST", body: { target_type: "reply", target_id: reply.id, reason } });
                   } catch (err) {
-                    alert(err.message);
+                    showAppNotice(err.message);
                   }
                 }}>Report</button>
               )}
@@ -134,12 +135,12 @@ export default function PostPage() {
             try {
               const me = await api("/api/me", { action: true });
               if (!me.terms_accepted) {
-                if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                if (!(await askAppConfirm("Please accept the Terms of Use before replying."))) return;
                 await api("/api/terms", { method: "POST", body: {} });
               }
               await sendReply();
             } catch (err) {
-              alert(err.message);
+              showAppNotice(err.message);
             }
           }} className="btn-primary mt-2 w-full">
             {sending ? "Sending…" : "Reply"}

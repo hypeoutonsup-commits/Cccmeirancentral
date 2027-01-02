@@ -250,6 +250,15 @@ button, input, select, textarea, .btn-primary, .btn-secondary, .min-h-11, .menu-
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
+.chip {
+  display: inline-flex;
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
 .save-toast {
   position: fixed;
   left: 16px;

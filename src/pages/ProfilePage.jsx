@@ -89,8 +89,8 @@ export default function ProfilePage() {
     event.target.value = "";
     if (!file) return;
     try {
-      const { squarePhoto, uploadAvatar } = await import("../avatarPhoto");
-      const saved = await uploadAvatar(await squarePhoto(file));
+      const { uploadAvatarPair } = await import("../avatarPhoto");
+      const saved = await uploadAvatarPair(file);
       setProfile((current) => ({ ...current, photo_url: saved.photo_url }));
       setPhotoMessage("Profile picture saved");
       await refreshMe?.();

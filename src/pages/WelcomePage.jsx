@@ -3,7 +3,6 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api } from "../apiClient";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
-import { squarePhoto, uploadAvatar } from "../avatarPhoto";
 import { takeReturnPath } from "../signInReturn.js";
 
 export default function WelcomePage() {
@@ -41,8 +40,8 @@ export default function WelcomePage() {
     if (!file) return;
     setError("");
     try {
-      const blob = await squarePhoto(file);
-      const saved = await uploadAvatar(blob);
+      const { uploadAvatarPair } = await import("../avatarPhoto");
+      const saved = await uploadAvatarPair(file);
       setPhoto(saved.photo_url);
       setMessage("Profile picture saved");
       await refreshMe();

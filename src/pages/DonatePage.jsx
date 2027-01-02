@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import ManualPayment, { DonationList } from "../components/ManualPayment";
+import { showAppNotice } from "../appNotice.js";
 
 function naira(value) {
   return `₦${Number(value || 0).toLocaleString("en-NG")}`;
@@ -77,7 +78,7 @@ export default function DonatePage() {
       setNewNeed({ title: "", description: "", goal: "", end_date: "" });
       await load();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setSaving(false);
     }

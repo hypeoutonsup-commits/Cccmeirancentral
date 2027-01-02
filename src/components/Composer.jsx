@@ -3,6 +3,7 @@ import { api } from "../apiClient";
 import { fileProblem, formatBytes, kindFromFile, loadUploadConfig, uploadFile } from "../media";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
+import { showAppNotice } from "../appNotice.js";
 
 export default function Composer({ onPosted, docked = false }) {
   const [body, setBody] = useState("");
@@ -29,9 +30,9 @@ export default function Composer({ onPosted, docked = false }) {
     if (!next) return;
     if (uploadMessage) return;
     const nextKind = kindFromFile(next);
-    if (!nextKind) return alert("Attach a photo, audio file, or video");
+    if (!nextKind) return showAppNotice("Attach a photo, audio file, or video");
     const problem = fileProblem(next, nextKind);
-    if (problem) return alert(problem);
+    if (problem) return showAppNotice(problem);
     setPostError("");
     setFile(next);
     setKind(nextKind);
@@ -50,8 +51,8 @@ export default function Composer({ onPosted, docked = false }) {
   const submit = async () => {
     if (sending) return;
     if (!body.trim() && !file) return;
-    if (body.length > 1000) return alert("Posts can be at most 1000 characters");
-    if (!me?.terms_accepted && !terms) return alert("Please accept the Terms of Use before posting");
+    if (body.length > 1000) return showAppNotice("Posts can be at most 1000 characters");
+    if (!me?.terms_accepted && !terms) return showAppNotice("Please accept the Terms of Use before posting");
     setSending(true);
     setPostError("");
     try {
@@ -80,7 +81,7 @@ export default function Composer({ onPosted, docked = false }) {
     } catch (error) {
       const message = error.message || "Could not post. Try again.";
       setPostError(message);
-      alert(message);
+      showAppNotice(message);
     } finally {
       setSending(false);
     }

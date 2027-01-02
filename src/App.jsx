@@ -36,6 +36,7 @@ import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
 import LoginGate from "./components/LoginGate";
 import SaveNotice from "./components/SaveNotice";
+import AppNotice from "./components/AppNotice";
 import { PlayerProvider } from "./components/SharedPlayer";
 import { WorldwideHome, DocumentsPage, DocumentReader, FactsPage, CelestialAbout, CelestialAboutSection } from "./pages/WorldwidePage";
 import ConstitutionPage from "./pages/ConstitutionPage";
@@ -333,6 +334,7 @@ function Shell() {
       {location.pathname.replace(/\/+$/, "") !== "/admin" && <SponsorStrip />}
       <WelcomeTour />
       <SaveNotice />
+      <AppNotice />
       <nav className="bottom-nav" aria-label="Main menu">
         {links.map((link) => (
           <NavLink key={link.to} to={link.to} end={link.to === "/"} className={({ isActive }) => `flex min-h-11 min-w-11 flex-col items-center justify-center px-2 text-xs ${isActive ? "font-medium text-[var(--blue-700)]" : "text-[var(--muted)]"}`}>

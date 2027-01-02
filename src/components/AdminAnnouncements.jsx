@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../apiClient";
 import { fileProblem, loadUploadConfig, readVideoDuration, uploadFile } from "../media";
+import { askAppConfirm, showAppNotice } from "../appNotice.js";
 
 const emptyForm = { id: "", title: "", body: "", youtube_url: "", media_type: "none", media_url: "", thumb_url: "", youtube_id: "" };
 
@@ -26,7 +27,7 @@ export default function AdminAnnouncements({ isMaster }) {
       await fn();
       await load();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setBusy(false);
     }
@@ -38,16 +39,16 @@ export default function AdminAnnouncements({ isMaster }) {
     if (!file) return;
     if (uploadMessage) return;
     const problem = fileProblem(file, kind);
-    if (problem) return alert(problem);
+    if (problem) return showAppNotice(problem);
     try {
       if (kind === "video") {
         const duration = await readVideoDuration(file);
-        if (duration != null && duration > 60) return alert("Videos can be at most 60 seconds");
+        if (duration != null && duration > 60) return showAppNotice("Videos can be at most 60 seconds");
       }
       const mediaUrl = await uploadFile(file, kind);
       setForm((current) => ({ ...current, media_type: kind, media_url: mediaUrl, youtube_url: "", youtube_id: "" }));
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     }
   };
 
@@ -103,7 +104,7 @@ export default function AdminAnnouncements({ isMaster }) {
             </button>
             {isMaster && (
               <button type="button" className="min-h-11 text-sm text-[var(--danger)]" onClick={() => {
-                if (window.confirm("Delete this announcement?")) run(() => api(`/api/announcements/${item.id}`, { method: "DELETE" }));
+                askAppConfirm("Delete this announcement?").then((ok) => { if (ok) run(() => api(`/api/announcements/${item.id}`, { method: "DELETE" })); });
               }}>Delete</button>
             )}
           </div>

@@ -9,6 +9,7 @@ import { usePlaylist } from "./SharedPlayer";
 import { queueItems } from "../../play-queue.js";
 import EmptyState from "./EmptyState";
 import { Music } from "lucide-react";
+import { showAppNotice } from "../appNotice.js";
 
 export default function HymnsPage() {
   const { can } = useAuth();
@@ -34,11 +35,11 @@ export default function HymnsPage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !isAdmin || uploading) return;
-    if (!title.trim()) return alert("Title is required");
+    if (!title.trim()) return showAppNotice("Title is required");
     const kind = kindFromFile(file);
-    if (!kind) return alert("This file type is not allowed for safety.");
+    if (!kind) return showAppNotice("This file type is not allowed for safety.");
     const problem = fileProblem(file, kind);
-    if (problem) return alert(problem);
+    if (problem) return showAppNotice(problem);
     setUploading(true);
     try {
       const url = await uploadFile(file, kind);
@@ -58,7 +59,7 @@ export default function HymnsPage() {
       setHymnNumber("");
       await load();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setUploading(false);
     }

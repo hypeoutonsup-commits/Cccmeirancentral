@@ -1,4 +1,4 @@
-export function squarePhoto(file, size = 512) {
+export function squarePhoto(file, size = 800) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     const url = URL.createObjectURL(file);
@@ -35,4 +35,18 @@ export async function uploadAvatar(blob) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "The photo could not be saved");
   return data;
+}
+
+export async function uploadAvatarPair(file) {
+  const large = await squarePhoto(file, 800);
+  const thumb = await squarePhoto(file, 96);
+  const saved = await uploadAvatar(large);
+  const { auth } = await import("./firebase/config");
+  const token = await auth.currentUser.getIdToken();
+  await fetch("/api/account/avatar-thumb", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": thumb.type || "image/jpeg" },
+    body: thumb,
+  }).catch(() => {});
+  return saved;
 }

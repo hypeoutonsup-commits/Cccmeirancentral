@@ -14,6 +14,7 @@ import AmenIcon from "./AmenIcon";
 import AuthMedia, { openAuthFile } from "./AuthMedia";
 import { MediaBlock } from "./SharedPlayer";
 import YouTubePlayer from "./YouTubePlayer";
+import { askAppConfirm, showAppNotice } from "../appNotice.js";
 
 export default function PostCard({ post, onChange, listId = "posts", autoPlay = false }) {
   const { user, isMaster, config } = useAuth();
@@ -61,7 +62,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
   };
 
   const react = async (kind) => {
-    if (!user) return alert("Continue with Google to do that.");
+    if (!user) return showAppNotice("Continue with Google to do that.");
     const optimistic = {
       ...local,
       loves: Number(local.loves || 0) + (kind === "love" ? (local.loved ? -1 : 1) : 0),
@@ -77,7 +78,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
       onChange?.();
     } catch (error) {
       setLocal(post);
-      alert(error.message);
+      showAppNotice(error.message);
     }
   };
 
@@ -86,31 +87,31 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
     if (navigator.share) await navigator.share({ title: "CCC Meiran Central Parish", url });
     else {
       await navigator.clipboard.writeText(url);
-      alert("Link copied");
+      showAppNotice("Link copied");
     }
   };
 
   const report = async () => {
-    if (!user) return alert("Continue with Google to do that.");
+    if (!user) return showAppNotice("Continue with Google to do that.");
     const reason = window.prompt("Why are you reporting this post?");
     if (!reason) return;
     try {
       await api("/api/reports", { method: "POST", body: { target_type: "post", target_id: local.id, reason } });
-      alert("Report sent");
+      showAppNotice("Report sent");
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     }
   };
 
   const remove = async () => {
-    if (!window.confirm("Delete this post?")) return;
+    if (!(await askAppConfirm("Delete this post?"))) return;
     setBusy(true);
     try {
       await api(`/api/posts/${local.id}`, { method: "DELETE" });
       window.dispatchEvent(new Event("parish-most-loved"));
       onChange?.();
     } catch (error) {
-      alert(error.message);
+      showAppNotice(error.message);
     } finally {
       setBusy(false);
     }
@@ -118,18 +119,18 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
 
   return (
     <article ref={cardRef} className="card p-4">
-      <button type="button" className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)}>
-        <Avatar name={local.author_name} photo={local.author_photo} premium={local.premium} birthday={local.birthday_today} />
+      <div role="link" tabIndex={0} className="flex w-full items-center gap-3 text-left" onClick={() => navigate(`/post/${local.id}`)} onKeyDown={(event) => { if (event.key === "Enter") navigate(`/post/${local.id}`); }}>
+        <Avatar name={local.author_name} photo={local.author_photo} largePhoto={local.author_photo_large} premium={local.premium} birthday={local.birthday_today} />
         <div>
           <p className="font-medium">
             {local.author_name}
             <PremiumBadge premium={local.premium} />
             {local.winner_badge && <span className="ml-2 rounded-full px-2 py-0.5 text-xs" style={{ background: local.winner_badge.place === 1 ? "var(--gold)" : local.winner_badge.place === 2 ? "var(--silver)" : "#E7C7A1", color: "var(--blue-900)" }}>{local.winner_badge.label} medal</span>}
-            {local.birthday_today && <span className="ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
+            {local.birthday_today && <span className="chip ml-2 rounded-full bg-[var(--blue-100)] px-2 py-0.5 text-xs text-[var(--blue-900)]">🎂 Birthday today</span>}
           </p>
           <TimeText value={local.created_at} />
         </div>
-      </button>
+      </div>
       {local.title && <p className="mt-3 font-medium">{local.title}</p>}
       {local.body && <p className="mt-3 whitespace-pre-wrap text-sm"><LinkedText text={local.body} /></p>}
       {local.media_type === "photo" && local.media_url && (
@@ -139,7 +140,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
         <MediaBlock id={local.id} src={local.media_url} type={local.media_type} poster={local.thumb_url} title={local.title || local.body} listId={listId} />
       )}
       {local.media_type === "document" && local.media_url && (
-        <button type="button" className="btn-secondary mt-3" onClick={() => openAuthFile(local.media_url, local.title || "parish-file").catch((error) => alert(error.message))}>
+        <button type="button" className="btn-secondary mt-3" onClick={() => openAuthFile(local.media_url, local.title || "parish-file").catch((error) => showAppNotice(error.message))}>
           Download file
         </button>
       )}
@@ -157,7 +158,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
           onClick={async () => {
             const next = !replyOpen;
             setReplyOpen(next);
-            if (next) await loadReplies().catch((error) => alert(error.message));
+            if (next) await loadReplies().catch((error) => showAppNotice(error.message));
           }}
         >
           <span className="sr-only">Reply</span>
@@ -202,18 +203,18 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
       )}
       <div className="mt-1 flex flex-wrap items-center gap-1 text-sm text-[var(--blue-700)]">
         {local.can_download && user && (
-          <button type="button" aria-label="Download" onClick={() => downloadMedia(local.id).catch((error) => alert(error.message))} className="inline-flex min-h-11 items-center gap-1 px-2">
+          <button type="button" aria-label="Download" onClick={() => downloadMedia(local.id).catch((error) => showAppNotice(error.message))} className="inline-flex min-h-11 items-center gap-1 px-2">
             <Download size={18} />
           </button>
         )}
         {user && local.author_id !== user.uid && (
           <button type="button" onClick={async () => {
-            if (!window.confirm("Block this member? You will no longer see their posts or replies.")) return;
+            if (!(await askAppConfirm("Block this member? You will no longer see their posts or replies."))) return;
             try {
               await api("/api/blocks", { method: "POST", body: { user_id: local.author_id } });
               onChange?.();
             } catch (error) {
-              alert(error.message);
+              showAppNotice(error.message);
             }
           }} className="inline-flex min-h-11 items-center gap-1 px-2">
             <Ban size={18} /> Block
@@ -258,7 +259,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
                   try {
                     const me = await api("/api/me", { action: true });
                     if (!me.terms_accepted) {
-                      if (!window.confirm("Please accept the Terms of Use before replying.")) return;
+                      if (!(await askAppConfirm("Please accept the Terms of Use before replying."))) return;
                       await api("/api/terms", { method: "POST", body: {} });
                     }
                     await api("/api/replies", { method: "POST", body: { post_id: local.id, body: replyBody.trim() } });
@@ -266,7 +267,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
                     await loadReplies();
                     onChange?.();
                   } catch (error) {
-                    alert(error.message);
+                    showAppNotice(error.message);
                   } finally {
                     setSending(false);
                   }
