@@ -300,6 +300,8 @@ function globalSearch(user, query) {
      FROM posts p LEFT JOIN users u ON u.id = p.author_id
      WHERE p.status = 'visible' AND p.category IN ('general', 'hymn', 'video')
        AND (u.suspended_at IS NULL OR u.suspended_at = '')
+       AND (u.deleted_at IS NULL OR u.deleted_at = '')
+       AND (u.purged_at IS NULL OR p.created_at > u.purged_at)
      ORDER BY p.created_at DESC`
   ).all();
   for (const post of posts) {
@@ -517,7 +519,7 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
       }
       if (hasTagline || hasCup || hasTour) {
         const brand = publicBrand({
-          app_tagline: hasTagline ? cleanBrandText(body.tagline, DEFAULT_TAGLINE) : saved.app_tagline,
+          app_tagline: hasTagline ? String(body.tagline || "").replace(/\s+/g, " ").trim().slice(0, 180) : saved.app_tagline,
           cup_name: hasCup ? cleanBrandText(body.cup_name, DEFAULT_CUP_NAME, 40) : saved.cup_name,
           tour_card_1: hasTour ? cleanBrandText(body.tour[0], DEFAULT_TOUR[0], 220) : saved.tour_card_1,
           tour_card_2: hasTour ? cleanBrandText(body.tour[1], DEFAULT_TOUR[1], 220) : saved.tour_card_2,

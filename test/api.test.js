@@ -246,7 +246,7 @@ test("home news feed includes posts, messages, hymns, announcements and events",
   assert.equal(feed.status, 200);
   assert.ok(feed.data.items.some((item) => item.kind === "announcement" && item.title === "Service change"));
   assert.ok(feed.data.items.some((item) => item.kind === "event" && item.title === "Harvest" && item.event_date === "2026-12-25"));
-  assert.ok(feed.data.items.some((item) => item.kind === "post" && String(item.body || "").includes("Member post must stay off Home")));
+  assert.equal(feed.data.items.some((item) => item.kind === "post" && String(item.body || "").includes("Member post must stay off Home")), false);
   assert.ok(feed.data.items.some((item) => item.kind === "hymn" && String(item.title || "").includes("Hymn post")));
   assert.ok(feed.data.items.some((item) => item.kind === "message" && item.id === "message-1"));
   const newest = feed.data.items.map((item) => item.sort_at || item.created_at);

@@ -24,7 +24,7 @@ export default function LoginGate() {
     <div className="flex min-h-[50vh] items-center justify-center px-4">
       <div className="card w-full max-w-md p-6 text-center">
         <h1 className="text-xl font-semibold text-[var(--blue-900)]">Login with Google to view this page</h1>
-        <p className="tagline mt-2">{brand.tagline}</p>
+        {brand.tagline ? <p className="tagline mt-2">{brand.tagline}</p> : null}
         <button type="button" className="btn-primary mt-4 min-h-12 w-full" onClick={login} disabled={busy}>
           {busy ? "Opening Google…" : "Login with Google"}
         </button>

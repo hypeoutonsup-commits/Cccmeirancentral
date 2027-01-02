@@ -26,6 +26,7 @@ import HeaderLogo from "./components/HeaderLogo";
 import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
+import RestorePage from "./pages/RestorePage";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
 import Avatar from "./components/Avatar";
@@ -84,14 +85,14 @@ function Wordmark({ compact = false }) {
 function Shell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, me, loading } = useAuth();
+  const { user, me, loading, config } = useAuth();
   const sponsors = useSponsors();
   const [notes, setNotes] = useState([]);
   const [unread, setUnread] = useState(0);
   const [openNotes, setOpenNotes] = useState(false);
 
   const loadNotes = (poll = false) => {
-    if (!user) {
+    if (!user || !me || me.needs_signup || me.restore_available) {
       setNotes([]);
       setUnread(0);
       return;
@@ -104,7 +105,7 @@ function Shell() {
 
   useEffect(() => {
     loadNotes();
-  }, [user, location.pathname]);
+  }, [user, me, location.pathname]);
 
   useEffect(() => {
     const code = new URLSearchParams(location.search).get("invite");
@@ -188,7 +189,7 @@ function Shell() {
               {unread > 0 && <span className="absolute right-0 top-1 min-w-4 rounded-full bg-white px-1 text-[10px] font-semibold leading-4 text-[var(--blue-900)]">{unread > 99 ? "99+" : unread}</span>}
             </button>
           )}
-          {user && (
+          {user && me && !me.needs_signup && !me.restore_available && (
             <Link to="/profile" aria-label="Profile" className="shrink-0">
               <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
             </Link>
@@ -210,8 +211,12 @@ function Shell() {
         <main id="main" className="app-content">
           {/^\/(about|about-us)(\/|$)/i.test(location.pathname) ? (
             <Navigate to="/" replace />
-          ) : !user && !["/login", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
+          ) : !user && !["/login", "/signup", "/signin", "/game", "/become-a-sponsor"].includes(location.pathname) ? (
             <LoginGate />
+          ) : user && me?.restore_available ? (
+            <RestorePage />
+          ) : user && config?.auth_signup_flow_enabled && me && (me.needs_signup || !me.onboarding_completed) && !["/terms", "/privacy", "/guidelines"].includes(location.pathname) ? (
+            <WelcomePage />
           ) : (
           <Routes>
             <Route path="/" element={<HomePage />} />
@@ -256,7 +261,10 @@ function Shell() {
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/delete-account" element={<DeleteAccountPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/signup" element={<Navigate to="/login" replace />} />
+            <Route path="/signin" element={<Navigate to="/login" replace />} />
             <Route path="/welcome" element={<WelcomePage />} />
+            <Route path="/restore" element={<RestorePage />} />
           </Routes>
           )}
         </main>

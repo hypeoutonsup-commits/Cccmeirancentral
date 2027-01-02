@@ -82,7 +82,7 @@ export default function PostPage() {
   return (
     <div className="post-page mx-auto w-full max-w-[720px] space-y-3 px-4 pb-8">
       <button type="button" onClick={() => navigate(-1)} className="min-h-11 text-sm text-[var(--blue-700)]">Back</button>
-      <PostCard post={post} onChange={load} listId="post-detail" />
+      {post.unavailable ? <p className="card p-4" role="status">This post is unavailable</p> : <PostCard post={post} onChange={load} listId="post-detail" />}
       <div className="space-y-3">
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">

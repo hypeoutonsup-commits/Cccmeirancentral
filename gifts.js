@@ -55,15 +55,31 @@ function shortenGift(userId, days) {
 }
 
 export function grantWelcomeGift(userId) {
-  const user = getDb().prepare("SELECT welcome_gift_closed, onboarding_completed_at FROM users WHERE id = ?").get(userId);
+  const user = getDb().prepare("SELECT id, email, welcome_gift_closed, onboarding_completed_at FROM users WHERE id = ?").get(userId);
   if (!user || user.welcome_gift_closed) return { granted: false };
+  const claimed = getDb().prepare(
+    "SELECT id FROM welcome_gift_claims WHERE firebase_uid = ? OR (email_hash != '' AND email_hash = ?) LIMIT 1"
+  ).get(user.id, emailHash(user.email));
+  if (claimed) {
+    getDb().prepare("UPDATE users SET welcome_gift_closed = 1 WHERE id = ?").run(userId);
+    return { granted: false };
+  }
   const settings = welcomeSettings();
   const today = calendarDate(new Date());
   const open = Boolean(settings.enabled) && (!settings.ends_on || today <= settings.ends_on);
   getDb().prepare("UPDATE users SET welcome_gift_closed = 1 WHERE id = ? AND welcome_gift_closed = 0").run(userId);
+  getDb().prepare(
+    "INSERT OR IGNORE INTO welcome_gift_claims (id, firebase_uid, email_hash, claimed_at) VALUES (?, ?, ?, ?)"
+  ).run(crypto.randomUUID(), user.id, emailHash(user.email), new Date().toISOString());
   if (!open) return { granted: false };
   addGiftDays(userId, settings.days);
   return { granted: true, days: settings.days };
+}
+
+function emailHash(email) {
+  const value = String(email || "").trim().toLowerCase();
+  if (!value) return "";
+  return crypto.createHash("sha256").update(value).digest("hex");
 }
 
 export function recordSignIn(userId) {

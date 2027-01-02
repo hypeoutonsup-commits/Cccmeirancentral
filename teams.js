@@ -105,6 +105,7 @@ function memberList(teamId) {
     `SELECT team_members.user_id, team_members.role, users.display_name, users.photo_url, users.avatar_url
      FROM team_members JOIN users ON users.id = team_members.user_id
      WHERE team_members.team_id = ? AND team_members.status = 'active'
+       AND (users.deleted_at IS NULL OR users.deleted_at = '')
      ORDER BY team_members.role = 'leader' DESC, users.display_name COLLATE NOCASE`
   ).all(teamId).map((row) => ({ name: row.display_name || "Member", role: row.role, user_id: row.user_id, photo_url: row.avatar_url || row.photo_url || "" }));
 }

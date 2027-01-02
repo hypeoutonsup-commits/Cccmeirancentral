@@ -650,6 +650,7 @@ function rankedEntries(contestId) {
        FROM contest_entries
        JOIN users ON users.id = contest_entries.user_id
        WHERE contest_entries.contest_id = ? AND contest_entries.status IN ('playing', 'finished')
+         AND users.deleted_at IS NULL
        ORDER BY contest_entries.level DESC, contest_entries.score DESC, contest_entries.reached_at ASC`
     )
     .all(contestId);
@@ -1064,7 +1065,14 @@ export async function handleGame(req, res) {
     const contests = getDb().prepare("SELECT id, title, ended_at FROM contests WHERE status = 'ended' ORDER BY ended_at DESC").all();
     const cards = contests.map((contest) => ({
       ...contest,
-      places: getDb().prepare("SELECT place, name, prize_text, paid, level, score FROM hall_of_fame WHERE contest_id = ? ORDER BY place").all(contest.id),
+      places: getDb().prepare(
+        `SELECT hall_of_fame.place, hall_of_fame.name, hall_of_fame.prize_text, hall_of_fame.paid, hall_of_fame.level, hall_of_fame.score
+         FROM hall_of_fame
+         LEFT JOIN users ON users.id = hall_of_fame.user_id
+         WHERE hall_of_fame.contest_id = ?
+           AND (users.id IS NULL OR ((users.deleted_at IS NULL OR users.deleted_at = '') AND users.purged_at IS NULL))
+         ORDER BY hall_of_fame.place`
+      ).all(contest.id),
     }));
     const { teamHall } = await import("./teams.js");
     json(res, 200, { contests: [...cards, ...teamHall()] });

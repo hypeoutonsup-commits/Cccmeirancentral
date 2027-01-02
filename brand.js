@@ -1,5 +1,5 @@
 /** Default member-facing names. Admins can edit these in Church information. */
-export const DEFAULT_TAGLINE = "The No. 1 social, gamified app by CCC Meiran Central Parish.";
+export const DEFAULT_TAGLINE = "";
 export const DEFAULT_CUP_NAME = "Hallelujah Cup";
 export const DEFAULT_TOUR = [
   "Read and listen. Open the Bible, hear it read aloud, and tap Explain on any verse.",
@@ -15,7 +15,7 @@ export function cleanBrandText(value, fallback, max = 180) {
 
 export function publicBrand(row = {}) {
   return {
-    tagline: cleanBrandText(row.app_tagline, DEFAULT_TAGLINE),
+    tagline: String(row.app_tagline ?? "").replace(/\s+/g, " ").trim().slice(0, 180),
     cup_name: cleanBrandText(row.cup_name, DEFAULT_CUP_NAME, 40),
     tour: [
       cleanBrandText(row.tour_card_1, DEFAULT_TOUR[0], 220),

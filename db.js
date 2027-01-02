@@ -38,6 +38,7 @@ const MIGRATIONS = [
   ["025_teams", "025_teams.sql"],
   ["026_gifts_invites", "026_gifts_invites.sql"],
   ["027_part11_brand", "027_part11_brand.sql"],
+  ["028_batch1_accounts", "028_batch1_accounts.sql"],
 ];
 
 let db;
@@ -62,8 +63,16 @@ function unsafeDatabasePath(file = dbPath) {
   return inApp || inTmp;
 }
 
-/** One startup line. The path itself is not printed. */
+export function databaseInsideData(file = dbPath) {
+  const resolved = path.resolve(file);
+  return resolved === "/data" || resolved.startsWith("/data" + path.sep);
+}
+
+/** One startup line. The path itself is not printed. Never stops the app. */
 export function logDatabasePath() {
+  if (!databaseInsideData()) {
+    console.warn("WARNING: Storage is NOT persistent. The database file is not inside the mounted volume /data.");
+  }
   if (process.env.NODE_ENV === "production" && unsafeDatabasePath()) {
     console.warn("Warning: the database path is inside the app folder or /tmp, so a redeploy can erase it. Set DATABASE_PATH or SQLITE_PATH to a file on the mounted volume.");
     return;
@@ -119,7 +128,27 @@ export function getDb() {
     }
   }
   migrate(db);
+  try {
+    const { backfillWelcomeGiftClaims, clearSavedOldTagline } = requireAccountState();
+    clearSavedOldTagline();
+    backfillWelcomeGiftClaims();
+  } catch (error) {
+    console.warn("Warning: account settings could not be refreshed.", error.message);
+  }
   return db;
+}
+
+function requireAccountState() {
+  return accountStateModule;
+}
+
+let accountStateModule = {
+  backfillWelcomeGiftClaims() {},
+  clearSavedOldTagline() {},
+};
+
+export function setAccountStateModule(module) {
+  accountStateModule = module;
 }
 
 function requireBackup() {

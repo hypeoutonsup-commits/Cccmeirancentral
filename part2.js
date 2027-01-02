@@ -11,6 +11,7 @@ import { activatePermissions, isMasterUser, isStaff, notificationText, permissio
 import { publicAppUrl } from "./public-url.js";
 import { createYoutubePost } from "./discovery.js";
 import { refreshAllMostLoved } from "./most-loved.js";
+import { accountStateError, needsRestore, reopenExpiredAccount } from "./account-state.js";
 
 function memberNotice(body) {
   return String(body || "")
@@ -98,6 +99,7 @@ export function isAdminRole(role) {
 }
 
 export function isPremium(user) {
+  if (user?.deleted_at) return false;
   return Boolean(user?.premium_until && new Date(user.premium_until).getTime() > Date.now());
 }
 
@@ -168,9 +170,11 @@ async function requireUser(req, { create = !flags().auth_signup_flow_enabled } =
     ).run(identity.uid, identity.email || "", identity.name || "", identity.picture || "", nowIso(), nowIso());
     user = db.prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
   }
+  if (user && needsRestore(user) && flags().auth_signup_flow_enabled) throw accountStateError("restore");
   if (!user || user.deleted_at) {
-    const error = new Error(flags().auth_signup_flow_enabled ? "No account found. Please sign up." : "Please login");
-    error.status = flags().auth_signup_flow_enabled ? 404 : 401;
+    if (flags().auth_signup_flow_enabled) throw accountStateError("signup");
+    const error = new Error("Please login");
+    error.status = 401;
     throw error;
   }
   if (user.suspended_at) {
@@ -580,6 +584,7 @@ export async function handlePart2(req, res) {
     path.startsWith("/api/admin/month-themes") ||
     path.startsWith("/api/admin/suspend") ||
     path === "/api/admin/members" ||
+    path === "/api/admin/members/restore" ||
     path.startsWith("/api/admin/needs") ||
     path === "/api/hymns" ||
     path === "/api/hymns/search" ||
@@ -1086,6 +1091,7 @@ export async function handlePart2(req, res) {
         premium: isPremium(row),
         suspended: Boolean(row.suspended_at),
         deleted: Boolean(row.deleted_at),
+        deleted_at: row.deleted_at || null,
       }));
     json(res, 200, { members });
     return true;
@@ -1104,15 +1110,26 @@ export async function handlePart2(req, res) {
 
   if (method === "POST" && path === "/api/account/delete") {
     const user = await requireUser(req);
-    getDb()
-      .prepare(
-        `UPDATE users SET email = '', display_name = 'Deleted member', photo_url = '', avatar_url = '', phone = '', birth_month = NULL, birth_day = NULL,
-         birthday_share_consent = 0, premium_wall_opt_in = 0, deleted_at = ? WHERE id = ?`
-      )
-      .run(nowIso(), user.id);
-    getDb().prepare("UPDATE posts SET author_name = 'Deleted member', author_photo = '' WHERE author_id = ?").run(user.id);
-    getDb().prepare("UPDATE replies SET author_name = 'Deleted member', author_photo = '' WHERE author_id = ?").run(user.id);
+    getDb().prepare("UPDATE users SET deleted_at = ? WHERE id = ?").run(nowIso(), user.id);
     audit(user.id, "delete_account", user.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (method === "POST" && path === "/api/admin/members/restore") {
+    const user = await requireUser(req);
+    if (!isMasterUser(user)) {
+      json(res, 403, { error: "Master admin only" });
+      return true;
+    }
+    const body = await readJson(req);
+    const target = getDb().prepare("SELECT id, deleted_at FROM users WHERE id = ?").get(body.user_id);
+    if (!target?.deleted_at) {
+      json(res, 404, { error: "Deleted member not found" });
+      return true;
+    }
+    getDb().prepare("UPDATE users SET deleted_at = NULL WHERE id = ?").run(target.id);
+    audit(user.id, "restore_account", target.id);
     json(res, 200, { ok: true });
     return true;
   }
@@ -1157,7 +1174,12 @@ export async function handlePart2(req, res) {
       return true;
     }
     const identity = await identityFrom(req);
-    const existing = getDb().prepare("SELECT id FROM users WHERE id = ?").get(identity.uid);
+    let existing = getDb().prepare("SELECT * FROM users WHERE id = ?").get(identity.uid);
+    if (existing && needsRestore(existing)) {
+      json(res, 409, { error: "Restore your account?", restore_available: true });
+      return true;
+    }
+    if (existing?.deleted_at) existing = reopenExpiredAccount(identity);
     if (!existing) {
       getDb()
         .prepare(

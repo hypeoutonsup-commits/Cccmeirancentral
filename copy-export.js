@@ -50,7 +50,7 @@ function seedLines(file, heading) {
 }
 
 export function appTextExport(brand = {}) {
-  const tagline = brand.tagline || DEFAULT_TAGLINE;
+  const tagline = brand.tagline || "";
   const cup = brand.cup_name || DEFAULT_CUP_NAME;
   const tour = brand.tour || DEFAULT_TOUR;
   const blocks = [

@@ -277,6 +277,17 @@ function AdminPanel() {
               <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
             </article>
           ))}
+          {open === "members" && members.some((member) => member.deleted) && (
+            <section className="space-y-2" aria-labelledby="deleted-members-heading">
+              <h2 id="deleted-members-heading" className="font-semibold">Deleted members</h2>
+              {members.filter((member) => member.deleted).map((member) => (
+                <article key={member.id} className="card flex items-center justify-between gap-2 p-4">
+                  <p>{member.display_name} · deleted {member.deleted_at ? new Date(member.deleted_at).toLocaleString() : ""}</p>
+                  {isMaster && <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/members/restore", { method: "POST", body: { user_id: member.id } }))}>Restore now</button>}
+                </article>
+              ))}
+            </section>
+          )}
 
           {open === "reports" && reported.map((item) => (
             <article key={`${item.target_type}-${item.target_id}`} className="card space-y-2 p-4">
@@ -730,6 +741,17 @@ function AdminPanel() {
                     <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/suspend", { method: "POST", body: { user_id: member.id, suspend: !member.suspended } }))}>{member.suspended ? "Unsuspend" : "Suspend"}</button>
                   </div>
                 ))}
+                {members.some((member) => member.deleted) && (
+                  <div className="space-y-2 border-t pt-2">
+                    <h3 className="font-medium">Deleted members</h3>
+                    {members.filter((member) => member.deleted).map((member) => (
+                      <div key={member.id} className="flex items-center justify-between gap-2">
+                        <span>{member.display_name} · deleted {member.deleted_at ? new Date(member.deleted_at).toLocaleString() : ""}</span>
+                        {isMaster && <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/members/restore", { method: "POST", body: { user_id: member.id } }))}>Restore now</button>}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="card space-y-2 p-4">
                 <h2 className="font-medium">Contact messages</h2>

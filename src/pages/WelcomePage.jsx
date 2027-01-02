@@ -6,7 +6,7 @@ import Avatar from "../components/Avatar";
 import { squarePhoto, uploadAvatar } from "../avatarPhoto";
 
 export default function WelcomePage() {
-  const { user, me, config, refreshMe } = useAuth();
+  const { user, me, config, refreshMe, logout } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({
     display_name: me?.display_name || user?.displayName || "",
@@ -26,7 +26,7 @@ export default function WelcomePage() {
     if (!photo) setPhoto(me?.photo_url || user?.photoURL || "");
   }, [me, user, photo]);
 
-  if (!config.auth_signup_flow_enabled) return <Navigate to="/" replace />;
+  if (!config?.auth_signup_flow_enabled) return <Navigate to="/" replace />;
   if (!user) return <Navigate to="/login" replace />;
 
   const keepPhoto = () => {
@@ -103,6 +103,7 @@ export default function WelcomePage() {
         I accept the <Link to="/terms" className="text-[var(--blue-700)]">Terms</Link> and <Link to="/privacy" className="text-[var(--blue-700)]">Privacy Policy</Link>
       </label>
       <button type="button" disabled={!form.terms_accepted || busy} className="btn-primary w-full" onClick={save}>Continue</button>
+      <button type="button" className="min-h-11 text-sm text-[var(--blue-700)]" onClick={() => logout()}>Use a different Google account</button>
     </div>
   );
 }

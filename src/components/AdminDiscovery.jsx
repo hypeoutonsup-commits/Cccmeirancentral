@@ -168,6 +168,7 @@ export function AdminChurchInformation() {
 export function AdminBackups() {
   const [backups, setBackups] = useState([]);
   const [warning, setWarning] = useState("");
+  const [storage, setStorage] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -175,6 +176,7 @@ export function AdminBackups() {
   const load = () => api("/api/admin/backups").then((data) => {
     setBackups(data.backups || []);
     setWarning(data.warning || "");
+    setStorage(data);
   }).catch((err) => setError(err.message));
 
   useEffect(() => { load(); }, []);
@@ -187,6 +189,7 @@ export function AdminBackups() {
       const data = await api("/api/admin/backups", { method: "POST", body: {} });
       setBackups(data.backups || []);
       setWarning(data.warning || "");
+      setStorage(data);
       setMessage(data.skipped ? data.warning : "Backup created");
     } catch (err) {
       setError(err.message);
@@ -225,6 +228,13 @@ export function AdminBackups() {
     <section className="card space-y-3 p-4" aria-labelledby="admin-backups-heading">
       <h2 id="admin-backups-heading" className="text-lg font-semibold">Backups</h2>
       <p className="text-sm text-[var(--muted)]">Database snapshots only. Media files stay in storage.</p>
+      {storage && (
+        <p className={`text-sm font-medium ${storage.storage_persistent ? "text-green-700" : "text-[var(--danger)]"}`} role="status">
+          {storage.storage_label}
+          {storage.storage_persistent ? ` · ${storage.file_size} bytes · last backup ${storage.last_backup_at ? new Date(storage.last_backup_at).toLocaleString() : "none yet"}` : ""}
+        </p>
+      )}
+      {storage && <p className="text-sm" role="status">{storage.offsite_label}</p>}
       {warning && <p role="alert" className="text-sm text-[var(--danger)]">{warning}</p>}
       {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
       <p role="status" aria-live="polite" className="text-sm">{message}</p>

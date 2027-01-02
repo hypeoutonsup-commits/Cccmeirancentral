@@ -100,7 +100,7 @@ export default function ProfilePage() {
   };
 
   const remove = async () => {
-    if (!window.confirm("Delete your account? Personal details will be removed.")) return;
+    if (!window.confirm("Delete your account? You can restore it within 30 days.")) return;
     await api("/api/account/delete", { method: "POST", body: {} });
     await logout();
   };
