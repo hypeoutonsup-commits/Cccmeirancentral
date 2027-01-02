@@ -10,6 +10,7 @@ import JourneyPage from "./pages/JourneyPage";
 import JournalPage from "./pages/JournalPage";
 import DonatePage from "./pages/DonatePage";
 import MorePage from "./pages/MorePage";
+import LearnMorePage from "./pages/LearnMorePage";
 import ContactPage from "./pages/ContactPage";
 import AdminPage from "./pages/AdminPage";
 import DailyCommitPage from "./pages/DailyCommitPage";
@@ -292,6 +293,7 @@ function Shell() {
             <Route path="/devotion/journal" element={<JournalPage />} />
             <Route path="/donate" element={<DonatePage />} />
             <Route path="/more" element={<MorePage />} />
+            <Route path="/learn-more" element={<LearnMorePage />} />
             <Route path="/contact" element={<ContactPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/daily" element={<DailyCommitPage />} />

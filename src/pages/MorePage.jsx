@@ -32,7 +32,7 @@ function Group({ title, children }) {
 export default function MorePage() {
   const { isAdmin, user } = useAuth();
   const brand = useBrand();
-  const learnMoreReady = false;
+  const learnMoreReady = true;
   return (
     <div className="mx-auto w-full max-w-[720px] space-y-5 px-4 pb-8">
       <h1 className="text-xl font-semibold text-[var(--blue-900)]">More</h1>

@@ -12,6 +12,7 @@ import { buildKjvWorkbook, KJV_FILE } from "./kjv-export.js";
 import { discoverySettings, PLACES, refreshAllMostLoved, refreshMostLoved } from "./most-loved.js";
 import { cleanBrandText, DEFAULT_CUP_NAME, DEFAULT_TAGLINE, DEFAULT_TOUR, publicBrand } from "./brand.js";
 import { appTextExport } from "./copy-export.js";
+import { learnMoreSections, saveLearnMore } from "./learn-more.js";
 import {
   isVideoId,
   sameYoutubeChannel,
@@ -399,6 +400,8 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
   const owned =
     path === "/api/search" ||
     path === "/api/most-loved" ||
+    path === "/api/learn-more" ||
+    path === "/api/admin/learn-more" ||
     path === "/api/admin/church-information" ||
     path === "/api/admin/app-text" ||
     path === "/api/admin/kjv.xlsx" ||
@@ -487,6 +490,27 @@ export async function handleDiscovery(req, res, { requireUser, readBody, seriali
     });
     res.end(text);
     return true;
+  }
+
+  if (path === "/api/learn-more") {
+    if (method !== "GET") fail(405, "Use GET");
+    json(res, 200, { sections: learnMoreSections() });
+    return true;
+  }
+
+  if (path === "/api/admin/learn-more") {
+    if (!canEditChurchInformation(user)) fail(403, "Admin permission required");
+    if (method === "GET") {
+      json(res, 200, { sections: learnMoreSections() });
+      return true;
+    }
+    if (method === "POST") {
+      const body = await readBody(req);
+      if (!Array.isArray(body?.sections)) fail(400, "Enter the Learn More sections");
+      json(res, 200, { sections: saveLearnMore(body.sections) });
+      return true;
+    }
+    fail(405, "Method not allowed");
   }
 
   if (path === "/api/admin/church-information") {

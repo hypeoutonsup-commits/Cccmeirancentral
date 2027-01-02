@@ -169,7 +169,52 @@ export function AdminChurchInformation() {
       <button type="button" className="btn-secondary" onClick={downloadBible}>Download KJV as Excel</button>
       <button type="button" className="btn-secondary" onClick={downloadText}>Download all app text</button>
     </div>
+    <AdminLearnMore />
     </div>
+  );
+}
+
+function AdminLearnMore() {
+  const [sections, setSections] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/api/admin/learn-more").then((data) => setSections(data.sections || [])).catch((err) => setError(err.message));
+  }, []);
+
+  const save = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const data = await api("/api/admin/learn-more", { method: "POST", body: { sections } });
+      setSections(data.sections || sections);
+      setMessage("Learn More saved");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card space-y-3 p-4" onSubmit={save}>
+      <h2 className="font-medium">Learn More</h2>
+      {sections.map((section, index) => (
+        <div key={section.key} className="space-y-1">
+          <label className="block text-sm font-medium" htmlFor={`learn-title-${section.key}`}>{section.title} title</label>
+          <input id={`learn-title-${section.key}`} value={section.title} onChange={(event) => setSections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} className="min-h-11 w-full rounded-xl border px-3" />
+          <label className="block text-sm font-medium" htmlFor={`learn-body-${section.key}`}>{section.title} text</label>
+          <textarea id={`learn-body-${section.key}`} value={section.body} onChange={(event) => setSections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, body: event.target.value } : item))} className="min-h-24 w-full rounded-xl border p-3" />
+        </div>
+      ))}
+      {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
+      <p role="status" aria-live="polite" className="text-sm">{message}</p>
+      <button type="submit" className="btn-primary" disabled={busy}>{busy ? "Saving..." : "Save Learn More"}</button>
+    </form>
   );
 }
 
