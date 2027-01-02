@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import Avatar from "../components/Avatar";
 import { PremiumBadge } from "../components/Premium";
 import PostCard from "../components/PostCard";
+import { LinkedText } from "../components/VerseSheet";
 
 export default function PostPage() {
   const { id } = useParams();
@@ -94,7 +95,7 @@ export default function PostPage() {
                 <TimeText value={reply.created_at} prefix="Replied" />
               </div>
             </div>
-            <p className="mt-2 text-sm">{reply.body}</p>
+            <p className="mt-2 text-sm"><LinkedText text={reply.body} /></p>
             <div className="mt-2 flex gap-2 text-sm text-[var(--blue-700)]">
               <button type="button" className="min-h-11 px-2" aria-label="Love" aria-pressed={Boolean(reply.loved)} onClick={() => reactReply(reply, "love")}>Love {reply.loves}</button>
               <button type="button" className="min-h-11 px-2" aria-label="Amen" aria-pressed={Boolean(reply.liked)} onClick={() => reactReply(reply, "like")}>Amen {reply.likes}</button>

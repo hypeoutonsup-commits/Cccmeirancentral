@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { capital, FRUITS, fruitFor } from "../devotion";
 import { changeJournal, completeDay, loadJourney, loadJourneys, rememberJourney, startJourney } from "../offline/devotion";
 import { BackLink, ShareCard, SyncNotices, TextBox, useHeading } from "../components/DevotionParts";
+import { LinkedText } from "../components/VerseSheet";
 
 const PAGE = "mx-auto w-full max-w-[720px] space-y-4 px-4 pb-8";
 const H1 = "text-xl font-semibold text-[var(--blue-900)]";
@@ -118,13 +119,13 @@ function DayView({ uid, journey, content, note, focusHeading, children }) {
         {note && <p className="mt-2 text-sm text-[var(--muted)]">{note}</p>}
       </header>
       <section aria-labelledby="day-verse">
-        <h3 id="day-verse" className={H3}>{content.reference} (KJV)</h3>
+        <h3 id="day-verse" className={H3}><LinkedText text={content.reference} /> (KJV)</h3>
         <blockquote className="mt-1 border-l-4 border-[var(--gold)] pl-3 text-lg leading-relaxed">{content.verse}</blockquote>
       </section>
       {[["Reflection", content.reflection], ["Prayer", content.prayer], ["Today's step", content.step]].map(([title, body]) => (
         <section key={title}>
           <h3 className={H3}>{title}</h3>
-          <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed">{body}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed"><LinkedText text={body} /></p>
         </section>
       ))}
       <DayJournal uid={uid} journey={journey} content={content} />

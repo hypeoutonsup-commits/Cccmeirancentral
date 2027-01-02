@@ -17,6 +17,7 @@ import AdminDailyCommits from "../components/AdminDailyCommits";
 import AdminExplanationJob from "../components/AdminExplanationJob";
 import AdminExplanations, { ExplanationLimitSettings } from "../components/AdminExplanations";
 import AdminDailyReadings from "../components/AdminDailyReadings";
+import AdminCrossReferences from "../components/AdminCrossReferences";
 import { AdminSponsorshipPage } from "./BecomeSponsorPage";
 import { BookOpen, CalendarDays, Gamepad2, Settings, Users, Wallet } from "lucide-react";
 
@@ -243,7 +244,7 @@ function AdminPanel() {
           {open === "payments" && can("payments") && <><AdminWelcomeGift /><AdminPayments /></>}
           {open === "invites" && isAdmin && <AdminInvites />}
           {open === "payment-settings" && can("payments") && <AdminPaymentSettings />}
-          {open === "church-information" && <><AdminChurchInformation />{isMaster && <AdminBackups />}<AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
+          {open === "church-information" && <><AdminChurchInformation />{isMaster && <AdminCrossReferences />}{isMaster && <AdminBackups />}<AdminExplanations /><AdminExplanationJob /><AdminDailyReadings /><AdminSponsorshipPage /></>}
           {open === "settings" && isMaster && <><AdminMostLovedSettings /><div className="card p-4"><ExplanationLimitSettings /></div></>}
           {open === "announcements" && <AdminAnnouncements isMaster={isMaster} />}
           {open === "prayer" && <AdminPrivatePrayer say={say} />}

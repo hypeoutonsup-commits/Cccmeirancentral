@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { isInstalled } from "../offline/installed";
 import { isOffline } from "../offline/state";
 import { readSavedExplanation, rememberExplanation } from "../offline/explanations";
+import { LinkedText, RelatedVersesButton } from "./VerseSheet";
 
 const STATUS_KEY = "ccc-explanations-enabled";
 const listeners = new Set();
@@ -148,22 +149,25 @@ function Explanation({ reference, uid, alwaysShown }) {
 
   return (
     <div className={`text-sm ${alwaysShown ? "my-1" : "my-2 space-y-2"}`}>
-      <button
-        type="button"
-        className={`btn-secondary min-h-11 ${alwaysShown ? "!px-4 text-sm" : ""}`}
-        onClick={explain}
-        disabled={busy}
-        aria-label={`Explain ${reference}`}
-        aria-expanded={Boolean(result)}
-        aria-controls={`${id}-content`}
-      >
-        {busy ? "Loading explanation…" : "Explain"}
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={`btn-secondary min-h-11 ${alwaysShown ? "!px-4 text-sm" : ""}`}
+          onClick={explain}
+          disabled={busy}
+          aria-label={`Explain ${reference}`}
+          aria-expanded={Boolean(result)}
+          aria-controls={`${id}-content`}
+        >
+          {busy ? "Loading explanation…" : "Explain"}
+        </button>
+        {alwaysShown && <RelatedVersesButton reference={reference} />}
+      </div>
       <div id={`${id}-content`} aria-live="polite" aria-atomic="true" className={alwaysShown && (result || message) ? "mt-2" : undefined}>
         {result && (
           <div className="space-y-2 rounded-xl bg-[var(--blue-50)] p-3">
             <p className="text-xs font-semibold">{result.source === "admin" ? "admin-written" : "Verse Reflection"}</p>
-            <p className="whitespace-pre-wrap break-words">{String(result.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()}</p>
+            <p className="whitespace-pre-wrap break-words"><LinkedText text={String(result.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()} /></p>
           </div>
         )}
         {message && <p className="mt-2">{message}</p>}

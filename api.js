@@ -37,6 +37,7 @@ import { handleManualPayments } from "./manual-payments.js";
 import { attachTimeHeaders, handleOfflineDaily, recordOnlineCommit, trackAuthenticated } from "./offline-daily.js";
 import { handleSponsorship } from "./sponsorship.js";
 import { handleReadings } from "./readings-api.js";
+import { handleBibleCross } from "./bible-cross.js";
 import { publicAppUrl } from "./public-url.js";
 import { canStartNewDay, nextMidnightIso, nextStreak } from "./calendar.js";
 import { handleCourses, syncConstitutionCourse } from "./courses.js";
@@ -501,6 +502,7 @@ function newsFeedItems() {
 function publicApi(method, path, url) {
   if (method === "POST" && path === "/api/signup") return true;
   if (method === "GET" && (path === "/api/config" || path === "/api/ping")) return true;
+  if (method === "GET" && (path === "/api/bible/passage" || path === "/api/bible/related")) return true;
   if (method === "GET" && path === "/.well-known/assetlinks.json") return true;
   if (method === "POST" && path === "/api/paystack/webhook") return true;
   if (method === "GET" && path === "/api/contests/unsubscribe") return true;
@@ -585,6 +587,7 @@ export async function handleApi(req, res) {
 
     if (await handleOfflineDaily(req, res, { requireUser, readBody, dailyStatus })) return;
     if (await handleReadings(req, res, { requireUser, readBody })) return;
+    if (await handleBibleCross(req, res, { requireUser, isMaster: (user) => roleOf(user) === "master_admin" })) return;
     if (await handleSponsorship(req, res, { requireUser, optionalUser, readBody, isPremium })) return;
     if (await handleManualPayments(req, res, { requireUser, readBody })) return;
     if (await handleDiscovery(req, res, { requireUser, readBody, serializePost })) return;

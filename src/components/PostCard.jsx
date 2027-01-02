@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Download, Flag, Heart, MessageCircle, Share2, Trash2, Ban } from "lucide-react";
 import { api } from "../apiClient";
 import TimeText from "./TimeText";
+import { LinkedText } from "./VerseSheet";
 import { publicShareUrl } from "../publicUrl";
 import { useAuth } from "../context/AuthContext";
 import { downloadMedia } from "../download";
@@ -105,7 +106,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
         </div>
       </button>
       {local.title && <p className="mt-3 font-medium">{local.title}</p>}
-      {local.body && <p className="mt-3 whitespace-pre-wrap text-sm">{local.body}</p>}
+      {local.body && <p className="mt-3 whitespace-pre-wrap text-sm"><LinkedText text={local.body} /></p>}
       {local.media_type === "photo" && local.media_url && (
         <AuthMedia src={local.media_url} alt="" className="mt-3 max-h-96 w-full rounded-2xl object-cover" />
       )}
@@ -179,7 +180,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
               </div>
               <TimeText value={reply.created_at} prefix="Replied" />
-              <p className="mt-1 text-sm">{reply.body}</p>
+              <p className="mt-1 text-sm"><LinkedText text={reply.body} /></p>
             </article>
           ))}
           {replies.length === 0 && <p className="text-sm text-[var(--muted)]">No replies yet.</p>}

@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../apiClient";
 import { BIBLE_BOOKS, loadBible, referenceLabel } from "../bible";
 import ExplainVerse from "../components/ExplainVerse";
+import { LinkedText } from "../components/VerseSheet";
 import { isInstalled } from "../offline/installed";
 import { isOffline } from "../offline/state";
 import { getQueue, queueDailyCommit, readDailyContent, readDailyStatus, saveDailyStatus, syncDailyCommits } from "../offline/daily";
@@ -176,10 +177,10 @@ export default function DailyCommitPage() {
             <p className="text-xs font-semibold text-[var(--blue-700)]">Today’s Reference</p>
             {reading ? (
               <>
-                <p className="mt-1 font-medium">{reading.reference}</p>
+                <p className="mt-1 font-medium"><LinkedText text={reading.reference} /></p>
                 <p className="scripture mt-2 text-sm">“{reading.text}”</p>
                 {reading.explanation_label && <p className="mt-3 text-xs font-semibold">{reading.explanation_label === "AI-generated" ? "Verse Reflection" : reading.explanation_label}</p>}
-                <p className={`${reading.explanation_label ? "mt-1" : "mt-3"} whitespace-pre-wrap text-xs text-[var(--muted)]`}>{String(reading.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()}</p>
+                <p className={`${reading.explanation_label ? "mt-1" : "mt-3"} whitespace-pre-wrap text-xs text-[var(--muted)]`}><LinkedText text={String(reading.explanation || "").replace(/\s*(?:please\s+)?(?:speak with|talk to|ask|consult|check with)\s+(?:your\s+)?pastor\b[^.!?]*\b(?:church|teaching|teachings|doctrine)\b[^.!?]*[.!?]?/gi, "").trim()} /></p>
                 <DailyListen reading={reading} />
               </>
             ) : (

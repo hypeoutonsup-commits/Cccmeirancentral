@@ -39,6 +39,7 @@ const MIGRATIONS = [
   ["026_gifts_invites", "026_gifts_invites.sql"],
   ["027_part11_brand", "027_part11_brand.sql"],
   ["028_batch1_accounts", "028_batch1_accounts.sql"],
+  ["029_cross_references", "029_cross_references.sql"],
 ];
 
 let db;

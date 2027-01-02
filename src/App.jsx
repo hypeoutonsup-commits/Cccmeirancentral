@@ -28,6 +28,7 @@ import LoginPage from "./pages/LoginPage";
 import WelcomePage from "./pages/WelcomePage";
 import RestorePage from "./pages/RestorePage";
 import TimeText from "./components/TimeText";
+import { VerseSheetProvider } from "./components/VerseSheet";
 import { notificationsLabel, unreadBadge } from "./notificationCount.js";
 import { TermsPage, GuidelinesPage, PrivacyPage, DeleteAccountPage } from "./pages/LegalPages";
 import { api } from "./apiClient";
@@ -349,7 +350,9 @@ export default function App() {
     <AuthProvider>
       <PlayerProvider>
         <Router>
-          <SponsoredShell />
+          <VerseSheetProvider>
+            <SponsoredShell />
+          </VerseSheetProvider>
         </Router>
       </PlayerProvider>
     </AuthProvider>
