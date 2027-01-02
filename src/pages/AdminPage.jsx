@@ -537,8 +537,15 @@ function AdminPanel() {
                 <article key={contest.id} className="card space-y-2 p-4">
                   <h2 className="font-medium">{contest.title}</h2>
                   <p className="text-sm">Game: {games.find((game) => game.key === contest.game_type)?.name || (contest.game_type && contest.game_type !== "trivia" ? contest.game_type : "Trivia")}</p>
-                  <p className="text-sm">Status: {contest.status}</p>
+                  <p className="text-sm">Status: {contest.status}{contest.organiser_id ? " · organiser cup" : ""}{contest.organiser_hold === "suspended" ? " · suspended" : ""}</p>
                   <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/contests/force-end", { method: "POST", body: { id: contest.id } }))}>Force end</button>
+                  {isMaster && contest.organiser_id && (
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/organiser-cups/suspend", { method: "POST", body: { id: contest.id } }))}>Suspend cup</button>
+                      <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/organiser-cups/close", { method: "POST", body: { id: contest.id } }))}>Close cup</button>
+                      <button type="button" className="btn-secondary" onClick={() => run(() => api("/api/admin/organiser-cups/approve-hall", { method: "POST", body: { id: contest.id } }))}>Approve for Hall of Fame</button>
+                    </div>
+                  )}
                 </article>
               ))}
               {hall.map((row) => (

@@ -8,6 +8,7 @@ import { publicAppUrl } from "./public-url.js";
 import { importBreakdown, parseMultipart, parseQuestionFile, readRaw } from "./question-import.js";
 import { BIRTHDAY_TEMPLATES } from "./seed-birthday-templates.js";
 import { DEFAULT_GAME_TYPE, gameType } from "./game-registry.js";
+import { attemptsLeft, chooseCupTrivia, cupAttemptLimit, cupSecondsFor, cupStatusLabel, cupWindow, loadTriviaQuestion, memberCanJoin, organiserContest, organiserName, organiserResults, recordCupBest } from "./cup-runtime.js";
 import { isGameLive, liveCount } from "./game-items.js";
 import { buildGamePack, poolSummary, studyContent, syncOfflineGame } from "./offline-game.js";
 import { backupBeforeImport } from "./backups.js";
@@ -289,6 +290,8 @@ export function contestAllowance() {
 }
 
 function secondsFor(session) {
+  const cupSeconds = cupSecondsFor(session);
+  if (cupSeconds) return cupSeconds;
   return session.mode === "contest" ? contestSeconds(session.level) : 20;
 }
 
@@ -356,7 +359,8 @@ function rateLimit(key, max = 40) {
 
 function serveQuestion(session, mix) {
   const used = JSON.parse(session.used_ids || "[]");
-  const question = chooseQuestion(session.level, mix, used, session);
+  const cup = session.contest_id ? organiserContest(session.contest_id) : null;
+  const question = cup ? chooseCupTrivia(cup.id, used) : chooseQuestion(session.level, mix, used, session);
   if (!question) {
     const error = new Error("No approved questions are available");
     error.status = 409;
@@ -471,6 +475,7 @@ function finishContestRun(session, status = "finished") {
      SET status = ?, finished_at = ?, level = ?, score = ?, lives_used = ?, reached_at = COALESCE(reached_at, ?)
      WHERE contest_id = ? AND user_id = ?`
   ).run(status, finished, session.level, session.score, session.lives_total - session.lives_left, finished, session.contest_id, session.user_id);
+  recordCupBest(session.contest_id, session.user_id);
   maybeEndContest(session.contest_id);
 }
 
@@ -483,7 +488,7 @@ function closedError() {
 }
 
 function currentQuestion(session) {
-  const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+  const question = loadTriviaQuestion(session);
   return publicQuestion(session, question);
 }
 
@@ -523,7 +528,7 @@ function answerQuestion(session, body, { left = false } = {}) {
 }
 
 function applyAnswer(session, optionIndex, { left = false, holdNext = false } = {}) {
-  const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+  const question = loadTriviaQuestion(session);
   const order = JSON.parse(session.option_order || "[]");
   const elapsed = Date.now() - new Date(session.served_at).getTime();
   let chosen = null;
@@ -559,7 +564,9 @@ function applyAnswer(session, optionIndex, { left = false, holdNext = false } = 
   } else {
     lives -= 1;
   }
-  const finished = lives <= 0;
+  const limit = cupAttemptLimit(session);
+  const askedCount = JSON.parse(session.used_ids || "[]").length;
+  const finished = lives <= 0 || (limit && askedCount >= limit);
   getDb()
     .prepare(
       `UPDATE game_sessions
@@ -595,7 +602,7 @@ function applyAnswer(session, optionIndex, { left = false, holdNext = false } = 
     return { correct, finished: false, ...(reveal ? { reveal } : {}), ...sessionState(next), waiting: true, question: null };
   }
   next = serveQuestion(next, mixFor(next));
-  const served = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(next.current_question_id);
+  const served = loadTriviaQuestion(next);
   return {
     correct,
     finished: false,
@@ -612,6 +619,7 @@ function lagosLabel(iso) {
 
 function contestWindow(contest) {
   const start = contest.starts_at ? new Date(contest.starts_at).getTime() : 0;
+  if (contest.organiser_id && contest.ends_at) return { start, entryEnds: new Date(contest.ends_at).getTime() };
   return { start, entryEnds: start + 60 * 60 * 1000 };
 }
 
@@ -621,6 +629,9 @@ function publicContest(contest, user) {
   const mine = user ? db.prepare("SELECT * FROM contest_entries WHERE contest_id = ? AND user_id = ?").get(contest.id, user.id) : null;
   const now = Date.now();
   const { start, entryEnds } = contestWindow(contest);
+  const held = contest.organiser_hold === "suspended";
+  const draft = contest.status === "draft";
+  const playAgain = Boolean(contest.organiser_id && mine && mine.status === "finished" && attemptsLeft(contest, mine) > 0);
   return {
     id: contest.id,
     title: contest.title,
@@ -633,17 +644,36 @@ function publicContest(contest, user) {
     prize_third: contest.prize_third || "",
     status: contest.status,
     entered_count: entered,
-    entry_open: Boolean(start) && now < entryEnds && contest.status !== "ended",
-    play_open: Boolean(start) && now >= start && now < entryEnds && contest.status !== "ended",
+    entry_open: Boolean(start) && now < entryEnds && contest.status !== "ended" && !held && !draft,
+    play_open: Boolean(start) && now >= start && now < entryEnds && contest.status !== "ended" && !held && !draft,
     ended: contest.status === "ended",
     my_status: mine?.status || null,
+    play_again: playAgain,
     game_type: contest.game_type || DEFAULT_GAME_TYPE,
     game_name: gameType(contest.game_type || DEFAULT_GAME_TYPE)?.name || "Trivia",
     server_now: nowIso(),
+    ...(contest.organiser_id ? {
+      organised_by: organiserName(contest),
+      prize_text: contest.prize_text || contest.prize_first || "",
+      ends_at: contest.ends_at,
+      ends_at_lagos: lagosLabel(contest.ends_at),
+      status_label: cupStatusLabel(contest, now),
+      attempts_allowed: contest.attempts_allowed,
+    } : {}),
   };
 }
 
 function rankedEntries(contestId) {
+  const contest = getDb().prepare("SELECT organiser_id FROM contests WHERE id = ?").get(contestId);
+  if (contest?.organiser_id) {
+    return organiserResults(contestId).map((row) => ({
+      user_id: row.user_id,
+      display_name: row.name,
+      level: row.level,
+      score: row.score,
+      premium_until: null,
+    }));
+  }
   return getDb()
     .prepare(
       `SELECT contest_entries.*, users.display_name, users.premium_until
@@ -659,6 +689,7 @@ function rankedEntries(contestId) {
 function writeHall(contestId) {
   const contest = getDb().prepare("SELECT * FROM contests WHERE id = ?").get(contestId);
   if (!contest) return;
+  if (contest.organiser_id && !contest.hall_approved_at) return;
   const prizes = [contest.prize_first, contest.prize_second, contest.prize_third];
   const top = rankedEntries(contestId).slice(0, 3);
   getDb().prepare("DELETE FROM hall_of_fame WHERE contest_id = ?").run(contestId);
@@ -675,7 +706,19 @@ function writeHall(contestId) {
 export function maybeEndContest(contestId) {
   const db = getDb();
   const contest = db.prepare("SELECT * FROM contests WHERE id = ?").get(contestId);
-  if (!contest || contest.status === "ended" || !contest.starts_at) return;
+  if (!contest || contest.status === "ended" || contest.status === "draft" || !contest.starts_at) return;
+  if (contest.organiser_id) {
+    const { start, end } = cupWindow(contest);
+    const now = Date.now();
+    if (now < start || now < end) return;
+    db.prepare(`UPDATE contest_entries SET status = 'forfeited', finished_at = ? WHERE contest_id = ? AND status = 'entered'`).run(nowIso(), contestId);
+    db.prepare(`UPDATE contest_entries SET status = 'finished', finished_at = ? WHERE contest_id = ? AND status = 'playing'`).run(nowIso(), contestId);
+    db.prepare("UPDATE game_sessions SET status = 'finished', current_question_id = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+    db.prepare("UPDATE game_engine_sessions SET status = 'finished', current_item_id = NULL, item_token = NULL WHERE contest_id = ? AND status = 'playing'").run(contestId);
+    db.prepare("UPDATE contests SET status = 'ended', ended_at = ? WHERE id = ?").run(nowIso(), contestId);
+    writeHall(contestId);
+    return;
+  }
   const { start, entryEnds } = contestWindow(contest);
   const now = Date.now();
   if (now < start) return;
@@ -697,6 +740,10 @@ export function maybeEndContest(contestId) {
   if (stillPlaying) return;
   if (now < entryEnds && !idle) return;
   db.prepare("UPDATE contests SET status = 'ended', ended_at = ? WHERE id = ?").run(nowIso(), contestId);
+  writeHall(contestId);
+}
+
+export function writeApprovedHall(contestId) {
   writeHall(contestId);
 }
 
@@ -736,7 +783,7 @@ async function sendContestEmail(user, subject, text) {
 }
 
 function notifyContest(contest, kind) {
-  const members = getDb().prepare("SELECT * FROM users WHERE deleted_at IS NULL").all();
+  const members = getDb().prepare("SELECT * FROM users WHERE deleted_at IS NULL").all().filter((member) => memberCanJoin(contest, member));
   const text =
     kind === "start"
       ? `${contest.title} has started. Join the Hallelujah Cup now`
@@ -749,13 +796,14 @@ function notifyContest(contest, kind) {
 
 export function tickContests() {
   const db = getDb();
-  const contests = db.prepare("SELECT * FROM contests WHERE starts_at IS NOT NULL AND status != 'ended'").all();
+  const contests = db.prepare("SELECT * FROM contests WHERE starts_at IS NOT NULL AND status != 'ended' AND status != 'draft'").all();
   const now = Date.now();
   for (const contest of contests) {
     const start = new Date(contest.starts_at).getTime();
     if (now >= start && !contest.start_notified_at) {
       notifyContest(contest, "start");
-      db.prepare("UPDATE contests SET start_notified_at = ?, status = 'live' WHERE id = ?").run(nowIso(), contest.id);
+      if (contest.organiser_id) db.prepare("UPDATE contests SET start_notified_at = ?, status = 'live', questions_locked = 1 WHERE id = ?").run(nowIso(), contest.id);
+      else db.prepare("UPDATE contests SET start_notified_at = ?, status = 'live' WHERE id = ?").run(nowIso(), contest.id);
     }
     maybeEndContest(contest.id);
   }
@@ -1082,7 +1130,9 @@ export async function handleGame(req, res) {
   if (method === "GET" && path === "/api/contests") {
     const user = await optionalUser(req);
     tickContests();
-    const contests = getDb().prepare("SELECT * FROM contests ORDER BY created_at DESC").all().map((contest) => publicContest(contest, user));
+    const contests = getDb().prepare("SELECT * FROM contests ORDER BY created_at DESC").all()
+      .filter((contest) => !contest.organiser_id || (contest.status !== "draft" && memberCanJoin(contest, user)))
+      .map((contest) => publicContest(contest, user));
     json(res, 200, { contests });
     return true;
   }
@@ -1112,6 +1162,10 @@ export async function handleGame(req, res) {
       return true;
     }
     const view = publicContest(contest, user);
+    if (contest.organiser_id && !memberCanJoin(contest, user)) {
+      json(res, 403, { error: "You cannot join this cup" });
+      return true;
+    }
     if (!view.entry_open) {
       json(res, 409, { error: "Entry is closed" });
       return true;
@@ -1155,6 +1209,10 @@ export async function handleGame(req, res) {
         return true;
       }
       const view = publicContest(contest, user);
+      if (contest.organiser_id && !memberCanJoin(contest, user)) {
+        json(res, 403, { error: "You cannot join this cup" });
+        return true;
+      }
       if (!view.play_open) {
         json(res, 409, { error: "This Hallelujah Cup round is not open for play" });
         return true;
@@ -1186,14 +1244,15 @@ export async function handleGame(req, res) {
         json(res, 200, { ...sessionState(opened), question: currentQuestion(opened) });
         return true;
       }
-      if (entry.started_at || entry.status !== "entered") {
+      const again = contest.organiser_id && entry.status === "finished" && attemptsLeft(contest, entry) > 0;
+      if (!again && (entry.started_at || entry.status !== "entered")) {
         json(res, 409, { error: "You already played this Hallelujah Cup round" });
         return true;
       }
       mode = "contest";
       lives = isPremium(user) ? 2 : 1;
       getDb()
-        .prepare("UPDATE contest_entries SET status = 'playing', started_at = ?, reached_at = ? WHERE contest_id = ? AND user_id = ?")
+        .prepare("UPDATE contest_entries SET status = 'playing', started_at = ?, reached_at = ?, attempts_used = COALESCE(attempts_used, 0) + 1 WHERE contest_id = ? AND user_id = ?")
         .run(nowIso(), nowIso(), contest.id, user.id);
     } else if (!user && !body.guest_id && !body.guest_key) {
       json(res, 400, { error: "Guest id required" });
@@ -1210,7 +1269,7 @@ export async function handleGame(req, res) {
       )
       .run(id, user?.id || null, guestKey, mode, contest?.id || null, lives, lives, now, now);
     const session = serveQuestion(loadSession(id), mixFor(loadSession(id)));
-    const question = getDb().prepare("SELECT * FROM question_bank WHERE id = ?").get(session.current_question_id);
+    const question = loadTriviaQuestion(session);
     json(res, 200, { ...sessionState(session), question: publicQuestion(session, question) });
     return true;
   }

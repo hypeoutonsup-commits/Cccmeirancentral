@@ -536,14 +536,20 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
             return (
               <article key={contest.id} className="card space-y-2 p-4">
                 <h2 className="font-semibold">{contest.title}</h2>
+                {contest.organised_by && <p className="text-sm">Organised by {contest.organised_by}</p>}
+                {contest.status_label && <p className="text-sm">{contest.status_label}</p>}
                 {contest.game_type && contest.game_type !== "trivia" && <p className="text-sm font-medium">Game: {contest.game_name}</p>}
                 <p className="text-sm">{contest.description}</p>
                 <p className="text-sm">Starts {contest.starts_at_lagos} Africa/Lagos</p>
+                {contest.ends_at_lagos && <p className="text-sm">Ends {contest.ends_at_lagos} Africa/Lagos</p>}
+                {contest.prize_text && <p className="text-sm">Prize: {contest.prize_text}</p>}
                 <p className="text-sm">{contest.entered_count} entered</p>
                 {start > now && <p className="text-sm">Starts in {formatLeft(start - now)}</p>}
+                {!contest.organised_by && <>
                 <p className="text-sm">1st: {contest.prize_first || "Prize to be announced"}</p>
                 <p className="text-sm">2nd: {contest.prize_second || "Prize to be announced"}</p>
                 <p className="text-sm">3rd: {contest.prize_third || "Prize to be announced"}</p>
+                </>}
                 {contest.entry_open && contest.my_status !== "playing" && contest.my_status !== "finished" && (
                   <button type="button" className="btn-primary" onClick={async () => {
                     try {
@@ -555,7 +561,7 @@ export default function GamePage({ initialTab = "Practice", onOtherContest, extr
                     }
                   }}>Enter {cup}</button>
                 )}
-                {contest.play_open && contest.my_status !== "finished" && contest.my_status !== "playing" && (
+                {contest.play_open && (contest.play_again || (contest.my_status !== "finished" && contest.my_status !== "playing")) && (
                   <button type="button" className="btn-secondary" onClick={() => playContest(contest)}>Play</button>
                 )}
                 <button type="button" className="btn-secondary" onClick={() => showBoard(contest.id)}>Show leaderboard</button>

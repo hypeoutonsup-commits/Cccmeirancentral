@@ -44,6 +44,7 @@ const MIGRATIONS = [
   ["031_avatar_thumb", "031_avatar_thumb.sql"],
   ["032_learn_more", "032_learn_more.sql"],
   ["033_cup_organisers", "033_cup_organisers.sql"],
+  ["034_cup_attempts", "034_cup_attempts.sql"],
 ];
 
 let db;
