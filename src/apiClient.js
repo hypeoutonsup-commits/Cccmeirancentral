@@ -1,4 +1,5 @@
 import { auth } from "./firebase/config";
+import { friendlyError } from "./friendlyError.js";
 import { noteSaveResult } from "./saveNotice.js";
 import { showConnecting, tappedButton, waitToRetry } from "./connecting";
 import { isInstalled } from "./offline/installed";
@@ -15,9 +16,7 @@ export function connectionError() {
 }
 
 function shownError(message, fallback) {
-  const text = String(message || "").trim();
-  if (!text || text === "Not found" || text === "Request failed" || /not found/i.test(text)) return fallback;
-  return text;
+  return friendlyError(message, fallback);
 }
 
 function later(ms) {
@@ -207,7 +206,7 @@ export async function apiImport(path, text, onProgress) {
   }
   if (!donePayload) throw new Error("The import did not finish");
   if (donePayload.status >= 400) {
-    const error = new Error((donePayload.errors || [])[0]?.error || donePayload.summary || "Import failed");
+    const error = new Error(friendlyError((donePayload.errors || [])[0]?.error || donePayload.summary, "This is not available right now. Please try again."));
     error.status = donePayload.status;
     error.data = donePayload;
     throw error;
@@ -250,7 +249,7 @@ export async function apiImportFile(path, file, onProgress) {
   }
   if (!donePayload) throw new Error("The import did not finish");
   if (donePayload.status >= 400) {
-    const error = new Error((donePayload.errors || [])[0]?.error || donePayload.summary || "Import failed");
+    const error = new Error(friendlyError((donePayload.errors || [])[0]?.error || donePayload.summary, "This is not available right now. Please try again."));
     error.status = donePayload.status;
     error.data = donePayload;
     throw error;

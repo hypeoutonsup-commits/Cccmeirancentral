@@ -237,7 +237,7 @@ export default function PostCard({ post, onChange, listId = "posts", autoPlay = 
           {replies.map((reply) => (
             <article key={reply.id} className="rounded-2xl bg-[var(--blue-50)] p-3">
               <div className="flex items-center gap-2">
-                <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
+                <Avatar name={reply.author_name} photo={reply.author_photo} largePhoto={reply.author_photo_large || reply.author_photo} size={32} premium={reply.premium} />
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
               </div>
               <TimeText value={reply.created_at} prefix="Replied" />

@@ -66,7 +66,27 @@ test("avatars can enlarge, chips stay on one line, and browser dialogs are gone"
   const joined = src.join("\n");
   assert.doesNotMatch(joined, /\balert\(/);
   assert.doesNotMatch(joined, /\bconfirm\(/);
-  assert.match(fs.readFileSync(path.join(root, "src/apiClient.js"), "utf8"), /This is not available right now/);
+  assert.match(fs.readFileSync(path.join(root, "src/apiClient.js"), "utf8"), /friendlyError/);
+  assert.match(fs.readFileSync(path.join(root, "src/friendlyError.js"), "utf8"), /This is not available right now/);
+  assert.match(fs.readFileSync(path.join(root, "src/pages/ProfilePage.jsx"), "utf8"), /photo_large/);
+});
+
+test("raw server errors become a friendly sentence", async () => {
+  const { friendlyError } = await import("../src/friendlyError.js");
+  assert.equal(friendlyError("Not found"), "This is not available right now. Please try again.");
+  assert.equal(friendlyError("Post not found"), "This is not available right now. Please try again.");
+  assert.equal(friendlyError("Server error"), "This is not available right now. Please try again.");
+  assert.equal(friendlyError("Please login"), "This is not available right now. Please try again.");
+  assert.equal(friendlyError("Write a reply"), "Write a reply");
+});
+
+test("profile and replies can open the large picture", async () => {
+  const me = await request("GET", "/api/me", { token: "member" });
+  assert.equal(me.status, 200);
+  assert.equal(typeof me.data.photo_large, "string");
+  const profile = await request("GET", "/api/profile", { token: "member" });
+  assert.equal(profile.status, 200);
+  assert.equal(typeof profile.data.photo_large, "string");
 });
 
 test("a thumbnail upload has its own route and existing photos still upload", async () => {

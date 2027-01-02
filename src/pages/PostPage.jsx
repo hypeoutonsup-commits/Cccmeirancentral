@@ -90,7 +90,7 @@ export default function PostPage() {
         {replies.map((reply) => (
           <article key={reply.id} className="card p-4">
             <div className="flex items-center gap-3">
-              <Avatar name={reply.author_name} photo={reply.author_photo} size={32} premium={reply.premium} />
+              <Avatar name={reply.author_name} photo={reply.author_photo} largePhoto={reply.author_photo_large || reply.author_photo} size={32} premium={reply.premium} />
               <div>
                 <p className="text-sm font-medium">{reply.author_name}<PremiumBadge premium={reply.premium} /></p>
                 <TimeText value={reply.created_at} prefix="Replied" />

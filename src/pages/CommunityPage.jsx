@@ -136,7 +136,22 @@ export default function CommunityPage() {
 
   return (
     <div className="mx-auto w-full max-w-[960px]">
-      <div className="flex items-center gap-2 overflow-x-auto px-4 pt-3">
+      <div
+        className="flex items-center gap-2 overflow-x-auto px-4 pt-3"
+        onKeyDown={(event) => {
+          const order = ["Posts", "Popular", "Events", "Prayer", "Hymns", "Message"];
+          const index = order.indexOf(activeTab);
+          let next = null;
+          if (event.key === "ArrowRight") next = (index + 1) % order.length;
+          if (event.key === "ArrowLeft") next = (index - 1 + order.length) % order.length;
+          if (event.key === "Home") next = 0;
+          if (event.key === "End") next = order.length - 1;
+          if (next === null) return;
+          event.preventDefault();
+          setActiveTab(order[next]);
+          document.getElementById(`community-tab-${order[next]}`)?.focus();
+        }}
+      >
         <div
           className="tab-row !px-0 !pt-0"
           role="tablist"

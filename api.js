@@ -57,6 +57,7 @@ import { replayRequest } from "./request-replay.js";
 import { createYoutubePost, handleDiscovery } from "./discovery.js";
 import { handleBackups } from "./backups-api.js";
 import { handleGifts, noteMemberRequest, photoOf } from "./gifts-api.js";
+import { largePhoto } from "./gifts.js";
 import { refreshMostLovedForPost } from "./most-loved.js";
 import { isVideoId, youtubeVideoId } from "./youtube-links.js";
 
@@ -264,7 +265,7 @@ function serializePost(row, viewer) {
     author_id: row.author_id,
     author_name: row.author_name || "Member",
     author_photo: photoOf(getDb().prepare("SELECT avatar_thumb_url, avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
-    author_photo_large: (getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}).avatar_url || row.author_photo || "",
+    author_photo_large: largePhoto(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(row.author_id) || {}) || row.author_photo || "",
     author_role: authorRole(row.author_id),
     category: row.category,
     title: row.title || "",
@@ -618,6 +619,7 @@ export async function handleApi(req, res) {
         id: user.id,
         display_name: user.display_name || "Member",
         photo_url: photoOf(user),
+        photo_large: largePhoto(user) || user.photo_url || "",
         role: roleOf(user),
         permissions: permissionsFor(user),
         premium: isPremium(user),
@@ -692,6 +694,7 @@ export async function handleApi(req, res) {
       return json(res, 200, {
         display_name: user.display_name || "Member",
         photo_url: photoOf(user),
+        photo_large: largePhoto(user) || user.photo_url || "",
         role: roleOf(user),
         premium: isPremium(user),
         premium_until: user.premium_until || null,
@@ -817,6 +820,7 @@ export async function handleApi(req, res) {
             author_id: reply.author_id,
             author_name: reply.author_name || "Member",
             author_photo: photoOf(getDb().prepare("SELECT avatar_thumb_url, avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
+            author_photo_large: largePhoto(getDb().prepare("SELECT avatar_url, photo_url FROM users WHERE id = ?").get(reply.author_id) || {}) || reply.author_photo || "",
             body: reply.body || "",
             photo_url: reply.photo_url || "",
             status: reply.status,

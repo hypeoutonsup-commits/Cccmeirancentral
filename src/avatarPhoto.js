@@ -33,7 +33,10 @@ export async function uploadAvatar(blob) {
     body: blob,
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "The photo could not be saved");
+  if (!response.ok) {
+    const { friendlyError } = await import("./friendlyError.js");
+    throw new Error(friendlyError(data.error, "The photo could not be saved. Please try again."));
+  }
   return data;
 }
 

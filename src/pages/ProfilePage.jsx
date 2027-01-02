@@ -109,7 +109,7 @@ export default function ProfilePage() {
     <div className="mx-auto w-full max-w-[720px] px-4 pb-8">
       <div className={`mb-4 rounded-2xl p-5 text-center text-white ${banners[profile?.profile_banner] || banners["blue-700"]} ${profile?.premium ? "profile-premium" : ""}`}>
         <div className="mb-2 flex justify-center">
-          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} label="Your profile picture" />
+          <Avatar name={profile?.display_name || user.displayName} photo={profile?.photo_url || user.photoURL} largePhoto={profile?.photo_large || profile?.photo_url || user.photoURL} size={64} premium={profile?.premium} birthday={me?.birthday_today} label="Your profile picture" />
         </div>
         <p className="font-medium">
           {profile?.display_name || user.displayName}

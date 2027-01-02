@@ -240,7 +240,7 @@ function Shell() {
           )}
           {user && me && !me.needs_signup && !me.restore_available && (
             <Link to="/profile" aria-label="Profile" className="shrink-0">
-              <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
+              <Avatar name={me?.display_name || user.displayName} photo={me?.photo_url || user.photoURL} largePhoto={me?.photo_large || me?.photo_url || user.photoURL} size={36} premium={me?.premium} birthday={me?.birthday_today} />
             </Link>
           )}
         </header>
